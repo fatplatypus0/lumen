@@ -1,0 +1,178 @@
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { MoreHorizontal } from 'lucide-react';
+import { api, isBusy, type DeckDetail } from '../../api';
+import { paths } from '../../paths';
+import { Indeterminate, Loading, Menu, btn, useToast, ask } from '../../components/ui';
+
+type Ctx = { deck: DeckDetail; reload: () => Promise<void> };
+const DeckCtx = createContext<Ctx | null>(null);
+export const useDeck = () => {
+  const c = useContext(DeckCtx);
+  if (!c) throw new Error('useDeck outside DeckLayout');
+  return c;
+};
+
+export default function DeckLayout() {
+  const { deckId } = useParams();
+  const [deck, setDeck] = useState<DeckDetail | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const nav = useNavigate();
+  const toast = useToast();
+  const loc = useLocation();
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const reload = useCallback(async () => {
+    try {
+      const d = await api<DeckDetail>(`/decks/${deckId}`);
+      setDeck(d);
+      setError(null);
+      clearTimeout(timer.current);
+      if (d.materials.some(isBusy)) timer.current = setTimeout(() => void reload(), 2000);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [deckId]);
+
+  useEffect(() => {
+    setDeck(null);
+    void reload();
+    return () => clearTimeout(timer.current);
+  }, [reload]);
+
+  if (error && !deck)
+    return (
+      <div className="mx-auto max-w-md px-6 py-24 text-center">
+        <h1 className="title">Deck not found</h1>
+        <p className="mt-3 text-muted">{error}</p>
+        <Link to={paths.library()} className={btn('primary', 'md', 'mt-6')}>
+          Back to library
+        </Link>
+      </div>
+    );
+  if (!deck) return <Loading />;
+
+  const busy = deck.materials.filter(isBusy);
+  const viewer = /\/sources\/\d+/.test(loc.pathname);
+  const id = deck.id;
+  const tabs = [
+    { to: paths.deck(id), label: 'Overview', end: true },
+    { to: paths.savant(id), label: 'Savant', count: deck.savant_due ?? 0 },
+    { to: paths.practice(id), label: 'Practice' },
+    { to: paths.cards(id), label: 'Flashcards', count: deck.stats.cards.due },
+    { to: paths.tests(id), label: 'Tests' },
+    { to: paths.guide(id), label: 'Guide' },
+    { to: paths.sources(id), label: 'Sources', count: deck.materials.length, quiet: true },
+  ];
+
+  const rename = async (title: string) => {
+    setRenaming(false);
+    if (!title.trim() || title.trim() === deck.title) return;
+    await api(`/decks/${id}`, { method: 'PATCH', body: { title: title.trim() } });
+    void reload();
+  };
+
+  return (
+    <DeckCtx.Provider value={{ deck, reload }}>
+      <div className={`flex flex-col ${viewer ? 'h-full' : 'min-h-full'}`}>
+        <div className="no-print shrink-0 border-b border-line">
+          <div className={`mx-auto px-5 md:px-8 ${viewer ? '' : 'max-w-6xl'}`}>
+            <div className={`flex items-start gap-4 ${viewer ? 'pt-4' : 'pt-7'}`}>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 text-[12.5px] text-muted">
+                  <Link to={paths.library()} className="hover:text-ink">
+                    Library
+                  </Link>
+                  <span className="text-faint">/</span>
+                </div>
+                {renaming ? (
+                  <input
+                    autoFocus
+                    defaultValue={deck.title}
+                    className={`mt-1 w-full max-w-xl rounded-md bg-surface px-1 font-serif font-[450] tracking-[-0.015em] outline-none ring-1 ring-line-strong ${viewer ? 'text-[22px]' : 'text-[30px]'}`}
+                    onBlur={(e) => rename(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void rename((e.target as HTMLInputElement).value);
+                      if (e.key === 'Escape') setRenaming(false);
+                    }}
+                  />
+                ) : (
+                  <h1
+                    className={`mt-1 cursor-text truncate font-serif font-[450] leading-tight tracking-[-0.015em] ${viewer ? 'text-[22px]' : 'text-[30px]'}`}
+                    onDoubleClick={() => setRenaming(true)}
+                    title="Double-click to rename"
+                  >
+                    {deck.title}
+                  </h1>
+                )}
+              </div>
+              <div className="flex items-center gap-2 pt-5">
+                <Link to={paths.sources(id)} className={btn('secondary', 'sm', 'hidden sm:inline-flex')}>
+                  Add sources
+                </Link>
+                <Menu
+                  trigger={
+                    <button className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink" aria-label="Deck options">
+                      <MoreHorizontal className="size-4" />
+                    </button>
+                  }
+                  items={[
+                    { label: 'Rename', onClick: () => setRenaming(true) },
+                    {
+                      label: 'Delete deck',
+                      danger: true,
+                      onClick: async () => {
+                        if (!(await ask(`Delete “${deck.title}”?`, { body: 'All its sources, questions, cards and progress are removed. This can’t be undone.', ok: 'Delete deck', danger: true }))) return;
+                        await api(`/decks/${id}`, { method: 'DELETE' });
+                        toast('Deck deleted');
+                        nav(paths.library());
+                      },
+                    },
+                  ]}
+                />
+              </div>
+            </div>
+            <nav className="-mb-px mt-4 flex gap-6 overflow-x-auto">
+              {tabs.map((t) => (
+                <NavLink
+                  key={t.label}
+                  to={t.to}
+                  end={t.end}
+                  className={({ isActive }) =>
+                    `flex shrink-0 items-center gap-1.5 border-b-2 pb-2.5 text-[13.5px] font-medium transition ${
+                      isActive || (t.label === 'Sources' && viewer) ? 'border-ink text-ink' : 'border-transparent text-muted hover:text-ink'
+                    }`
+                  }
+                >
+                  {t.label}
+                  {!!t.count && <span className={`num rounded px-1 text-[11px] ${t.quiet ? 'text-faint' : 'bg-mark font-semibold text-ink'}`}>{t.count}</span>}
+                </NavLink>
+              ))}
+            </nav>
+          </div>
+        </div>
+        {busy.length > 0 && !viewer && (
+          <div className="no-print border-b border-line bg-surface">
+            <div className="mx-auto flex max-w-6xl items-center gap-3 px-5 py-2.5 text-[12.5px] text-ink-2 md:px-8">
+              <span className="font-medium">Preparing your deck</span>
+              <span className="truncate text-muted">
+                {busy.map((m) => `${m.name} — ${m.status === 'generating' ? `writing questions ${Math.round(m.progress * 100)}%` : m.status === 'extracting' ? 'reading pages' : 'queued'}`).join(' · ')}
+              </span>
+            </div>
+            <Indeterminate />
+          </div>
+        )}
+        <div className={viewer ? 'min-h-0 flex-1' : ''}>
+          <Outlet />
+        </div>
+      </div>
+    </DeckCtx.Provider>
+  );
+}
+
+/** "All sources" + each studied, ready source. */
+export function useScopeOptions() {
+  const { deck } = useDeck();
+  return [{ value: 0, label: 'All sources' }, ...deck.materials.filter((m) => m.study && m.status === 'ready').map((m) => ({ value: m.id, label: m.name }))];
+}

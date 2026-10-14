@@ -1,0 +1,1256 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { ArrowRight, BookOpen, Check, CornerDownRight, Lock, Merge, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
+import { api, pct, type Question, type Response, type Reveal, type SavantAnswer, type SavantItem, type SavantStep, type SavantTopic, type SavantView } from '../../api';
+import { paths } from '../../paths';
+import { Button, Indeterminate, Loading, Meter, Modal, btn, useToast, ask as confirmDialog } from '../../components/ui';
+import { QuestionView, isAnswered } from '../../components/QuestionView';
+import { useDeck } from './DeckLayout';
+import { LOOP, relTime } from './Savant';
+
+type Act = (action: string, extra?: Record<string, unknown>) => Promise<void>;
+type StepOf<K extends SavantStep['kind']> = Extract<SavantStep, { kind: K }>;
+
+const PHASES = [
+  { id: 'pretest', label: 'Guess' },
+  { id: 'lesson', label: 'Learn' },
+  { id: 'recall', label: 'Recall' },
+  { id: 'quiz', label: 'Master' },
+] as const;
+const phaseIndex = (p: SavantTopic['phase']) => (p === 'pretest' ? 0 : p === 'lesson' ? 1 : p === 'recall' ? 2 : p === 'done' ? 4 : 3);
+const cleanTitle = (t: string) => t.replace(/^\d+(\.\d+)*\.?\s+/, '');
+const md = (s: string) => (
+  <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: ({ children }) => <span>{children}</span> }}>
+    {s}
+  </ReactMarkdown>
+);
+
+export default function SavantCourse() {
+  const { deck, reload: reloadDeck } = useDeck();
+  const { courseId } = useParams();
+  const toast = useToast();
+  const [view, setView] = useState<SavantView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const top = useRef<HTMLDivElement>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setView(await api<SavantView>(`/savant/${courseId}`));
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [courseId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const kind = view?.step.kind;
+  useEffect(() => {
+    if (kind === 'outlining' || kind === 'preparing') {
+      const t = setTimeout(load, 1500);
+      return () => clearTimeout(t);
+    }
+  }, [kind, view, load]);
+
+  const stepKey = view ? keyOf(view.step) : '';
+  useEffect(() => {
+    top.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, [stepKey]);
+
+  const act: Act = useCallback(
+    async (action, extra = {}) => {
+      setBusy(true);
+      try {
+        setView(await api<SavantView>(`/savant/${courseId}/advance`, { body: { action, ...extra } }));
+        if (action === 'fixup' || action === 'start-relearn' || action === 'next-topic') void reloadDeck();
+      } catch (e) {
+        toast((e as Error).message, 'err');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [courseId, toast, reloadDeck],
+  );
+
+  if (error && !view)
+    return (
+      <div className="mx-auto max-w-md px-6 py-24 text-center">
+        <h1 className="title">Chapter not found</h1>
+        <p className="mt-3 text-muted">{error}</p>
+        <Link to={paths.savant(deck.id)} className={btn('primary', 'md', 'mt-6')}>
+          Back to Savant
+        </Link>
+      </div>
+    );
+  if (!view) return <Loading />;
+
+  const { course, topics, step } = view;
+  const current = topics.find((t) => t.status === 'current') ?? null;
+  const offset = (course.material?.page_from ?? 1) - 1;
+  const ctx: Ctx = { deckId: deck.id, materialId: course.material_id, offset, act, busy, load, topics, current, offline: course.generator === 'offline' };
+  const showMap = !['outlining', 'outline', 'error'].includes(step.kind);
+
+  return (
+    <div className="mx-auto max-w-6xl px-5 pb-28 pt-6 md:px-8" ref={top}>
+      <div className="mb-6 flex items-center gap-2 text-[12.5px] text-muted">
+        <Link to={paths.savant(deck.id)} className="hover:text-ink">
+          Savant
+        </Link>
+        <span className="text-faint">/</span>
+        <span className="truncate text-ink-2">{course.title}</span>
+      </div>
+      <div className={showMap ? 'grid gap-10 lg:grid-cols-[250px_minmax(0,1fr)]' : ''}>
+        {showMap && <ChapterMap view={view} ctx={ctx} />}
+        <main key={stepKey} className="rise min-w-0">
+          <StepView step={step} ctx={ctx} view={view} />
+        </main>
+      </div>
+    </div>
+  );
+}
+
+interface Ctx {
+  deckId: number;
+  materialId: number;
+  offset: number;
+  act: Act;
+  busy: boolean;
+  load: () => Promise<void>;
+  topics: SavantTopic[];
+  current: SavantTopic | null;
+  offline: boolean;
+}
+
+function keyOf(s: SavantStep): string {
+  switch (s.kind) {
+    case 'pretest':
+    case 'finale-question':
+      return `${s.kind}-${s.item.id}`;
+    case 'question':
+      return `q-${s.item.id}`;
+    case 'reteach':
+      return `rt-${s.pointId}-${s.misses}`;
+    case 'round-review':
+      return `rr-${s.mode}-${s.round}`;
+    case 'lesson':
+    case 'recall':
+    case 'preparing':
+    case 'mastered':
+      return `${s.kind}-${s.topicId}`;
+    default:
+      return s.kind;
+  }
+}
+
+// ================================================================= chapter map
+function ChapterMap({ view, ctx }: { view: SavantView; ctx: Ctx }) {
+  const { course, topics } = view;
+  const mastered = topics.filter((t) => t.status === 'mastered').length;
+  const finale = course.status === 'finale' || course.status === 'done';
+  const pages = (t: SavantTopic) => (t.page_from ? `p. ${t.page_from + ctx.offset}${t.page_to && t.page_to !== t.page_from ? `–${t.page_to + ctx.offset}` : ''}` : '');
+  const phaseLabel = (t: SavantTopic) =>
+    t.phase === 'pretest' ? 'Guess first' : t.phase === 'lesson' ? 'Lesson' : t.phase === 'recall' ? 'Recall' : t.phase === 'review' ? `Round ${t.round} review` : `Round ${Math.max(1, t.round)}`;
+
+  return (
+    <>
+      {/* compact strip on small screens */}
+      <div className="lg:hidden">
+        <div className="flex gap-1">
+          {topics.map((t) => (
+            <div key={t.id} className={`h-1.5 flex-1 rounded-full ${t.status === 'mastered' ? 'bg-ink' : t.status === 'current' ? 'bg-mark-strong' : 'bg-sunk'}`} title={t.title} />
+          ))}
+        </div>
+        <div className="mt-2 text-[12px] text-muted">
+          {mastered} of {topics.length} subtopics mastered
+        </div>
+      </div>
+
+      <nav className="hidden lg:block" aria-label="Chapter map">
+        <div className="sticky top-6">
+          <div className="eyebrow">Chapter map</div>
+          <div className="mt-2 flex items-baseline justify-between text-[12.5px]">
+            <span className="text-ink-2">
+              <span className="num font-semibold text-ink">{mastered}</span> / {topics.length} mastered
+            </span>
+          </div>
+          <Meter value={mastered / Math.max(1, topics.length)} className="mt-2" />
+          <ol className="relative mt-5">
+            <span className="absolute bottom-3 left-[11px] top-3 w-px bg-line" aria-hidden />
+            {topics.map((t) => {
+              const isCur = t.status === 'current';
+              return (
+                <li key={t.id} className="relative flex gap-3 py-2">
+                  <span
+                    className={`relative z-[1] mt-px flex size-[23px] shrink-0 items-center justify-center rounded-full border text-[10.5px] font-semibold ${
+                      t.status === 'mastered' ? 'border-ink bg-ink text-on-ink' : isCur ? 'border-ink bg-mark text-ink' : 'border-line-strong bg-paper text-faint'
+                    }`}
+                  >
+                    {t.status === 'mastered' ? <Check className="size-3" strokeWidth={3} /> : t.status === 'locked' ? <Lock className="size-2.5" /> : t.idx + 1}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className={`text-[13px] leading-snug ${isCur ? 'font-semibold text-ink' : t.status === 'mastered' ? 'text-ink-2' : 'text-muted'}`}>{t.title}</div>
+                    <div className="mt-0.5 text-[11.5px] text-faint">
+                      {isCur ? (
+                        <span className="text-ink-2">
+                          {phaseLabel(t)}
+                          {t.points > 0 && t.round > 0 ? ` · ${t.pointsOk}/${t.points} points` : ''}
+                        </span>
+                      ) : t.status === 'mastered' ? (
+                        `Mastered${t.round > 1 ? ` in ${t.round} rounds` : ''}`
+                      ) : (
+                        `${pages(t)} · ~${t.questions} questions`
+                      )}
+                    </div>
+                    {isCur && t.points > 0 && t.round > 0 && <Meter value={t.pointsOk / t.points} className="mt-1.5" tone="mark" />}
+                  </div>
+                </li>
+              );
+            })}
+            <li className="relative flex gap-3 py-2">
+              <span
+                className={`relative z-[1] mt-px flex size-[23px] shrink-0 items-center justify-center rounded-full border ${
+                  course.status === 'done' ? 'border-ink bg-ink text-on-ink' : finale ? 'border-ink bg-mark' : 'border-dashed border-line-strong bg-paper text-faint'
+                }`}
+              >
+                {course.status === 'done' ? <Check className="size-3" strokeWidth={3} /> : <Sparkles className="size-2.5" />}
+              </span>
+              <div className={`text-[13px] ${finale ? 'font-semibold text-ink' : 'text-muted'}`}>
+                Chapter check
+                <div className="mt-0.5 text-[11.5px] font-normal text-faint">Mixed questions, then reviews after 1 · 3 · 7 days</div>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </nav>
+    </>
+  );
+}
+
+// ================================================================= header for subtopic steps
+function TopicHeader({ ctx, phase, right }: { ctx: Ctx; phase?: SavantTopic['phase']; right?: ReactNode }) {
+  const t = ctx.current;
+  if (!t) return null;
+  const pi = phaseIndex(phase ?? t.phase);
+  return (
+    <header className="mb-8">
+      <div className="flex items-center gap-3">
+        <div className="eyebrow">
+          Subtopic {t.idx + 1} of {ctx.topics.length}
+        </div>
+        <div className="ml-auto">{right}</div>
+      </div>
+      <h1 className="mt-1.5 font-serif text-[30px] font-[450] leading-[1.15] tracking-[-0.015em]">{cleanTitle(t.title)}</h1>
+      <ol className="mt-4 flex items-center gap-1.5 text-[12px]">
+        {PHASES.map((p, i) => (
+          <li key={p.id} className="flex items-center gap-1.5">
+            <span
+              className={`inline-flex h-6 items-center gap-1 rounded-full px-2.5 font-medium ${
+                i === pi ? 'bg-ink text-on-ink' : i < pi ? 'text-ink-2' : 'text-faint'
+              } ${t.tested_out && (i === 0 || i === 1 || i === 2) && pi === 3 ? 'line-through decoration-faint' : ''}`}
+            >
+              {i < pi && <Check className="size-3" strokeWidth={2.5} />}
+              {p.label}
+            </span>
+            {i < PHASES.length - 1 && <span className="h-px w-3 bg-line-strong" />}
+          </li>
+        ))}
+      </ol>
+    </header>
+  );
+}
+
+// ================================================================= step switch
+function StepView({ step, ctx, view }: { step: SavantStep; ctx: Ctx; view: SavantView }) {
+  switch (step.kind) {
+    case 'outlining':
+      return (
+        <Center title="Reading the chapter…">
+          Finding its natural subtopics so you can learn them one at a time.
+          <Indeterminate className="mx-auto mt-6 max-w-48" />
+        </Center>
+      );
+    case 'error':
+      return (
+        <Center title={step.ai ? 'The AI couldn’t read this chapter.' : 'Savant couldn’t build this chapter.'}>
+          <span className="text-bad">{step.message}</span>
+          {step.ai && <span className="mt-2 block">Nothing was made with the offline generator. Savant only uses your AI provider.</span>}
+          <div className="mt-6 flex flex-wrap justify-center gap-2">
+            {step.ai && (
+              <Button variant="primary" loading={ctx.busy} onClick={() => ctx.act('retry-outline')}>
+                <RotateCcw className="size-3.5" /> Try again
+              </Button>
+            )}
+            {step.ai && (
+              <Link to={paths.settings()} className={btn('secondary')}>
+                AI settings
+              </Link>
+            )}
+            <Link to={paths.savant(ctx.deckId)} className={btn(step.ai ? 'ghost' : 'primary')}>
+              Back to Savant
+            </Link>
+          </div>
+        </Center>
+      );
+    case 'outline':
+      return <OutlineReview view={view} ctx={ctx} />;
+    case 'preparing':
+      return (
+        <>
+          <TopicHeader ctx={ctx} />
+          <div className="panel px-6 py-10 text-center">
+            <div className="font-serif text-[21px]">Writing your lesson and questions…</div>
+            <p className="mt-2 text-[13.5px] text-muted">Only from these pages. This usually takes 10–40 seconds, and the next subtopic is prepared while you study.</p>
+            <Indeterminate className="mx-auto mt-6 max-w-48" />
+          </div>
+        </>
+      );
+    case 'prep-error':
+      return (
+        <>
+          <TopicHeader ctx={ctx} />
+          <div className="panel px-6 py-8">
+            <div className="font-serif text-[20px]">{step.ai ? 'The AI couldn’t write this lesson.' : 'This subtopic couldn’t be prepared.'}</div>
+            <p className="mt-2 text-[13.5px] text-bad">{step.message}</p>
+            {step.ai && <p className="mt-2 text-[13px] text-muted">Savant didn’t switch to the offline generator, so you won’t get a low-quality lesson without knowing it.</p>}
+            <div className="mt-5 flex flex-wrap gap-2">
+              <Button variant="primary" loading={ctx.busy} onClick={() => ctx.act('retry-prep')}>
+                <RotateCcw className="size-3.5" /> Try again
+              </Button>
+              {step.ai && (
+                <Link to={paths.settings()} className={btn('secondary')}>
+                  AI settings
+                </Link>
+              )}
+              {step.empty && (
+                <Button variant="ghost" onClick={() => ctx.act('skip-empty')} disabled={ctx.busy}>
+                  Nothing to learn here, continue
+                </Button>
+              )}
+            </div>
+          </div>
+        </>
+      );
+    case 'pretest':
+      return <PretestStep step={step} ctx={ctx} />;
+    case 'lesson':
+      return <LessonStep step={step} ctx={ctx} />;
+    case 'recall':
+      return <RecallStep step={step} ctx={ctx} />;
+    case 'question':
+      return <QuestionStep step={step} ctx={ctx} />;
+    case 'reteach':
+      return <ReteachStep step={step} ctx={ctx} />;
+    case 'round-review':
+      return <RoundReview step={step} ctx={ctx} />;
+    case 'mastered':
+      return <Mastered step={step} ctx={ctx} />;
+    case 'finale-question':
+      return <FinaleQuestion step={step} ctx={ctx} />;
+    case 'finale-results':
+      return <FinaleResults step={step} ctx={ctx} />;
+    case 'done':
+      return <Done step={step} ctx={ctx} view={view} />;
+  }
+}
+
+function Center({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="mx-auto max-w-lg py-20 text-center">
+      <div className="font-serif text-[26px] leading-tight">{title}</div>
+      <div className="mt-3 text-[14px] leading-relaxed text-muted">{children}</div>
+    </div>
+  );
+}
+
+function OfflineNote({ ctx }: { ctx: Ctx }) {
+  if (!ctx.offline) return null;
+  return (
+    <p className="mt-6 text-[12px] text-faint">
+      Made with the offline generator (no AI provider was available). <Link to={paths.settings()} className="underline hover:text-ink">Add an AI provider</Link> for written lessons and better questions.
+    </p>
+  );
+}
+
+// ================================================================= outline review
+function OutlineReview({ view, ctx }: { view: SavantView; ctx: Ctx }) {
+  const toast = useToast();
+  const { topics, course } = view;
+  const [how, setHow] = useState(false);
+  const total = topics.reduce((n, t) => n + t.questions, 0);
+  const call = async (path: string, init: { method?: string; body?: unknown }) => {
+    try {
+      await api(path, init);
+      await ctx.load();
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    }
+  };
+  return (
+    <div className="mx-auto max-w-3xl">
+      <div className="eyebrow">Step 1 · Check the plan</div>
+      <h1 className="mt-2 font-serif text-[32px] font-[450] leading-tight tracking-[-0.015em]">{course.title}</h1>
+      <p className="mt-2 max-w-[60ch] text-[14px] leading-relaxed text-ink-2">
+        Savant found <b>{topics.length} subtopics</b>. You’ll learn them in this order and unlock each one by getting every point right. Rename, merge or remove any before you start.
+      </p>
+
+      <ol className="mt-7 divide-y divide-line rounded-xl border border-line bg-surface">
+        {topics.map((t, i) => (
+          <li key={t.id} className="group flex items-center gap-3 px-4 py-3">
+            <span className="num w-6 shrink-0 font-mono text-[12px] text-faint">{String(i + 1).padStart(2, '0')}</span>
+            <div className="min-w-0 flex-1">
+              <input
+                className="w-full rounded-md bg-transparent px-1.5 py-1 text-[15px] font-medium outline-none hover:bg-sunk focus:bg-paper focus:ring-1 focus:ring-line-strong"
+                defaultValue={t.title}
+                aria-label={`Subtopic ${i + 1} title`}
+                onBlur={(e) => e.target.value.trim() && e.target.value !== t.title && void call(`/savant/topics/${t.id}`, { method: 'PATCH', body: { title: e.target.value } })}
+                onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+              />
+              <div className="px-1.5 text-[12px] text-muted">
+                {t.page_from ? `p. ${t.page_from + ctx.offset}${t.page_to && t.page_to !== t.page_from ? `–${t.page_to + ctx.offset}` : ''} · ` : ''}
+                {t.words.toLocaleString()} words · ~{t.questions} questions
+              </div>
+            </div>
+            <div className="flex shrink-0 gap-0.5 opacity-60 transition group-hover:opacity-100">
+              {i < topics.length - 1 && (
+                <button className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink" title="Merge with the next subtopic" onClick={() => void call(`/savant/topics/${t.id}/merge`, { body: {} })}>
+                  <Merge className="size-4" />
+                </button>
+              )}
+              {topics.length > 1 && (
+                <button
+                  className="rounded-md p-1.5 text-muted hover:bg-bad-bg hover:text-bad"
+                  title="Remove (skip this content)"
+                  onClick={async () => {
+                    if (await confirmDialog(`Remove “${t.title}”?`, { body: 'Its pages won’t be taught or tested.', ok: 'Remove', danger: true })) void call(`/savant/topics/${t.id}`, { method: 'DELETE' });
+                  }}
+                >
+                  <Trash2 className="size-4" />
+                </button>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
+
+      <div className="mt-6 flex flex-wrap items-center gap-4">
+        <Button variant="primary" size="lg" loading={ctx.busy} onClick={() => ctx.act('start')}>
+          Start subtopic 1 <ArrowRight className="size-4" />
+        </Button>
+        <span className="text-[12.5px] text-muted">About {total} questions in first rounds. Progress is saved, so you can stop at any time.</span>
+      </div>
+
+      <button className="mt-8 text-[12.5px] font-medium text-muted underline decoration-line-strong underline-offset-2 hover:text-ink" onClick={() => setHow(!how)}>
+        {how ? 'Hide' : 'How Savant teaches, and why'}
+      </button>
+      {how && (
+        <ul className="rise mt-3 space-y-2 text-[13px] leading-relaxed text-ink-2">
+          {LOOP.map((s) => (
+            <li key={s.k}>
+              <b>{s.k}.</b> {s.d}
+            </li>
+          ))}
+          <li className="text-muted">
+            These steps come from learning research: practice testing, pretesting, mastery learning with corrective re-teaching, confidence-based feedback, interleaving and
+            successive relearning.
+          </li>
+        </ul>
+      )}
+      <OfflineNote ctx={ctx} />
+    </div>
+  );
+}
+
+// ================================================================= answering helpers
+function useQuestionKeys(o: {
+  q: Question | null;
+  response: Response | null;
+  setResponse: (r: Response) => void;
+  revealed: boolean;
+  onEnter: () => void;
+  onShiftEnter?: () => void;
+}) {
+  const ref = useRef(o);
+  ref.current = o;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const { q, response, setResponse, revealed, onEnter, onShiftEnter } = ref.current;
+      if (!q || e.metaKey || e.ctrlKey || e.altKey) return;
+      const el = e.target as HTMLElement;
+      const typing = ['TEXTAREA', 'INPUT', 'SELECT'].includes(el.tagName);
+      if (el.tagName === 'BUTTON' && e.key === 'Enter') return; // let focused buttons work normally
+      if (e.key === 'Enter') {
+        if (typing && el.tagName !== 'TEXTAREA') return;
+        if (e.shiftKey && el.tagName === 'TEXTAREA') return; // new line
+        e.preventDefault();
+        if (e.shiftKey && onShiftEnter && !revealed) onShiftEnter();
+        else onEnter();
+        return;
+      }
+      if (typing || revealed) return;
+      const k = e.key.toLowerCase();
+      let idx = /^[1-8]$/.test(k) ? Number(k) - 1 : 'abcdefgh'.indexOf(k);
+      if (q.type === 'tf') {
+        if (k === 't') idx = 0;
+        if (k === 'f') idx = 1;
+        if (idx === 0 || idx === 1) setResponse({ answer: idx === 0 });
+        return;
+      }
+      if (idx < 0 || idx >= (q.options?.length ?? 0)) return;
+      if (q.type === 'mc') setResponse({ choice: idx });
+      if (q.type === 'multi') {
+        const cur = new Set(response?.choices ?? []);
+        if (cur.has(idx)) cur.delete(idx);
+        else cur.add(idx);
+        setResponse({ choices: [...cur].sort() });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  useEffect(() => {
+    if (o.q?.type === 'short' && !o.revealed) setTimeout(() => (document.querySelector('[data-autofocus]') as HTMLTextAreaElement | null)?.focus(), 60);
+  }, [o.q, o.revealed]);
+}
+
+const Kbd = ({ children, dark }: { children: ReactNode; dark?: boolean }) => (
+  <span className={`kbd ml-1 ${dark ? 'border-on-ink/25 bg-on-ink/10 text-on-ink/70 shadow-none' : ''}`}>{children}</span>
+);
+
+function useAnswer(item: SavantItem) {
+  const toast = useToast();
+  const [response, setResponse] = useState<Response | null>(null);
+  const [reveal, setReveal] = useState<SavantAnswer | null>(null);
+  const [sending, setSending] = useState(false);
+  const started = useRef(Date.now());
+  const inflight = useRef(false);
+  const submit = async (opts: { confidence?: 'sure' | 'unsure'; giveUp?: boolean } = {}) => {
+    if (reveal || inflight.current) return null;
+    if (!opts.giveUp && !isAnswered(item.question, response)) return null;
+    inflight.current = true;
+    setSending(true);
+    try {
+      const r = await api<SavantAnswer & { recorded?: boolean }>(`/savant/items/${item.id}/answer`, {
+        body: { response: opts.giveUp ? null : response, confidence: opts.confidence ?? 'sure', giveUp: !!opts.giveUp, timeMs: Date.now() - started.current },
+      });
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      if (!r.recorded) setReveal(r);
+      return r;
+    } catch (e) {
+      toast((e as Error).message, 'err');
+      return null;
+    } finally {
+      inflight.current = false;
+      setSending(false);
+    }
+  };
+  return { response, setResponse, reveal, submit, sending };
+}
+
+// ================================================================= pretest
+function PretestStep({ step, ctx }: { step: StepOf<'pretest'>; ctx: Ctx }) {
+  const a = useAnswer(step.item);
+  const last = step.index + 1 >= step.total;
+  const next = () => void ctx.load();
+  useQuestionKeys({ q: step.item.question, response: a.response, setResponse: a.setResponse, revealed: !!a.reveal, onEnter: () => (a.reveal ? next() : void a.submit()) });
+  return (
+    <>
+      <TopicHeader ctx={ctx} />
+      {step.index === 0 && !a.reveal && (
+        <div className="mb-7 flex flex-wrap items-start gap-4 rounded-xl bg-paper px-5 py-4">
+          <div className="min-w-0 flex-1">
+            <div className="text-[14px] font-semibold">Guess first.</div>
+            <p className="mt-0.5 max-w-[56ch] text-[13px] leading-snug text-ink-2">
+              {step.total} quick questions before the lesson. They don’t count, so wrong guesses are fine. Trying first makes the lesson stick better.
+            </p>
+          </div>
+          <Button variant="secondary" size="sm" onClick={() => ctx.act('test-out')} disabled={ctx.busy}>
+            I already know this, test me
+          </Button>
+        </div>
+      )}
+      <div className="mb-3 text-[12px] text-muted">
+        Guess {step.index + 1} of {step.total}
+      </div>
+      <QuestionView q={step.item.question} deckId={ctx.deckId} response={a.response} onChange={a.setResponse} reveal={a.reveal} />
+      {a.reveal && !a.reveal.correct && <p className="mt-3 text-[13px] text-muted">Good, that’s exactly what the lesson will clear up.</p>}
+      <div className="mt-8 flex flex-wrap items-center gap-2">
+        {!a.reveal ? (
+          <>
+            <Button variant="primary" size="lg" disabled={!isAnswered(step.item.question, a.response)} loading={a.sending} onClick={() => a.submit()}>
+              Check my guess <Kbd dark>↵</Kbd>
+            </Button>
+            <Button variant="ghost" size="lg" onClick={() => a.submit({ giveUp: true })} disabled={a.sending}>
+              No idea
+            </Button>
+          </>
+        ) : (
+          <Button variant="primary" size="lg" onClick={next}>
+            {last ? 'Start the lesson' : 'Next guess'} <Kbd dark>↵</Kbd>
+          </Button>
+        )}
+      </div>
+    </>
+  );
+}
+
+// ================================================================= lesson (segmented, learner-paced)
+function LessonStep({ step, ctx }: { step: StepOf<'lesson'>; ctx: Ctx }) {
+  const L = step.lesson;
+  const segments: { key: string; node: ReactNode }[] = [];
+  if (L.hook || L.key_terms.length)
+    segments.push({
+      key: 'intro',
+      node: (
+        <section>
+          {L.hook && <p className="font-serif text-[19px] leading-relaxed text-ink">{L.hook}</p>}
+          {L.key_terms.length > 0 && (
+            <div className={L.hook ? 'mt-6' : ''}>
+              <div className="eyebrow">Key terms first</div>
+              <dl className="mt-3 grid gap-x-6 gap-y-3 sm:grid-cols-2">
+                {L.key_terms.map((k) => (
+                  <div key={k.term} className="border-l-2 border-mark-strong pl-3">
+                    <dt className="text-[14px] font-semibold">{k.term}</dt>
+                    <dd className="mt-0.5 text-[13.5px] leading-snug text-ink-2">{k.meaning}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          )}
+        </section>
+      ),
+    });
+  L.sections.forEach((s, i) =>
+    segments.push({
+      key: `s${i}`,
+      node: <Section s={s} n={i + 1} ctx={ctx} />,
+    }),
+  );
+  if (L.example || L.mistakes.length)
+    segments.push({
+      key: 'extra',
+      node: (
+        <section className="space-y-5">
+          {L.example && (
+            <div className="rounded-xl border border-line bg-surface p-5">
+              <div className="eyebrow">Worked example</div>
+              <div className="mt-1 text-[15px] font-semibold">{L.example.title}</div>
+              <div className="prose-doc mt-2 !text-[16px]">{md(L.example.body)}</div>
+            </div>
+          )}
+          {L.mistakes.length > 0 && (
+            <div>
+              <div className="eyebrow">Watch out for</div>
+              <ul className="mt-2 space-y-2">
+                {L.mistakes.map((m) => (
+                  <li key={m} className="flex gap-2.5 text-[14px] leading-snug text-ink-2">
+                    <X className="mt-0.5 size-4 shrink-0 text-bad" />
+                    <span>{m}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+      ),
+    });
+
+  const [shown, setShown] = useState(1);
+  const [explain, setExplain] = useState<{ title: string; md: string | null } | null>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+  const done = shown >= segments.length;
+  const more = () => {
+    setShown((n) => Math.min(segments.length, n + 1));
+    setTimeout(() => endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 60);
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (e.key !== 'Enter' || ['TEXTAREA', 'INPUT', 'BUTTON'].includes(el.tagName) || explain) return;
+      e.preventDefault();
+      if (!done) more();
+      else void ctx.act('lesson-done');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+  const ask = async (style: 'simpler' | 'example') => {
+    setExplain({ title: style === 'simpler' ? 'Explained more simply' : 'Another example', md: null });
+    try {
+      const r = await api<{ markdown: string }>(`/savant/topics/${step.topicId}/explain`, { body: { style } });
+      setExplain({ title: style === 'simpler' ? 'Explained more simply' : 'Another example', md: r.markdown });
+    } catch (e) {
+      setExplain({ title: 'Couldn’t explain', md: (e as Error).message });
+    }
+  };
+  const multi = !!step.page_to && step.page_to !== step.page_from;
+  const pages = step.page_from ? `${multi ? 'pp.' : 'p.'} ${step.page_from + ctx.offset}${multi ? `–${step.page_to! + ctx.offset}` : ''}` : '';
+
+  return (
+    <>
+      <TopicHeader
+        ctx={ctx}
+        right={
+          step.page_from ? (
+            <Link to={paths.file(ctx.deckId, ctx.materialId, { page: step.page_from })} className="inline-flex items-center gap-1.5 text-[12.5px] text-muted hover:text-ink">
+              <BookOpen className="size-3.5" /> Source {pages}
+            </Link>
+          ) : null
+        }
+      />
+      {step.testedOut && <p className="mb-6 rounded-lg bg-paper px-4 py-3 text-[13px] text-ink-2">You missed something in the test-out, so here’s the lesson first. Then you’ll get fresh questions on what you missed.</p>}
+      <div className="space-y-10">
+        {segments.slice(0, shown).map((s, i) => (
+          <div key={s.key} className={i === shown - 1 ? 'rise' : ''}>
+            {s.node}
+          </div>
+        ))}
+      </div>
+      <div ref={endRef} className="mt-10 flex flex-wrap items-center gap-2 border-t border-line pt-6">
+        {!done ? (
+          <Button variant="primary" size="lg" onClick={more}>
+            Continue <Kbd dark>↵</Kbd>
+          </Button>
+        ) : (
+          <Button variant="primary" size="lg" loading={ctx.busy} onClick={() => ctx.act('lesson-done')}>
+            Done reading, now recall it <Kbd dark>↵</Kbd>
+          </Button>
+        )}
+        <span className="num ml-1 text-[12px] text-faint">
+          {Math.min(shown, segments.length)} / {segments.length}
+        </span>
+        <div className="ml-auto flex gap-1">
+          <Button variant="ghost" size="sm" onClick={() => ask('simpler')}>
+            Explain more simply
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => ask('example')}>
+            Another example
+          </Button>
+        </div>
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-faint">
+        {step.model && <span>Written by {step.model}{pages ? `, only from ${pages}` : ''}</span>}
+        <button
+          type="button"
+          className="underline underline-offset-2 hover:text-ink"
+          disabled={ctx.busy}
+          onClick={async () => {
+            if (await confirmDialog('Rewrite this lesson?', { body: 'The lesson and its questions are written again from scratch. Your progress on this subtopic restarts.', ok: 'Rewrite' })) void ctx.act('regenerate');
+          }}
+        >
+          Rewrite this lesson
+        </button>
+      </div>
+      <OfflineNote ctx={ctx} />
+      <Modal open={!!explain} onClose={() => setExplain(null)} title={explain?.title}>
+        <div className="prose-doc px-6 py-5 !text-[16px]">{explain?.md ? md(explain.md) : <Loading label="Thinking…" />}</div>
+      </Modal>
+    </>
+  );
+}
+
+function Section({ s, n, ctx }: { s: StepOf<'lesson'>['lesson']['sections'][number]; n: number; ctx: Ctx }) {
+  const [writing, setWriting] = useState(false);
+  return (
+    <section>
+      <div className="flex items-baseline gap-3">
+        <span className="num font-mono text-[12px] text-faint">{String(n).padStart(2, '0')}</span>
+        <h2 className="text-[17px] font-semibold tracking-[-0.005em]">{s.heading}</h2>
+        {s.page && (
+          <Link to={paths.file(ctx.deckId, ctx.materialId, { page: s.page })} className="ml-auto text-[11.5px] text-faint hover:text-ink">
+            p. {s.page + ctx.offset}
+          </Link>
+        )}
+      </div>
+      <div className="prose-doc mt-2 !text-[16.5px] [&_p]:my-2">{md(s.body)}</div>
+      {s.why && (
+        <div className="mt-4 rounded-lg border-l-2 border-mark-strong bg-paper px-4 py-3">
+          <div className="flex items-start gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">Explain it to yourself</div>
+              <div className="mt-1 text-[14.5px] text-ink">{s.why}</div>
+            </div>
+            {!writing && (
+              <button className="shrink-0 text-[12px] font-medium text-muted hover:text-ink" onClick={() => setWriting(true)}>
+                Write it
+              </button>
+            )}
+          </div>
+          {writing && <textarea autoFocus className="input mt-3 min-h-20 text-[14px]" placeholder="In your own words… (just for you)" />}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ================================================================= recall
+function RecallStep({ step, ctx }: { step: StepOf<'recall'>; ctx: Ctx }) {
+  const [text, setText] = useState(step.draft);
+  const [shown, setShown] = useState(false);
+  return (
+    <>
+      <TopicHeader ctx={ctx} />
+      <h2 className="font-serif text-[22px]">Without looking back, what do you remember?</h2>
+      <p className="mt-1 text-[13.5px] text-muted">Write down everything you can: terms, ideas, how they connect. Pulling it from memory is what makes it stick. Then compare with the summary.</p>
+      <textarea
+        className="input mt-5 min-h-40 font-serif text-[16.5px] leading-relaxed"
+        placeholder="Brain dump…"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        disabled={shown}
+        autoFocus
+      />
+      {!shown ? (
+        <div className="mt-5 flex gap-2">
+          <Button variant="primary" size="lg" onClick={() => setShown(true)}>
+            {text.trim() ? 'Compare with the summary' : 'Show the summary'}
+          </Button>
+        </div>
+      ) : (
+        <div className="rise mt-8">
+          <div className="eyebrow">Summary · what you must remember</div>
+          <ul className="mt-3 space-y-2.5">
+            {step.summary.map((s) => (
+              <li key={s} className="flex gap-3 text-[15.5px] leading-snug text-ink">
+                <CornerDownRight className="mt-1 size-3.5 shrink-0 text-faint" />
+                <span>{s}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-5 text-[13px] text-muted">
+            Anything you left out? That’s what to watch for. The quiz checks {step.points.length} points: {step.points.slice(0, 6).join(', ')}
+            {step.points.length > 6 ? '…' : '.'}
+          </p>
+          <Button variant="primary" size="lg" className="mt-6" loading={ctx.busy} onClick={() => ctx.act('recall-done', { text })}>
+            Start the quiz <ArrowRight className="size-4" />
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+// ================================================================= mastery question (topic quiz, fix-up, relearning)
+function QuestionStep({ step, ctx }: { step: StepOf<'question'>; ctx: Ctx }) {
+  const it = step.item;
+  const a = useAnswer(it);
+  const r = a.reveal;
+  const next = () => void ctx.load();
+  useQuestionKeys({
+    q: it.question,
+    response: a.response,
+    setResponse: a.setResponse,
+    revealed: !!r,
+    onEnter: () => (r ? next() : void a.submit({ confidence: 'sure' })),
+    onShiftEnter: () => void a.submit({ confidence: 'unsure' }),
+  });
+  const title = step.mode === 'quiz' ? null : step.mode === 'fixup' ? 'Chapter check · fix-up' : 'Review session';
+  const answered = step.answered + (r ? 1 : 0);
+  return (
+    <>
+      {step.mode === 'quiz' ? (
+        <TopicHeader ctx={ctx} />
+      ) : (
+        <header className="mb-8">
+          <div className="eyebrow">{title}</div>
+          <h1 className="mt-1.5 font-serif text-[28px] font-[450] leading-tight">{step.mode === 'fixup' ? 'Fix what you missed' : 'Keep it fresh'}</h1>
+          <p className="mt-1 text-[13px] text-muted">
+            {step.mode === 'fixup' ? 'A new question on each point you missed, until all are right.' : 'One question per point. Anything you miss comes back until it’s right.'}
+          </p>
+        </header>
+      )}
+
+      <div className="mb-6">
+        <div className="flex items-center gap-3 text-[12.5px]">
+          <span className="font-semibold">Round {step.round}</span>
+          <span className="num text-muted">
+            {Math.min(answered + (r ? 0 : 1), step.total)} of {step.total}
+          </span>
+          {step.mode === 'quiz' && step.points > 0 && (
+            <span className="num ml-auto text-muted">
+              <span className="text-ink">{step.pointsOk}</span>/{step.points} points secure
+            </span>
+          )}
+        </div>
+        <Meter value={answered / step.total} className="mt-2" tone="mark" />
+      </div>
+
+      {(it.fromEarlier || (step.mode !== 'quiz' && it.topicTitle)) && (
+        <div className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-[11.5px] text-muted">
+          <RotateCcw className="size-3" /> {it.fromEarlier ? `From earlier · ${cleanTitle(it.fromEarlier)}` : cleanTitle(it.topicTitle ?? '')}
+        </div>
+      )}
+      {it.hint && !r && (
+        <div className="mb-5 flex items-center gap-3 rounded-lg border border-mark-strong/50 bg-mark/40 px-4 py-2.5 text-[13px]">
+          <span className="min-w-0 flex-1">This point has been tricky ({it.point.misses} misses). Have a look at the source first if you like.</span>
+          {it.hint.page && (
+            <Link to={paths.file(ctx.deckId, it.hint.materialId, { page: it.hint.page })} className="shrink-0 font-medium underline underline-offset-2" target="_blank">
+              Open p. {it.hint.page + ctx.offset}
+            </Link>
+          )}
+        </div>
+      )}
+
+      <QuestionView q={it.question} deckId={ctx.deckId} response={a.response} onChange={a.setResponse} reveal={r} />
+      {r && (
+        <div className="mt-5 space-y-2">
+      {r?.confidentMiss && (
+        <div className="rise rounded-lg bg-bad-bg px-4 py-3 text-[13.5px] text-ink-2">
+          <b className="text-bad">Confident miss.</b> These are worth slowing down for: read the explanation once more. Mistakes you were sure about tend to stick once corrected.
+        </div>
+      )}
+      {r?.luckyGuess && (
+        <div className="rise rounded-lg bg-paper px-4 py-3 text-[13.5px] text-ink-2">
+          <b>Right, but you weren’t sure.</b> This point will come back for a quick check later so it’s solid.
+        </div>
+      )}
+      {r && !r.correct && (
+        <p className="text-[13px] text-muted">
+          You’ll get a <b className="text-ink-2">new question</b> on “{r.point.label}” in the next round.{r.point.misses >= 2 ? ' Savant will explain it a different way first.' : ''}
+        </p>
+      )}
+
+        </div>
+      )}
+
+      <div className="mt-8 flex flex-wrap items-center gap-2">
+        {!r ? (
+          <>
+            <Button variant="primary" size="lg" disabled={!isAnswered(it.question, a.response)} loading={a.sending} onClick={() => a.submit({ confidence: 'sure' })}>
+              Check, I’m sure <Kbd dark>↵</Kbd>
+            </Button>
+            <Button variant="secondary" size="lg" disabled={!isAnswered(it.question, a.response) || a.sending} onClick={() => a.submit({ confidence: 'unsure' })}>
+              Check, not sure
+            </Button>
+            <Button variant="ghost" size="lg" onClick={() => a.submit({ giveUp: true })} disabled={a.sending} className="ml-auto text-muted">
+              I don’t know
+            </Button>
+          </>
+        ) : (
+          <Button variant="primary" size="lg" onClick={next}>
+            {r.roundComplete ? (r.roundPassed ? (step.mode === 'quiz' ? 'Finish subtopic' : 'Finish') : 'See round results') : 'Next question'} <Kbd dark>↵</Kbd>
+          </Button>
+        )}
+      </div>
+      {!r && it.question.type !== 'short' && (
+        <p className="kbd-hint mt-4 text-[12px] text-faint">
+          Keys: <span className="kbd">{it.question.type === 'tf' ? 'T' : 'A'}</span>
+          {it.question.type === 'tf' ? (
+            <>
+              {' '}
+              <span className="kbd">F</span>
+            </>
+          ) : (
+            <>
+              –<span className="kbd">{'ABCDEFGH'[(it.question.options?.length ?? 4) - 1]}</span>
+            </>
+          )}{' '}
+          to choose · <span className="kbd">↵</span> sure · <span className="kbd">⇧↵</span> not sure
+        </p>
+      )}
+    </>
+  );
+}
+
+// ================================================================= re-teach
+function ReteachStep({ step, ctx }: { step: StepOf<'reteach'>; ctx: Ctx }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' && !['TEXTAREA', 'INPUT', 'BUTTON'].includes((e.target as HTMLElement).tagName)) {
+        e.preventDefault();
+        void ctx.act('reteach-done', { pointId: step.pointId });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+  return (
+    <>
+      {ctx.current && <TopicHeader ctx={ctx} />}
+      <div className="rounded-xl border border-line bg-surface p-6">
+        <div className="eyebrow">Let’s look at this differently</div>
+        <div className="mt-1.5 text-[15px] font-semibold">{step.label}</div>
+        <div className="mt-0.5 text-[12.5px] text-muted">Missed {step.misses} times. Here’s a fresh explanation before your next try.</div>
+        <div className="prose-doc mt-4 !text-[16.5px] [&_p]:my-2.5">{md(step.markdown)}</div>
+        {step.page && (
+          <Link to={paths.file(ctx.deckId, step.materialId, { page: step.page })} className="mt-3 inline-flex items-center gap-1.5 text-[12.5px] font-medium text-muted hover:text-ink" target="_blank">
+            <BookOpen className="size-3.5" /> Open the source, p. {step.page + ctx.offset}
+          </Link>
+        )}
+      </div>
+      <Button variant="primary" size="lg" className="mt-6" loading={ctx.busy} onClick={() => ctx.act('reteach-done', { pointId: step.pointId })}>
+        Got it, try a new question <Kbd dark>↵</Kbd>
+      </Button>
+    </>
+  );
+}
+
+// ================================================================= round review
+function RoundReview({ step, ctx }: { step: StepOf<'round-review'>; ctx: Ctx }) {
+  const toLesson = step.toLesson;
+  const pts = new Set(step.missed.map((m) => m.label)).size;
+  return (
+    <>
+      {step.mode === 'quiz' ? <TopicHeader ctx={ctx} /> : <div className="eyebrow mb-6">{step.mode === 'fixup' ? 'Chapter check · fix-up' : 'Review session'}</div>}
+      <div className="flex items-baseline gap-3">
+        <h2 className="font-serif text-[28px] leading-tight">
+          Round {step.round}: <span className="num">{step.correct}</span> of <span className="num">{step.total}</span>
+        </h2>
+      </div>
+      <p className="mt-1.5 text-[14px] text-ink-2">
+        Not yet. {pts} point{pts === 1 ? '' : 's'} to go. Read why below; next round you’ll get a <b>new</b> question on each.
+        {step.unsure > 0 ? ` Plus a quick re-check of ${step.unsure} you weren’t sure about.` : ''}
+      </p>
+      <ul className="mt-6 space-y-3">
+        {step.missed.map((m, i) => (
+          <li key={i} className="rounded-xl border border-line bg-surface p-5">
+            <div className="flex items-center gap-2">
+              <span className="rounded bg-mark px-1.5 py-0.5 text-[11.5px] font-semibold">{m.label}</span>
+              {m.misses >= 2 && <span className="text-[11.5px] text-muted">missed {m.misses}×, a fresh explanation comes first</span>}
+            </div>
+            <div className="mt-2.5 font-serif text-[17px] leading-snug">{m.stem}</div>
+            <div className="mt-3 grid gap-1 text-[13.5px]">
+              {m.yours && (
+                <div>
+                  <span className="text-muted">You: </span>
+                  <span className="text-bad line-through decoration-bad/40">{m.yours}</span>
+                </div>
+              )}
+              <div>
+                <span className="text-muted">Answer: </span>
+                <span className="font-medium text-good">{m.answer}</span>
+              </div>
+            </div>
+            <p className="mt-2 text-[14px] leading-relaxed text-ink-2">{m.explanation}</p>
+            {m.page && (
+              <Link to={paths.file(ctx.deckId, step.materialId, { page: m.page })} className="mt-2 inline-block text-[12px] text-muted hover:text-ink">
+                Source p. {m.page + ctx.offset} →
+              </Link>
+            )}
+          </li>
+        ))}
+      </ul>
+      <Button variant="primary" size="lg" className="mt-7" loading={ctx.busy} onClick={() => ctx.act('next-round')}>
+        {toLesson ? 'Read the lesson' : `Start round ${step.round + 1}`} <ArrowRight className="size-4" />
+      </Button>
+    </>
+  );
+}
+
+// ================================================================= mastered
+function Mastered({ step, ctx }: { step: StepOf<'mastered'>; ctx: Ctx }) {
+  const t = ctx.topics.find((x) => x.id === step.topicId);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' && !['TEXTAREA', 'INPUT', 'BUTTON'].includes((e.target as HTMLElement).tagName)) {
+        e.preventDefault();
+        void ctx.act('next-topic');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+  return (
+    <div className="py-6">
+      <div className="eyebrow">Subtopic {(t?.idx ?? 0) + 1} of {ctx.topics.length}</div>
+      <div className="mt-4 flex items-center gap-4">
+        <span className="flex size-12 items-center justify-center rounded-full bg-ink text-on-ink">
+          <Check className="size-6" strokeWidth={2.5} />
+        </span>
+        <div>
+          <h1 className="font-serif text-[36px] font-[450] leading-none tracking-[-0.015em]">Mastered.</h1>
+          <div className="mt-1.5 text-[14px] text-ink-2">{cleanTitle(step.title)}: every point right.</div>
+        </div>
+      </div>
+      <dl className="mt-8 grid max-w-lg grid-cols-3 gap-px overflow-hidden rounded-xl border border-line bg-line">
+        {[
+          ['First try', pct(step.firstTry)],
+          ['Rounds', String(step.rounds)],
+          ['Answered', String(step.answered)],
+        ].map(([k, v]) => (
+          <div key={k} className="bg-surface px-4 py-3">
+            <dt className="text-[11.5px] text-muted">{k}</dt>
+            <dd className="num mt-0.5 font-serif text-[24px]">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-5 max-w-[56ch] text-[13.5px] text-muted">
+        {step.testedOut
+          ? 'Tested out: you already knew it.'
+          : step.rounds <= 1
+            ? 'A perfect first round.'
+            : `${step.rounds} rounds. Each miss was fixed with a new question, which is how mastery is built.`}{' '}
+        It will come back in later quizzes and reviews so it stays fresh.
+      </p>
+      <div className="mt-8 flex flex-wrap items-center gap-3">
+        <Button variant="primary" size="lg" loading={ctx.busy} onClick={() => ctx.act('next-topic')}>
+          {step.next ? 'Next subtopic' : 'Start the chapter check'} <ArrowRight className="size-4" /> <Kbd dark>↵</Kbd>
+        </Button>
+        {step.next && <span className="text-[13px] text-muted">Up next: {cleanTitle(step.next.title)}</span>}
+      </div>
+    </div>
+  );
+}
+
+// ================================================================= finale
+function FinaleQuestion({ step, ctx }: { step: StepOf<'finale-question'>; ctx: Ctx }) {
+  const a = useAnswer(step.item);
+  const send = async () => {
+    const r = await a.submit();
+    if (r) void ctx.load();
+  };
+  useQuestionKeys({ q: step.item.question, response: a.response, setResponse: a.setResponse, revealed: false, onEnter: () => void send() });
+  return (
+    <>
+      <header className="mb-8">
+        <div className="eyebrow">Chapter check</div>
+        <h1 className="mt-1.5 font-serif text-[28px] font-[450] leading-tight">Everything, mixed together</h1>
+        <p className="mt-1 max-w-[60ch] text-[13px] text-muted">Like a real test: no feedback until the end, and questions from every subtopic in mixed order. Anything you miss gets fixed afterwards.</p>
+      </header>
+      <div className="mb-6">
+        <div className="flex text-[12.5px]">
+          <span className="num text-muted">
+            {step.index + 1} of {step.total}
+          </span>
+        </div>
+        <Meter value={step.index / step.total} className="mt-2" />
+      </div>
+      <QuestionView q={step.item.question} deckId={ctx.deckId} response={a.response} onChange={a.setResponse} reveal={null} />
+      <div className="mt-8 flex items-center gap-2">
+        <Button variant="primary" size="lg" disabled={!isAnswered(step.item.question, a.response)} loading={a.sending} onClick={send}>
+          {step.index + 1 >= step.total ? 'Submit and see results' : 'Submit answer'} <Kbd dark>↵</Kbd>
+        </Button>
+        <Button variant="ghost" size="lg" className="ml-auto text-muted" disabled={a.sending} onClick={async () => (await a.submit({ giveUp: true })) && void ctx.load()}>
+          I don’t know
+        </Button>
+      </div>
+    </>
+  );
+}
+
+function FinaleResults({ step, ctx }: { step: StepOf<'finale-results'>; ctx: Ctx }) {
+  const missed = step.total - step.correct;
+  const [filter, setFilter] = useState<'missed' | 'all'>(missed ? 'missed' : 'all');
+  const list = step.results.filter((r) => filter === 'all' || !r.reveal.correct);
+  return (
+    <>
+      <div className="eyebrow">Chapter check · results</div>
+      <div className="mt-3 flex items-end gap-4">
+        <div className="num font-serif text-[56px] leading-none">
+          {step.correct}
+          <span className="text-faint">/{step.total}</span>
+        </div>
+        <div className="pb-1.5 text-[14px] text-ink-2">{missed ? `${missed} to fix, then the chapter is done.` : 'Perfect. You know this chapter.'}</div>
+      </div>
+      <div className="mt-6 flex flex-wrap items-center gap-3">
+        <Button variant="primary" size="lg" loading={ctx.busy} onClick={() => ctx.act('fixup')}>
+          {missed ? `Fix the ${missed} I missed` : 'Finish the chapter'} <ArrowRight className="size-4" />
+        </Button>
+        {missed > 0 && (
+          <button className="text-[12.5px] text-muted underline decoration-line-strong underline-offset-2 hover:text-ink" onClick={() => setFilter(filter === 'all' ? 'missed' : 'all')}>
+            {filter === 'all' ? 'Show only missed' : 'Show all answers'}
+          </button>
+        )}
+      </div>
+      <div className="mt-8 space-y-6">
+        {list.map((r, i) => (
+          <div key={r.itemId} className="rounded-xl border border-line bg-surface p-5">
+            <div className="mb-2 text-[11.5px] text-faint">{cleanTitle(r.topic)}</div>
+            <QuestionView q={r.question} deckId={ctx.deckId} response={r.response} onChange={() => {}} reveal={r.reveal as Reveal} size="md" number={i + 1} />
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+// ================================================================= done
+function Done({ step, ctx, view }: { step: StepOf<'done'>; ctx: Ctx; view: SavantView }) {
+  const stages = [1, 3, 7];
+  const rl = step.relearn;
+  return (
+    <div className="py-4">
+      <div className="eyebrow">Savant Mode</div>
+      <h1 className="mt-2 font-serif text-[40px] font-[450] leading-none tracking-[-0.015em]">Chapter complete.</h1>
+      <p className="mt-3 max-w-[60ch] text-[14.5px] text-ink-2">
+        You got every point in <b>{view.course.title}</b> right, subtopic by subtopic, then all together.
+      </p>
+      <dl className="mt-8 grid max-w-2xl grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-4">
+        {[
+          ['Subtopics', String(step.topics)],
+          ['Points learned', String(step.points)],
+          ['First-try accuracy', step.firstTry === null ? '—' : pct(step.firstTry)],
+          ['Chapter check', step.finale ? `${step.finale.correct}/${step.finale.total}` : '—'],
+        ].map(([k, v]) => (
+          <div key={k} className="bg-surface px-4 py-3">
+            <dt className="text-[11.5px] text-muted">{k}</dt>
+            <dd className="num mt-0.5 font-serif text-[24px]">{v}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <section className="mt-10 max-w-2xl">
+        <h2 className="text-[13px] font-semibold">Make it last</h2>
+        <p className="mt-1 text-[13px] text-muted">
+          Short reviews spread over the next week are what turn “I know it today” into “I still know it next month”. Each one is quick, and gets quicker.
+        </p>
+        <ol className="mt-4 grid grid-cols-3 gap-2">
+          {stages.map((d, i) => {
+            const state = i < rl.stage ? 'done' : i === rl.stage ? (rl.isDue ? 'due' : 'next') : 'later';
+            return (
+              <li
+                key={d}
+                className={`rounded-lg border px-3.5 py-3 ${state === 'due' ? 'border-ink bg-mark' : state === 'done' ? 'border-line bg-paper' : 'border-line bg-surface'}`}
+              >
+                <div className="flex items-center gap-1.5 text-[12.5px] font-semibold">
+                  {state === 'done' && <Check className="size-3.5" strokeWidth={2.5} />}Review {i + 1}
+                </div>
+                <div className="mt-0.5 text-[12px] text-muted">
+                  {state === 'done' ? 'Done' : state === 'due' ? 'Due now' : state === 'next' ? `Due ${relTime(rl.due)}` : `${d} days after the last`}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+        {rl.stage < rl.total ? (
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <Button variant={rl.isDue ? 'primary' : 'secondary'} size={rl.isDue ? 'lg' : 'md'} loading={ctx.busy} onClick={() => ctx.act('start-relearn')}>
+              {rl.isDue ? `Start review ${rl.stage + 1}` : 'Review early'}
+            </Button>
+            {!rl.isDue && <span className="text-[12px] text-faint">Works best when it’s due, after a little forgetting.</span>}
+          </div>
+        ) : (
+          <p className="mt-4 text-[13px] text-ink-2">All three reviews done. Your flashcards keep it going from here.</p>
+        )}
+      </section>
+
+      <section className="mt-10 grid max-w-2xl gap-3 sm:grid-cols-2">
+        <Link to={paths.guide(ctx.deckId)} className="panel group p-4 transition hover:border-line-strong">
+          <div className="text-[14px] font-semibold group-hover:underline">Chapter notes →</div>
+          <div className="mt-0.5 text-[12.5px] text-muted">Every subtopic’s summary and key terms, saved in Guide.</div>
+        </Link>
+        <Link to={paths.cards(ctx.deckId)} className="panel group p-4 transition hover:border-line-strong">
+          <div className="text-[14px] font-semibold group-hover:underline">Flashcards{step.cardsAdded ? ` (+${step.cardsAdded})` : ''} →</div>
+          <div className="mt-0.5 text-[12.5px] text-muted">{step.cardsAdded ? 'Cards for the points you found hardest, on a spaced schedule.' : 'Nothing was hard enough to need a card.'}</div>
+        </Link>
+      </section>
+
+      {step.struggled.length > 0 && (
+        <section className="mt-8 max-w-2xl">
+          <h2 className="text-[13px] font-semibold">Hardest points</h2>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {step.struggled.map((s) => (
+              <span key={s.label} className="rounded-full border border-line bg-surface px-2.5 py-1 text-[12px]">
+                {s.label} <span className="text-faint">· {s.misses}×</span>
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

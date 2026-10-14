@@ -1,0 +1,214 @@
+import { Link } from 'react-router-dom';
+import { Check, X } from 'lucide-react';
+import type { Question, Response, Reveal } from '../api';
+import { pct } from '../api';
+import { paths } from '../paths';
+import { Status } from './ui';
+
+const TYPE = { mc: 'Multiple choice', tf: 'True or false', multi: 'Select all that apply', short: 'Short answer' } as const;
+const LETTERS = 'ABCDEFGH';
+
+export function isAnswered(q: Question, r: Response | null): boolean {
+  if (!r) return false;
+  if (q.type === 'mc') return typeof r.choice === 'number';
+  if (q.type === 'tf') return typeof r.answer === 'boolean';
+  if (q.type === 'multi') return (r.choices?.length ?? 0) > 0;
+  return typeof r.answer === 'string' && r.answer.trim().length > 0;
+}
+
+type OptState = 'idle' | 'chosen' | 'correct' | 'missed' | 'wrong' | 'dim';
+const ROW: Record<OptState, string> = {
+  idle: 'border-line bg-surface hover:border-line-strong hover:bg-paper',
+  chosen: 'border-ink bg-paper',
+  correct: 'border-good/50 bg-good-bg',
+  missed: 'border-good/50 border-dashed bg-surface',
+  wrong: 'border-bad/40 bg-bad-bg',
+  dim: 'border-line bg-surface opacity-60',
+};
+const KEY: Record<OptState, string> = {
+  idle: 'border-line-strong text-muted',
+  chosen: 'border-ink bg-ink text-on-ink',
+  correct: 'border-good bg-good text-on-ink',
+  missed: 'border-good text-good',
+  wrong: 'border-bad bg-bad text-on-ink',
+  dim: 'border-line text-faint',
+};
+
+export function QuestionView({
+  q,
+  deckId,
+  response,
+  onChange,
+  reveal,
+  onOverride,
+  onReport,
+  number,
+  size = 'lg',
+}: {
+  q: Question;
+  deckId: number;
+  response: Response | null;
+  onChange: (r: Response) => void;
+  reveal: Reveal | null;
+  onOverride?: () => void;
+  onReport?: () => void;
+  number?: number;
+  size?: 'lg' | 'md';
+}) {
+  const locked = !!reveal;
+
+  const state = (i: number): OptState => {
+    const chosen = q.type === 'mc' ? response?.choice === i : !!response?.choices?.includes(i);
+    if (!reveal) return chosen ? 'chosen' : 'idle';
+    const right = q.type === 'mc' ? reveal.answer === i : Array.isArray(reveal.answer) && reveal.answer.includes(i);
+    if (right) return chosen || q.type === 'mc' ? 'correct' : 'missed';
+    return chosen ? 'wrong' : 'dim';
+  };
+
+  const options: { label: string; key: string; st: OptState; why?: string; pick: () => void }[] =
+    q.type === 'tf'
+      ? [true, false].map((v, i) => ({
+          label: v ? 'True' : 'False',
+          key: v ? 'T' : 'F',
+          st: !reveal ? (response?.answer === v ? 'chosen' : 'idle') : reveal.answer === v ? 'correct' : response?.answer === v ? 'wrong' : 'dim',
+          pick: () => onChange({ answer: v }),
+          why: undefined,
+          i,
+        }))
+      : (q.options ?? []).map((o, i) => ({
+          label: o,
+          key: LETTERS[i],
+          st: state(i),
+          why: reveal?.option_explanations?.[i],
+          pick: () => {
+            if (q.type === 'mc') onChange({ choice: i });
+            else {
+              const cur = new Set(response?.choices ?? []);
+              if (cur.has(i)) cur.delete(i);
+              else cur.add(i);
+              onChange({ choices: [...cur].sort() });
+            }
+          },
+        }));
+
+  return (
+    <div>
+      <div className="flex items-center gap-2 text-[12px] text-muted">
+        {number !== undefined && <span className="num font-mono font-medium text-ink">{String(number).padStart(2, '0')}</span>}
+        <span>{TYPE[q.type]}</span>
+        {q.concept && (
+          <>
+            <span className="text-faint">·</span>
+            <span className="truncate text-ink-2">{q.concept}</span>
+          </>
+        )}
+        <span className="text-faint">·</span>
+        <span title="Difficulty">Level {q.level}</span>
+        {onReport && (
+          <button onClick={onReport} className="ml-auto text-faint transition hover:text-ink">
+            Report
+          </button>
+        )}
+      </div>
+
+      <h2 className={`mt-3 font-serif font-[430] leading-[1.3] tracking-[-0.01em] text-ink ${size === 'lg' ? 'text-[25px] md:text-[27px]' : 'text-[20px]'}`}>{q.stem}</h2>
+      {q.type === 'multi' && !locked && <p className="mt-2 text-[13px] text-muted">Select {q.selectCount ? `${q.selectCount}` : 'all that apply'}.</p>}
+
+      {q.type === 'short' ? (
+        <div className="mt-6">
+          <textarea
+            className={`input min-h-28 font-serif text-[17px] ${reveal ? (reveal.correct ? '!border-good/50 !bg-good-bg' : '!border-bad/40 !bg-bad-bg') : ''}`}
+            placeholder="Type your answer"
+            disabled={locked}
+            value={typeof response?.answer === 'string' ? response.answer : ''}
+            onChange={(e) => onChange({ answer: e.target.value })}
+            data-autofocus
+          />
+          {!locked && <div className="mt-1.5 text-[12px] text-faint">Enter to check · Shift+Enter for a new line</div>}
+          {reveal && (
+            <div className="mt-3 text-[14px]">
+              <span className="text-muted">Expected: </span>
+              <span className="font-medium text-ink">{String(reveal.answer)}</span>
+              {reveal.accept && reveal.accept.length > 1 && (
+                <span className="text-muted">
+                  {' '}
+                  · also accepted: {reveal.accept.filter((a) => a !== reveal.answer).slice(0, 3).join(', ')}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className={`mt-6 ${q.type === 'tf' ? 'grid grid-cols-2 gap-2.5' : 'space-y-2'}`}>
+          {options.map((o) => (
+            <button
+              key={o.key}
+              disabled={locked}
+              onClick={o.pick}
+              className={`flex w-full items-start gap-3.5 rounded-lg border px-4 py-3 text-left transition disabled:cursor-default ${ROW[o.st]}`}
+            >
+              <span
+                className={`mt-px flex size-[22px] shrink-0 items-center justify-center border font-mono text-[11px] font-medium ${q.type === 'multi' ? 'rounded-[5px]' : 'rounded-full'} ${KEY[o.st]}`}
+              >
+                {o.st === 'correct' || o.st === 'missed' ? <Check className="size-3" strokeWidth={3} /> : o.st === 'wrong' ? <X className="size-3" strokeWidth={3} /> : o.key}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px] leading-snug text-ink">{o.label}</span>
+                {o.why && <span className={`mt-1 block text-[13px] leading-snug ${o.st === 'correct' || o.st === 'missed' ? 'text-good' : 'text-muted'}`}>{o.why}</span>}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {reveal && <Feedback reveal={reveal} deckId={deckId} onOverride={onOverride} />}
+    </div>
+  );
+}
+
+export function Feedback({ reveal, deckId, onOverride }: { reveal: Reveal; deckId: number; onOverride?: () => void }) {
+  const src = reveal.source;
+  const unanswered = reveal.feedback === 'Not answered.';
+  return (
+    <div className="rise mt-7 border-t border-line pt-6">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className={`font-serif text-[22px] ${reveal.correct ? 'text-good' : 'text-bad'}`}>
+          {reveal.correct ? (reveal.score < 1 ? 'Partly right.' : 'Correct.') : unanswered ? 'Not answered.' : 'Not quite.'}
+        </span>
+        {reveal.feedback && !unanswered && <span className="text-[13.5px] text-ink-2">{reveal.feedback}</span>}
+        {!reveal.correct && onOverride && (
+          <button onClick={onOverride} className="ml-auto text-[12.5px] font-medium text-muted underline decoration-line-strong underline-offset-2 hover:text-ink">
+            I was right
+          </button>
+        )}
+      </div>
+      {reveal.explanation && <p className="mt-2 max-w-[62ch] text-[15px] leading-relaxed text-ink-2">{reveal.explanation}</p>}
+
+      {src.material && (src.quote || src.page) && (
+        <figure className="mt-5 rounded-lg bg-paper px-4 py-3.5">
+          {src.quote && <blockquote className="font-serif text-[15.5px] italic leading-relaxed text-ink-2">“<span className="hl not-italic">{src.quote}</span>”</blockquote>}
+          <figcaption className="mt-2 flex flex-wrap items-center gap-x-2 text-[12px] text-muted">
+            <span className="truncate">{src.material.name}</span>
+            {src.page && (
+              <span className="num">
+                · p. {src.page}
+                {src.originalPage && src.originalPage !== src.page ? ` (original p. ${src.originalPage})` : ''}
+              </span>
+            )}
+            <Link to={paths.file(deckId, src.material.id, { page: src.page })} className="ml-auto font-medium text-ink hover:underline">
+              Open page →
+            </Link>
+          </figcaption>
+        </figure>
+      )}
+
+      {reveal.concept && (
+        <div className="mt-4 flex items-center gap-3 text-[12.5px] text-muted">
+          <span className="text-ink-2">{reveal.concept.name}</span>
+          <Status label={reveal.concept.label} />
+          <span className="num">{pct(reveal.concept.mastery)}</span>
+        </div>
+      )}
+    </div>
+  );
+}

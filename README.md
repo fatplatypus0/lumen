@@ -1,0 +1,112 @@
+# Lumen
+
+Turn PDFs and notes into an adaptive study set: adaptive practice, spaced-repetition flashcards, practice tests, and study guides. Every answer links back to the page it came from. There is also a built-in **PDF page cutter**.
+
+## Run it
+
+```bash
+npm install
+npm run build        # builds the web UI into web/dist
+npm start            # serves UI + API on http://localhost:3000
+```
+
+Development with hot reload: `npm run dev:server` + `npm run dev:web` (Vite on :5173 proxies `/api` to :3000).
+
+Data lives in `data/` (SQLite `lumen.db` plus uploaded files). Override it with `LUMEN_DATA_DIR`. A sample PDF is in `samples/`.
+
+## Put it online
+
+Lumen can run as a private, password-protected website on **Vercel**, with decks in **Turso** and PDFs in **Vercel Blob**. Step-by-step guide: [`DEPLOY.md`](DEPLOY.md).
+
+| Variable | Where it's used |
+|---|---|
+| `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Cloud database. When unset, Lumen uses `data/lumen.db` locally. |
+| `BLOB_READ_WRITE_TOKEN` | Added automatically when a Blob store is connected. When unset, files go to `data/files/`. |
+| `LUMEN_PASSWORD` | Turns on the sign-in screen (required on Vercel). |
+| `LUMEN_JOB_BUDGET_MS` | Optional. How long one background run may work before handing off (default 230000). |
+
+## AI (optional)
+
+Lumen works offline: a heuristic generator makes questions from definitions and key sentences. For much better questions, connect any **OpenAI-compatible** endpoint, such as OpenAI, OpenRouter, Groq, Gemini, DeepSeek, or a local Ollama.
+
+### Up to 3 providers with automatic fallback
+
+In **Settings → AI providers** you can add up to three providers: a primary and two fallbacks. Reorder them with the arrow buttons. Every AI request goes down the chain:
+
+| What went wrong | What Lumen does |
+|---|---|
+| Rate limit (429) | Next provider right away; the limited one sits out its `Retry-After` (at least 30 s) |
+| Server error (5xx) or dropped connection | One quick retry, then the next provider |
+| Timeout | Next provider; the slow one sits out 60 s |
+| Bad key (401/403) or unknown model (404) | Next provider; that one sits out 10 min |
+| Empty reply or invalid JSON | Next provider |
+
+A provider that is "sitting out" moves to the back of the line but is never skipped entirely, so you still get an answer if it's the only one up. Saving settings resets this. If every provider fails because of bad keys or models, Lumen falls back to the offline generator for that file.
+
+The settings page shows each provider's health, a **Test** button per provider, **Test the whole chain** (shows which provider answered and why the others didn't), and a log of recent requests including which ones were rescued by a fallback.
+
+If no providers are saved, Lumen uses environment variables as a single provider:
+
+```bash
+LUMEN_LLM_API_KEY=sk-...  LUMEN_LLM_BASE_URL=https://api.openai.com/v1  LUMEN_LLM_MODEL=gpt-4o-mini  npm start
+```
+
+Older single-key settings are migrated to provider 1 automatically.
+
+To check the fallback logic yourself: run `npx tsx scripts/mock-llm.ts 4010` (a fake provider that can rate-limit, error, hang, or return junk on purpose), start Lumen with an empty `LUMEN_DATA_DIR` on port 3100, then run `bash scripts/test-fallback.sh`.
+
+## Features
+
+- **PDF cutter.** Pick "from page X to page Y" with live thumbnails (click start, then end; shift-click extends), cut, and view **only the cut file**.
+  - Inside a deck the cut becomes its own file that you can study on its own. Citations keep the original page numbers.
+  - `/cutter` is a standalone, fully client-side tool with Download and Save to deck.
+  - You can also choose a page range for each PDF while uploading.
+- **Savant Mode.** Give it a chapter (a whole PDF or a page range) and it splits it into subtopics, then takes you through them one at a time. Each subtopic goes **Guess → Learn → Recall → Master**:
+  - 2–3 ungraded warm-up guesses, a lesson broken into short steps, and a "write what you remember" recall with a summary.
+  - **Mastery rounds** of 5–15 questions depending on the subtopic's size. You keep getting **new** questions on the points you missed until a round has no mistakes; only then does the next subtopic unlock. From the 2nd miss on a point it is explained a different way, and from the 3rd you get easier formats plus a page hint.
+  - Sure/not-sure confidence on every answer, earlier subtopics mixed into later rounds, and "test out" if you already know a subtopic.
+  - A final **chapter check** (no hints), a fix-up round, chapter notes saved to Guide, flashcards made from the points you struggled with, and short relearning sessions after **1, 3 and 7 days**.
+  - **API only** when an AI provider is set up: if the AI fails (for example a used-up free daily quota), Savant shows the exact reason with Try again, instead of quietly using the offline generator. Each lesson says which model wrote it, and **Rewrite this lesson** rebuilds it from scratch.
+  - Why it works this way: [`docs/savant-mode-research.md`](docs/savant-mode-research.md).
+- **Practice.** An adaptive scheduler (Elo-style concept mastery) that:
+  - Targets weak concepts, retries recent mistakes after a gap, and aims for about 75% success.
+  - Interleaves topics.
+  - Offers modes (Smart / New / Mistakes), difficulty, file scope, and concept focus.
+  - Supports keyboard input (1–4, Enter), an "I was right" override, and reporting bad questions.
+- **Flashcards.** FSRS spaced repetition with interval previews on the rating buttons, a browse/edit/suspend list, custom cards, and a Match game.
+- **Practice tests.** Choose the question count, types, time limit, difficulty and scope. Answers are autosaved, and results come with full explanations.
+- **Study guide / summary.** Markdown with page citations. Edit, copy, download as .md, or print to PDF.
+- **Overview.** Mastery ring, per-concept progress, streaks, 7-day accuracy, and an exam-date planner with a daily target.
+
+## Stack
+
+- **Server:** Node + Express 5, better-sqlite3, pdfjs-dist (text extraction), pdf-lib (cutting), ts-fsrs.
+- **Web:** React 19 + React Router 7, Tailwind CSS 4, pdf.js rendering, react-markdown.
+
+## Tests
+
+`python3 scripts/ui_smoke.py` runs an end-to-end browser check. It starts from the first-run "sample" button, **clicks every reachable link on every main page** and fails on any "page not found", then checks practice, flashcards, cutting (asserting the exact page count of the result), the standalone cutter, tests, guides and a mobile viewport. `scripts/savant_api_test.py` and `scripts/savant_ui_test.py` cover Savant Mode end to end (run them against a throwaway server on :3100). It needs `pip install playwright && playwright install chromium`, and the server must be running.
+
+## Appearance
+
+Light, Dark or System (follows the device), with three light themes (Paper, Snow, Sepia) and five dark themes (Gray, Graphite, Midnight, Espresso, Forest). Pick from the sun/moon button in the header or **Settings → Appearance**. In dark mode, PDF pages can be shown as-is, dimmed, or inverted for night reading. The choice is saved in the browser.
+
+Themes are plain CSS: each `[data-theme="…"]` block in `web/src/index.css` sets the same colour tokens. To add a theme, copy a block, change the colours and add an entry to `THEMES` in `web/src/theme.ts`.
+
+## Routes
+
+| URL | Screen |
+|---|---|
+| `/` | Library (welcome screen with a sample deck when empty) |
+| `/new` | New deck |
+| `/cutter` | Standalone PDF cutter, runs in the browser |
+| `/settings` | AI provider settings |
+| `/deck/:id` | Overview: readiness, concepts, recent answers |
+| `/deck/:id/practice` | Adaptive practice (`?file=` to practice one source, `?concept=`) |
+| `/deck/:id/cards` | Flashcards: review, browse, match game |
+| `/deck/:id/tests`, `/deck/:id/tests/:testId` | Practice tests and results |
+| `/deck/:id/guide` | Study guides and summaries |
+| `/deck/:id/sources` | Sources; cuts are listed under their original |
+| `/deck/:id/sources/:fileId` | Reader (`?page=`), cutter (`?cut=1`), cut result (`?fresh=1`) |
+
+All in-app links are built with `web/src/paths.ts`, so they're always absolute. Old URLs (`/deck/:id/drill`, `/files/...`) redirect to the new ones.

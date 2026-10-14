@@ -1,0 +1,287 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { X } from 'lucide-react';
+import { api, isBusy, pct, type Question, type Response, type Reveal } from '../../api';
+import { paths } from '../../paths';
+import { Button, Empty, Indeterminate, Loading, Segmented, Select, btn, useToast, askText } from '../../components/ui';
+import { QuestionView, isAnswered } from '../../components/QuestionView';
+import { useDeck, useScopeOptions } from './DeckLayout';
+
+type Mode = 'all' | 'new' | 'mistakes';
+type Difficulty = 'mixed' | 'easy' | 'medium' | 'hard';
+type Pool = { total: number; unseen: number; toppingUp: boolean };
+
+export default function Practice() {
+  const { deck, reload } = useDeck();
+  const toast = useToast();
+  const scope = useScopeOptions();
+  const [params, setParams] = useSearchParams();
+  const conceptId = Number(params.get('concept')) || 0;
+  const materialId = Number(params.get('file')) || 0;
+  const [mode, setMode] = useState<Mode>('all');
+  const [difficulty, setDifficulty] = useState<Difficulty>('mixed');
+
+  const [q, setQ] = useState<Question | null>(null);
+  const [pool, setPool] = useState<Pool | null>(null);
+  const [response, setResponse] = useState<Response | null>(null);
+  const [reveal, setReveal] = useState<Reveal | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [session, setSession] = useState({ answered: 0, correct: 0, streak: 0 });
+  const recent = useRef<number[]>([]);
+  const lastConcept = useRef<number | null>(null);
+  const started = useRef(Date.now());
+  const inflight = useRef(false);
+
+  const setParam = (k: string, v: number) => {
+    const p = new URLSearchParams(params);
+    if (v) p.set(k, String(v));
+    else p.delete(k);
+    setParams(p, { replace: true });
+  };
+
+  const next = useCallback(async () => {
+    setLoading(true);
+    try {
+      const r = await api<{ question: Question | null; stats: Pool }>(`/decks/${deck.id}/drill/next`, {
+        body: { materialId: materialId || null, conceptId: conceptId || null, mode, difficulty, exclude: recent.current.slice(-6), lastConceptId: lastConcept.current },
+      });
+      setQ(r.question);
+      setPool(r.stats);
+      setResponse(null);
+      setReveal(null);
+      started.current = Date.now();
+      document.querySelector('main')?.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setLoading(false);
+    }
+  }, [deck.id, materialId, conceptId, mode, difficulty, toast]);
+
+  useEffect(() => {
+    void next();
+  }, [next]);
+
+  const processing = deck.materials.some(isBusy);
+  useEffect(() => {
+    if (!q && !loading && (processing || pool?.toppingUp)) {
+      const t = setTimeout(() => void next(), 3000);
+      return () => clearTimeout(t);
+    }
+  }, [q, loading, processing, pool, next]);
+
+  const submit = useCallback(
+    async (action: 'answer' | 'skip' | 'giveup') => {
+      if (!q || reveal || inflight.current) return;
+      if (action === 'answer' && !isAnswered(q, response)) return;
+      inflight.current = true;
+      setSubmitting(true);
+      try {
+        const r = await api<Reveal>(`/questions/${q.id}/submit`, { body: { action, response, timeMs: Date.now() - started.current } });
+        recent.current.push(q.id);
+        lastConcept.current = q.concept_id;
+        if (action === 'skip') return void next();
+        (document.activeElement as HTMLElement | null)?.blur?.();
+        setReveal(r);
+        setSession((s) => ({ answered: s.answered + 1, correct: s.correct + (r.correct ? 1 : 0), streak: r.correct ? s.streak + 1 : 0 }));
+        void reload();
+      } catch (e) {
+        toast((e as Error).message, 'err');
+      } finally {
+        inflight.current = false;
+        setSubmitting(false);
+      }
+    },
+    [q, reveal, response, next, reload, toast],
+  );
+
+  const override = async () => {
+    if (!reveal?.attemptId) return;
+    try {
+      await api(`/attempts/${reveal.attemptId}/override`, { body: {} });
+      setReveal({ ...reveal, correct: true, score: 1, feedback: 'Marked correct — your progress was updated.' });
+      setSession((s) => ({ ...s, correct: s.correct + 1, streak: s.streak + 1 }));
+      void reload();
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    }
+  };
+
+  const report = async () => {
+    if (!q) return;
+    const reason = await askText('What’s wrong with this question?', { placeholder: 'Optional — e.g. the answer is wrong', ok: 'Report' });
+    if (reason === null) return;
+    await api(`/questions/${q.id}/report`, { body: { reason } }).catch(() => {});
+    toast('Thanks — that question won’t appear again.');
+    void next();
+  };
+
+  // keyboard: 1–4 / A–D choose, T/F, Enter check/next
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      const typing = ['TEXTAREA', 'INPUT', 'SELECT'].includes(el.tagName);
+      if (!q || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'Enter' && !e.shiftKey) {
+        if (typing && el.tagName !== 'TEXTAREA') return;
+        e.preventDefault();
+        if (reveal) void next();
+        else void submit('answer');
+        return;
+      }
+      if (typing || reveal) return;
+      const k = e.key.toLowerCase();
+      let idx = /^[1-8]$/.test(k) ? Number(k) - 1 : 'abcdefgh'.indexOf(k);
+      if (q.type === 'tf') {
+        if (k === 't') idx = 0;
+        if (k === 'f') idx = 1;
+        if (idx === 0 || idx === 1) setResponse({ answer: idx === 0 });
+        return;
+      }
+      if (idx < 0 || idx >= (q.options?.length ?? 0)) return;
+      if (q.type === 'mc') setResponse({ choice: idx });
+      if (q.type === 'multi') {
+        const cur = new Set(response?.choices ?? []);
+        if (cur.has(idx)) cur.delete(idx);
+        else cur.add(idx);
+        setResponse({ choices: [...cur].sort() });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [q, reveal, response, submit, next]);
+
+  useEffect(() => {
+    if (q?.type === 'short' && !reveal) setTimeout(() => (document.querySelector('[data-autofocus]') as HTMLTextAreaElement | null)?.focus(), 50);
+  }, [q, reveal]);
+
+  const concept = conceptId ? deck.stats.concepts.find((c) => c.id === conceptId) : null;
+  const seen = pool ? pool.total - pool.unseen : 0;
+
+  return (
+    <div>
+      {/* controls */}
+      <div className="border-b border-line bg-surface/60">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2.5 px-5 py-3 md:px-8">
+          <Segmented
+            size="sm"
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: 'all', label: 'Adaptive' },
+              { value: 'new', label: 'Unseen' },
+              { value: 'mistakes', label: 'Mistakes' },
+            ]}
+          />
+          <Select aria-label="Source" className="w-48 [&_select]:h-8 [&_select]:text-[12.5px]" value={materialId} onChange={(v) => setParam('file', v)} options={scope} />
+          <Select
+            aria-label="Difficulty"
+            className="w-36 [&_select]:h-8 [&_select]:text-[12.5px]"
+            value={difficulty}
+            onChange={setDifficulty}
+            options={[
+              { value: 'mixed', label: 'Any difficulty' },
+              { value: 'easy', label: 'Easier' },
+              { value: 'medium', label: 'Medium' },
+              { value: 'hard', label: 'Harder' },
+            ]}
+          />
+          {concept && (
+            <span className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-mark pl-2.5 pr-1.5 text-[12.5px] font-medium">
+              Focus: {concept.name}
+              <button onClick={() => setParam('concept', 0)} className="rounded p-0.5 hover:bg-mark-strong" aria-label="Clear focus">
+                <X className="size-3.5" />
+              </button>
+            </span>
+          )}
+          <div className="num ml-auto flex items-center gap-4 text-[12.5px] text-muted">
+            <span>
+              <span className="text-ink">{session.answered}</span> answered
+            </span>
+            <span>
+              <span className="text-ink">{session.answered ? pct(session.correct / session.answered) : '—'}</span> correct
+            </span>
+            {session.streak >= 2 && (
+              <span>
+                <span className="text-ink">{session.streak}</span> in a row
+              </span>
+            )}
+          </div>
+        </div>
+        {pool && pool.total > 0 && (
+          <div className="h-0.5 w-full bg-sunk" title={`${seen} of ${pool.total} questions seen`}>
+            <div className="h-full bg-mark-strong transition-[width] duration-500" style={{ width: `${(seen / pool.total) * 100}%` }} />
+          </div>
+        )}
+      </div>
+
+      <div className="mx-auto max-w-[720px] px-5 pb-24 pt-10">
+        {loading && !q ? (
+          <Loading />
+        ) : !q ? (
+          processing || pool?.toppingUp ? (
+            <div className="py-16 text-center">
+              <div className="font-serif text-[22px]">Writing your questions…</div>
+              <p className="mt-2 text-[13.5px] text-muted">This usually takes a few seconds. The first question will appear here automatically.</p>
+              <Indeterminate className="mx-auto mt-6 max-w-48" />
+            </div>
+          ) : mode === 'mistakes' ? (
+            <Empty title="No mistakes to review" action={<Button onClick={() => setMode('all')}>Back to adaptive practice</Button>}>
+              Every question you missed has since been answered correctly.
+            </Empty>
+          ) : mode === 'new' ? (
+            <Empty title="You’ve seen every question" action={<Button onClick={() => setMode('all')}>Keep practicing</Button>}>
+              Adaptive mode keeps reviewing what you’re weakest on{deck.ai ? ' and writes fresh questions as you go' : ''}.
+            </Empty>
+          ) : (
+            <Empty title="No questions yet" action={<Link to={paths.sources(deck.id)} className={btn('primary')}>Add a source</Link>}>
+              Questions are generated from your sources.
+            </Empty>
+          )
+        ) : (
+          <div key={q.id} className={`rise transition-opacity ${loading ? 'opacity-40' : ''}`}>
+            <QuestionView q={q} deckId={deck.id} response={response} onChange={setResponse} reveal={reveal} onOverride={reveal?.attemptId ? override : undefined} onReport={report} />
+
+            <div className="mt-8 flex flex-wrap items-center gap-2">
+              {!reveal ? (
+                <>
+                  <Button variant="primary" size="lg" disabled={!isAnswered(q, response)} loading={submitting} onClick={() => submit('answer')}>
+                    Check answer <span className="kbd ml-1 border-on-ink/25 bg-on-ink/10 text-on-ink/70 shadow-none">↵</span>
+                  </Button>
+                  <Button variant="ghost" size="lg" onClick={() => submit('giveup')} disabled={submitting}>
+                    I don’t know
+                  </Button>
+                  <Button variant="ghost" size="lg" onClick={() => submit('skip')} disabled={submitting} className="ml-auto text-muted">
+                    Skip
+                  </Button>
+                </>
+              ) : (
+                <Button variant="primary" size="lg" onClick={() => next()} loading={loading}>
+                  Next question <span className="kbd ml-1 border-on-ink/25 bg-on-ink/10 text-on-ink/70 shadow-none">↵</span>
+                </Button>
+              )}
+            </div>
+            {!reveal && q.type !== 'short' && (
+              <p className="kbd-hint mt-4 text-[12px] text-faint">
+                Keys: <span className="kbd">{q.type === 'tf' ? 'T' : 'A'}</span>
+                {q.type === 'tf' ? (
+                  <>
+                    {' '}
+                    <span className="kbd">F</span>
+                  </>
+                ) : (
+                  <>
+                    –<span className="kbd">{'ABCDEFGH'[(q.options?.length ?? 4) - 1]}</span>
+                  </>
+                )}{' '}
+                to choose, <span className="kbd">↵</span> to check
+              </p>
+            )}
+            {pool?.toppingUp && <p className="mt-6 text-[12px] text-muted">Writing new questions on your weak spots in the background…</p>}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

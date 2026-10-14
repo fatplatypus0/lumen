@@ -1,0 +1,438 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Search } from 'lucide-react';
+import { api, type Flashcard } from '../../api';
+import { paths } from '../../paths';
+import { Button, Empty, Loading, Segmented, Select, Status, btn, useToast } from '../../components/ui';
+import { useDeck, useScopeOptions } from './DeckLayout';
+
+type Tab = 'review' | 'browse' | 'match';
+const STAGES = ['New', 'Learning', 'Reviewing', 'Known', 'Mastered'] as const;
+
+export default function Flashcards() {
+  const { deck, reload } = useDeck();
+  const scope = useScopeOptions();
+  const [tab, setTab] = useState<Tab>('review');
+  const [materialId, setMaterialId] = useState(0);
+  const [all, setAll] = useState<Flashcard[] | null>(null);
+
+  const loadAll = useCallback(async () => {
+    setAll(await api<Flashcard[]>(`/decks/${deck.id}/cards?mode=all${materialId ? `&materialId=${materialId}` : ''}`));
+  }, [deck.id, materialId]);
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  const counts = useMemo(() => {
+    const c: Record<string, number> = {};
+    (all ?? []).forEach((x) => (c[x.stage] = (c[x.stage] ?? 0) + 1));
+    return c;
+  }, [all]);
+
+  return (
+    <div>
+      <div className="border-b border-line bg-surface/60">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2.5 px-5 py-3 md:px-8">
+          <Segmented
+            size="sm"
+            value={tab}
+            onChange={setTab}
+            options={[
+              { value: 'review', label: 'Review' },
+              { value: 'browse', label: 'All cards' },
+              { value: 'match', label: 'Match' },
+            ]}
+          />
+          <Select aria-label="Source" className="w-48 [&_select]:h-8 [&_select]:text-[12.5px]" value={materialId} onChange={setMaterialId} options={scope} />
+          {all && all.length > 0 && (
+            <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1">
+              {STAGES.map((s) => (
+                <span key={s} className="num flex items-center gap-1.5">
+                  <Status label={s} className="text-muted" />
+                  <span className="text-[12px] text-ink">{counts[s] ?? 0}</span>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="mx-auto max-w-6xl px-5 pb-24 pt-10 md:px-8">
+        {all === null ? (
+          <Loading />
+        ) : tab === 'review' ? (
+          <Review
+            deckId={deck.id}
+            materialId={materialId}
+            empty={all.length === 0}
+            onReviewed={() => {
+              void loadAll();
+              void reload();
+            }}
+          />
+        ) : tab === 'browse' ? (
+          <Browse deckId={deck.id} cards={all} onChange={loadAll} />
+        ) : (
+          <Match deckId={deck.id} materialId={materialId} enough={all.filter((c) => c.enabled).length >= 3} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Review
+function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; materialId: number; empty: boolean; onReviewed: () => void }) {
+  const toast = useToast();
+  const [queue, setQueue] = useState<Flashcard[] | null>(null);
+  const [flipped, setFlipped] = useState(false);
+  const [done, setDone] = useState(0);
+  const [practice, setPractice] = useState(false);
+
+  const load = useCallback(
+    async (everything = false) => {
+      setQueue(null);
+      setDone(0);
+      setFlipped(false);
+      setPractice(everything);
+      const cards = await api<Flashcard[]>(`/decks/${deckId}/cards?mode=${everything ? 'all' : 'due'}${materialId ? `&materialId=${materialId}` : ''}`);
+      setQueue(everything ? cards.filter((c) => c.enabled).sort(() => Math.random() - 0.5) : cards);
+    },
+    [deckId, materialId],
+  );
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const card = queue?.[0];
+  const rate = useCallback(
+    async (rating: 1 | 2 | 3 | 4) => {
+      if (!card) return;
+      try {
+        const updated = await api<Flashcard>(`/cards/${card.id}/review`, { body: { rating } });
+        setFlipped(false);
+        setDone((d) => d + 1);
+        setQueue((q) => {
+          if (!q) return q;
+          const rest = q.slice(1);
+          const soon = new Date(updated.due).getTime() - Date.now() < 15 * 60 * 1000;
+          return soon ? [...rest, updated] : rest;
+        });
+        onReviewed();
+      } catch (e) {
+        toast((e as Error).message, 'err');
+      }
+    },
+    [card, onReviewed, toast],
+  );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement).tagName)) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setFlipped((f) => !f);
+        return;
+      }
+      if (flipped && ['1', '2', '3', '4'].includes(e.key)) void rate(Number(e.key) as 1 | 2 | 3 | 4);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [flipped, rate]);
+
+  if (empty) return <Empty title="No flashcards yet">Cards are made automatically from your sources. You can also write your own under “All cards”.</Empty>;
+  if (!queue) return <Loading />;
+  if (!card)
+    return (
+      <Empty
+        title={done ? `Done — ${done} review${done === 1 ? '' : 's'}.` : 'Nothing due right now.'}
+        action={
+          <>
+            <Button onClick={() => load(true)}>Practice all cards anyway</Button>
+            <Link to={paths.practice(deckId)} className={btn('primary')}>
+              Go to practice
+            </Link>
+          </>
+        }
+      >
+        Each card comes back right before you would forget it.
+      </Empty>
+    );
+
+  const ratings: { r: 1 | 2 | 3 | 4; label: string; iv: string; cls: string }[] = [
+    { r: 1, label: 'Again', iv: card.intervals.again, cls: 'text-bad' },
+    { r: 2, label: 'Hard', iv: card.intervals.hard, cls: 'text-ink-2' },
+    { r: 3, label: 'Good', iv: card.intervals.good, cls: 'text-good' },
+    { r: 4, label: 'Easy', iv: card.intervals.easy, cls: 'text-ink' },
+  ];
+
+  return (
+    <div className="mx-auto max-w-[640px]">
+      <div className="num mb-4 flex items-center justify-between text-[12.5px] text-muted">
+        <span>
+          {practice ? 'Practice round' : 'Due today'} · <span className="text-ink">{queue.length}</span> left
+          {done > 0 && <> · {done} done</>}
+        </span>
+        <Status label={card.stage} />
+      </div>
+
+      <div className="flip cursor-pointer select-none" onClick={() => setFlipped((f) => !f)}>
+        <div className={`flip-inner relative h-[340px] ${flipped ? 'flipped' : ''}`}>
+          <div className="flip-face absolute inset-0 flex flex-col rounded-xl border border-line bg-surface p-8 shadow-[0_1px_2px_rgba(var(--sh),calc(0.04*var(--sh-k))),0_12px_32px_-12px_rgba(var(--sh),calc(0.12*var(--sh-k)))]">
+            <span className="eyebrow">Term</span>
+            <div className="flex flex-1 items-center justify-center text-center font-serif text-[32px] font-[430] leading-tight tracking-[-0.01em]">{card.front}</div>
+            <span className="text-center text-[12px] text-faint">
+              Click or press <span className="kbd">Space</span> to flip
+            </span>
+          </div>
+          <div className="flip-face flip-back absolute inset-0 flex flex-col rounded-xl border border-line bg-surface p-8 shadow-[0_1px_2px_rgba(var(--sh),calc(0.04*var(--sh-k))),0_12px_32px_-12px_rgba(var(--sh),calc(0.12*var(--sh-k)))]">
+            <div className="flex items-center justify-between">
+              <span className="eyebrow">{card.front}</span>
+              {card.material_id && card.source_page && (
+                <Link onClick={(e) => e.stopPropagation()} to={paths.file(deckId, card.material_id, { page: card.source_page })} className="num text-[12px] text-muted hover:text-ink">
+                  p. {card.source_page} →
+                </Link>
+              )}
+            </div>
+            <div className="flex flex-1 items-center justify-center overflow-auto text-center font-serif text-[21px] leading-relaxed text-ink-2">{card.back}</div>
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-5 h-[60px]">
+        {!flipped ? (
+          <Button variant="primary" size="lg" className="w-full" onClick={() => setFlipped(true)}>
+            Show answer
+          </Button>
+        ) : (
+          <div className="grid grid-cols-4 overflow-hidden rounded-lg border border-line bg-surface">
+            {ratings.map((b, i) => (
+              <button key={b.r} onClick={() => rate(b.r)} className={`flex flex-col items-center gap-0.5 py-2.5 transition hover:bg-paper ${i ? 'border-l border-line' : ''}`}>
+                <span className={`text-[13.5px] font-medium ${b.cls}`}>{b.label}</span>
+                <span className="num font-mono text-[10.5px] text-faint">
+                  {b.iv} · {b.r}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Browse
+function Browse({ deckId, cards, onChange }: { deckId: number; cards: Flashcard[]; onChange: () => Promise<void> }) {
+  const toast = useToast();
+  const [query, setQuery] = useState('');
+  const [front, setFront] = useState('');
+  const [back, setBack] = useState('');
+  const [editing, setEditing] = useState<number | null>(null);
+  const [draft, setDraft] = useState({ front: '', back: '' });
+  const shown = cards.filter((c) => !query || `${c.front} ${c.back}`.toLowerCase().includes(query.toLowerCase()));
+
+  const add = async () => {
+    try {
+      await api(`/decks/${deckId}/cards`, { body: { front, back } });
+      setFront('');
+      setBack('');
+      await onChange();
+      toast('Card added');
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    }
+  };
+  const patch = async (id: number, body: object) => {
+    await api(`/cards/${id}`, { method: 'PATCH', body });
+    await onChange();
+  };
+
+  return (
+    <div className="mx-auto max-w-4xl">
+      <div className="grid gap-2 sm:grid-cols-[1fr_1.6fr_auto]">
+        <input className="input" placeholder="Term" value={front} onChange={(e) => setFront(e.target.value)} />
+        <input className="input" placeholder="Definition" value={back} onChange={(e) => setBack(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && front.trim() && back.trim() && add()} />
+        <Button variant="primary" onClick={add} disabled={!front.trim() || !back.trim()}>
+          Add card
+        </Button>
+      </div>
+
+      <div className="relative mt-6">
+        <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
+        <input className="input pl-8" placeholder={`Search ${cards.length} cards`} value={query} onChange={(e) => setQuery(e.target.value)} />
+      </div>
+
+      <div className="mt-3 border-t border-line">
+        {shown.length === 0 && <p className="py-10 text-center text-[13px] text-muted">No cards match.</p>}
+        {shown.map((c) => (
+          <div key={c.id} className={`group grid gap-x-6 gap-y-1 border-b border-line py-3.5 sm:grid-cols-[1fr_1.6fr_auto] ${c.enabled ? '' : 'opacity-45'}`}>
+            {editing === c.id ? (
+              <>
+                <input className="input" value={draft.front} onChange={(e) => setDraft({ ...draft, front: e.target.value })} />
+                <textarea className="input min-h-16" value={draft.back} onChange={(e) => setDraft({ ...draft, back: e.target.value })} />
+                <div className="flex items-start gap-1">
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={async () => {
+                      await patch(c.id, draft);
+                      setEditing(null);
+                    }}
+                  >
+                    Save
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
+                    Cancel
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="text-[14px] font-medium">{c.front}</div>
+                <div className="text-[13.5px] leading-relaxed text-ink-2">{c.back}</div>
+                <div className="flex items-center gap-3 text-[12px]">
+                  <Status label={c.stage} className="w-20" />
+                  <span className="flex gap-2 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100">
+                    <button
+                      className="text-muted hover:text-ink"
+                      onClick={() => {
+                        setEditing(c.id);
+                        setDraft({ front: c.front, back: c.back });
+                      }}
+                    >
+                      Edit
+                    </button>
+                    <button className="text-muted hover:text-ink" onClick={() => patch(c.id, { enabled: !c.enabled })}>
+                      {c.enabled ? 'Suspend' : 'Resume'}
+                    </button>
+                    <button
+                      className="text-muted hover:text-bad"
+                      onClick={async () => {
+                        await api(`/cards/${c.id}`, { method: 'DELETE' });
+                        await onChange();
+                      }}
+                    >
+                      Delete
+                    </button>
+                  </span>
+                </div>
+              </>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Match
+type Tile = { key: string; pair: number; text: string; side: 'front' | 'back' };
+
+function Match({ deckId, materialId, enough }: { deckId: number; materialId: number; enough: boolean }) {
+  const [tiles, setTiles] = useState<Tile[] | null>(null);
+  const [selected, setSelected] = useState<Tile | null>(null);
+  const [matched, setMatched] = useState<Set<number>>(new Set());
+  const [wrong, setWrong] = useState<string[]>([]);
+  const [start, setStart] = useState(0);
+  const [now, setNow] = useState(0);
+  const [mistakes, setMistakes] = useState(0);
+  const bestKey = `lumen-match-best-${deckId}`;
+  const [best, setBest] = useState<number | null>(() => Number(localStorage.getItem(bestKey)) || null);
+  const [newBest, setNewBest] = useState(false);
+
+  const newGame = useCallback(async () => {
+    setTiles(null);
+    const cards = await api<{ id: number; front: string; back: string }[]>(`/decks/${deckId}/match${materialId ? `?materialId=${materialId}` : ''}`);
+    const t: Tile[] = cards.flatMap((c) => [
+      { key: `f${c.id}`, pair: c.id, text: c.front, side: 'front' as const },
+      { key: `b${c.id}`, pair: c.id, text: c.back, side: 'back' as const },
+    ]);
+    setTiles(t.sort(() => Math.random() - 0.5));
+    setMatched(new Set());
+    setSelected(null);
+    setMistakes(0);
+    setNewBest(false);
+    setStart(Date.now());
+    setNow(Date.now());
+  }, [deckId, materialId]);
+
+  useEffect(() => {
+    if (enough) void newGame();
+  }, [newGame, enough]);
+
+  const finished = !!tiles && tiles.length > 0 && matched.size * 2 === tiles.length;
+  useEffect(() => {
+    if (finished || !tiles) return;
+    const t = setInterval(() => setNow(Date.now()), 100);
+    return () => clearInterval(t);
+  }, [finished, tiles]);
+  useEffect(() => {
+    if (!finished) return;
+    const time = (Date.now() - start) / 1000 + mistakes;
+    if (!best || time < best) {
+      setBest(time);
+      setNewBest(true);
+      localStorage.setItem(bestKey, String(time));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finished]);
+
+  if (!enough) return <Empty title="Match needs at least 3 cards">Pair each term with its definition, against the clock.</Empty>;
+  if (!tiles) return <Loading />;
+
+  const click = (t: Tile) => {
+    if (matched.has(t.pair) || finished) return;
+    if (!selected) return setSelected(t);
+    if (selected.key === t.key) return setSelected(null);
+    if (selected.pair === t.pair && selected.side !== t.side) {
+      setMatched(new Set([...matched, t.pair]));
+      setSelected(null);
+    } else {
+      setWrong([selected.key, t.key]);
+      setMistakes((m) => m + 1);
+      setSelected(null);
+      setTimeout(() => setWrong([]), 450);
+    }
+  };
+  const elapsed = (now - start) / 1000;
+
+  return (
+    <div>
+      <div className="num mb-5 flex items-center gap-5 text-[12.5px] text-muted">
+        <span className="font-mono text-[22px] font-medium text-ink">{(elapsed + mistakes).toFixed(1)}s</span>
+        {mistakes > 0 && <span className="text-bad">+{mistakes}s penalty</span>}
+        {best && <span>Best {best.toFixed(1)}s</span>}
+        <Button size="sm" variant="ghost" className="ml-auto" onClick={newGame}>
+          New round
+        </Button>
+      </div>
+      {finished ? (
+        <Empty title={`${(elapsed + mistakes).toFixed(1)} seconds`} action={<Button variant="primary" onClick={newGame}>Play again</Button>}>
+          {newBest ? 'A new personal best.' : `Your best is ${best?.toFixed(1)}s.`}
+        </Empty>
+      ) : (
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+          {tiles.map((t) => {
+            const done = matched.has(t.pair);
+            return (
+              <button
+                key={t.key}
+                onClick={() => click(t)}
+                disabled={done}
+                className={`flex min-h-[104px] items-center justify-center rounded-lg border p-3 text-center transition ${
+                  done
+                    ? 'invisible'
+                    : wrong.includes(t.key)
+                      ? 'shake border-bad/50 bg-bad-bg'
+                      : selected?.key === t.key
+                        ? 'border-ink bg-mark/50'
+                        : 'border-line bg-surface hover:border-line-strong'
+                } ${t.side === 'front' ? 'font-serif text-[17px]' : 'text-[13px] leading-snug text-ink-2'}`}
+              >
+                {t.text}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,416 @@
+import { randomUUID } from 'node:crypto';
+import { getSetting, setSetting } from './db.ts';
+
+/**
+ * OpenAI-compatible chat with an ordered fallback chain of up to 3 providers.
+ *
+ * Request flow: try providers in order (primary → fallback 1 → fallback 2).
+ *  - rate limit (429), server error (5xx), network error, timeout, empty reply → move on to the next provider
+ *  - 5xx / network errors get one quick retry on the same provider first
+ *  - bad key (401/403) or unknown model/URL (404) → next provider, and that provider is parked for 10 min
+ *  - a provider that just failed is "cooling down": it's moved to the back of the line (never skipped
+ *    entirely, so if everything is cooling down we still try)
+ * Saving settings clears all cooldowns.
+ */
+
+export const MAX_PROVIDERS = 3;
+
+export interface Provider {
+  id: string;
+  name: string;
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+  enabled: boolean;
+  source?: 'env';
+}
+
+export interface Health {
+  okCount: number;
+  failCount: number;
+  lastOkAt: number | null;
+  lastErrorAt: number | null;
+  lastError: string | null;
+  lastLatencyMs: number | null;
+  cooldownUntil: number | null;
+  /** set when the provider reported its daily/plan quota is used up */
+  quotaUntil?: number | null;
+}
+
+export interface Attempt {
+  providerId: string;
+  provider: string;
+  model: string;
+  ok: boolean;
+  ms: number;
+  error?: string;
+  kind?: FailKind;
+}
+
+export interface ActivityEntry {
+  at: number;
+  ok: boolean;
+  servedBy: string | null;
+  attempts: Attempt[];
+}
+
+type FailKind = 'auth' | 'not_found' | 'rate_limit' | 'quota' | 'server' | 'network' | 'timeout' | 'bad_request' | 'empty';
+
+// ------------------------------------------------------------------ storage
+
+const isLocal = (url: string) => /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|host\.docker\.internal)(:|\/|$)/i.test(url);
+const clean = (url: string) => url.trim().replace(/\/+$/, '');
+
+export function guessName(url: string): string {
+  const u = url.toLowerCase();
+  if (u.includes('openai.com')) return 'OpenAI';
+  if (u.includes('openrouter')) return 'OpenRouter';
+  if (u.includes('groq')) return 'Groq';
+  if (u.includes('generativelanguage') || u.includes('gemini')) return 'Gemini';
+  if (u.includes('together')) return 'Together';
+  if (u.includes('mistral')) return 'Mistral';
+  if (u.includes('deepseek')) return 'DeepSeek';
+  if (u.includes('anthropic')) return 'Anthropic';
+  if (isLocal(u)) return 'Local';
+  try {
+    return new URL(url).hostname.replace(/^api\./, '');
+  } catch {
+    return 'Provider';
+  }
+}
+
+/** Saved providers (migrates the old single-provider settings on first read). */
+export function savedProviders(): Provider[] {
+  const raw = getSetting('llm_providers');
+  if (raw) {
+    try {
+      return (JSON.parse(raw) as Provider[]).slice(0, MAX_PROVIDERS);
+    } catch {
+      /* fall through */
+    }
+  }
+  const oldKey = getSetting('llm_api_key');
+  if (oldKey) {
+    const baseUrl = clean(getSetting('llm_base_url') || 'https://api.openai.com/v1');
+    const migrated: Provider[] = [{ id: randomUUID(), name: guessName(baseUrl), baseUrl, model: getSetting('llm_model') || 'gpt-4o-mini', apiKey: oldKey, enabled: true }];
+    saveProviders(migrated);
+    for (const k of ['llm_api_key', 'llm_base_url', 'llm_model']) setSetting(k, null);
+    return migrated;
+  }
+  return [];
+}
+
+export function saveProviders(list: Provider[]) {
+  setSetting('llm_providers', JSON.stringify(list.slice(0, MAX_PROVIDERS)));
+  for (const h of health.values()) h.cooldownUntil = null;
+}
+
+function envProvider(): Provider | null {
+  const apiKey = process.env.LUMEN_LLM_API_KEY || '';
+  if (!apiKey) return null;
+  const baseUrl = clean(process.env.LUMEN_LLM_BASE_URL || 'https://api.openai.com/v1');
+  return { id: 'env', name: `${guessName(baseUrl)} (env)`, baseUrl, model: process.env.LUMEN_LLM_MODEL || 'gpt-4o-mini', apiKey, enabled: true, source: 'env' };
+}
+
+export const usable = (p: Provider) => p.enabled && !!p.baseUrl && !!p.model && (!!p.apiKey || isLocal(p.baseUrl));
+
+/** The chain in configured order. The environment provider is used only when nothing is saved. */
+export function providerChain(): Provider[] {
+  const saved = savedProviders().filter(usable);
+  if (saved.length) return saved;
+  const env = envProvider();
+  return env ? [env] : [];
+}
+
+export const aiEnabled = () => providerChain().length > 0;
+export const envProviderInfo = () => {
+  const e = envProvider();
+  return e ? { name: e.name, base_url: e.baseUrl, model: e.model } : null;
+};
+
+// ------------------------------------------------------------------ health
+
+const health = new Map<string, Health>();
+const activity: ActivityEntry[] = [];
+let lastServedBy: string | null = null;
+
+export function healthOf(id: string): Health {
+  let h = health.get(id);
+  if (!h) health.set(id, (h = { okCount: 0, failCount: 0, lastOkAt: null, lastErrorAt: null, lastError: null, lastLatencyMs: null, cooldownUntil: null }));
+  return h;
+}
+export const recentActivity = () => activity.slice(-15).reverse();
+export const lastServed = () => lastServedBy;
+
+const COOLDOWN: Record<FailKind, number> = {
+  auth: 10 * 60_000,
+  not_found: 10 * 60_000,
+  rate_limit: 30_000,
+  quota: 60 * 60_000, // daily/plan quota used up; the provider's own retry delay wins when it gives one
+  server: 30_000,
+  network: 30_000,
+  timeout: 60_000,
+  bad_request: 0, // usually the request (e.g. too long for this model), not the provider
+  empty: 15_000,
+};
+
+class ProviderError extends Error {
+  constructor(
+    message: string,
+    public kind: FailKind,
+    public retryAfterMs?: number,
+  ) {
+    super(message);
+  }
+}
+
+/** Thrown when every provider failed because of configuration (bad keys / unknown models). Callers stop using AI. */
+export class FatalLlmError extends Error {
+  constructor(
+    message: string,
+    public attempts: Attempt[] = [],
+  ) {
+    super(message);
+  }
+}
+export class AllProvidersFailedError extends Error {
+  constructor(
+    message: string,
+    public attempts: Attempt[],
+  ) {
+    super(message);
+  }
+}
+
+// ------------------------------------------------------------------ requests
+
+interface ChatOpts {
+  temperature?: number;
+  maxTokens?: number;
+  json?: boolean;
+  timeoutMs?: number;
+}
+
+const noJsonMode = new Set<string>(); // providers that rejected response_format
+
+async function callOnce(p: Provider, system: string, user: string, opts: ChatOpts): Promise<string> {
+  const body: Record<string, unknown> = {
+    model: p.model,
+    temperature: opts.temperature ?? 0.4,
+    max_tokens: opts.maxTokens ?? 4000,
+    messages: [
+      { role: 'system', content: system },
+      { role: 'user', content: user },
+    ],
+  };
+  const jsonKey = `${p.baseUrl}|${p.model}`;
+  if (opts.json && !noJsonMode.has(jsonKey)) body.response_format = { type: 'json_object' };
+
+  for (let pass = 0; pass < 2; pass++) {
+    let res: Response;
+    try {
+      res = await fetch(`${p.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(p.apiKey ? { Authorization: `Bearer ${p.apiKey}` } : {}), 'HTTP-Referer': 'https://lumen.local', 'X-Title': 'Lumen' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(opts.timeoutMs ?? 120_000),
+      });
+    } catch (e) {
+      const err = e as Error;
+      if (err.name === 'TimeoutError' || err.name === 'AbortError') throw new ProviderError(`timed out after ${Math.round((opts.timeoutMs ?? 120_000) / 1000)}s`, 'timeout');
+      throw new ProviderError(`couldn't connect (${(err as { cause?: { code?: string } }).cause?.code ?? err.message})`, 'network');
+    }
+    if (res.ok) {
+      const data = (await res.json().catch(() => null)) as { choices?: Array<{ message?: { content?: string } }> } | null;
+      const content = data?.choices?.[0]?.message?.content;
+      if (!content || !content.trim()) throw new ProviderError('returned an empty reply', 'empty');
+      return content;
+    }
+    const full = (await res.text().catch(() => '')).slice(0, 4000);
+    const text = full.slice(0, 400);
+    const detail = (() => {
+      try {
+        const j = JSON.parse(text) as { error?: { message?: string } | string; message?: string };
+        return (typeof j.error === 'string' ? j.error : j.error?.message) || j.message || text;
+      } catch {
+        return text;
+      }
+    })()
+      .replace(/\s+/g, ' ')
+      .slice(0, 160);
+    if (res.status === 400 && body.response_format && /response_format|json_object|json mode/i.test(text)) {
+      noJsonMode.add(jsonKey);
+      delete body.response_format;
+      continue; // same provider, without JSON mode
+    }
+    if (res.status === 401 || res.status === 403) throw new ProviderError(`rejected the API key (${res.status})`, 'auth');
+    if (res.status === 404) throw new ProviderError(`model or URL not found (404)${detail ? `: ${detail}` : ''}`, 'not_found');
+    if (res.status === 429) {
+      const ra = Number(res.headers.get('retry-after'));
+      const wait = Number.isFinite(ra) && ra > 0 ? ra * 1000 : retryDelayFrom(full);
+      const q = quotaInfo(full);
+      if (q) throw new ProviderError(`daily free quota used up${q.limit ? ` (${q.limit} requests/day for this model)` : ''}${wait ? ` — resets in ${fmtWait(wait)}` : ''}`, 'quota', wait ?? undefined);
+      throw new ProviderError(`rate limited (429)${detail ? `: ${detail}` : ''}`, 'rate_limit', wait ?? undefined);
+    }
+    if (res.status >= 500) throw new ProviderError(`server error ${res.status}${detail ? `: ${detail}` : ''}`, 'server');
+    throw new ProviderError(`error ${res.status}${detail ? `: ${detail}` : ''}`, 'bad_request');
+  }
+  throw new ProviderError('rejected the request', 'bad_request');
+}
+
+/** "Please retry in 20h4m30.9s" / RetryInfo "retryDelay": "72270s" -> ms */
+function retryDelayFrom(body: string): number | null {
+  const ri = body.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/);
+  if (ri) return Number(ri[1]) * 1000;
+  const m = body.match(/retry in ((?:\d+h)?(?:\d+m)?(?:\d+(?:\.\d+)?s)?)/i);
+  if (!m || !m[1]) return null;
+  const [, h, mi, se] = m[1].match(/(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?/) ?? [];
+  const ms = ((Number(h) || 0) * 3600 + (Number(mi) || 0) * 60 + (Number(se) || 0)) * 1000;
+  return ms > 0 ? ms : null;
+}
+/** A per-day / plan quota (as opposed to a short per-minute burst limit). */
+function quotaInfo(body: string): { limit: number | null } | null {
+  if (!/PerDay|per day|exceeded your current quota|insufficient_quota|check your plan and billing/i.test(body)) return null;
+  if (/PerMinute|per minute/i.test(body) && !/PerDay|per day/i.test(body)) return null;
+  const lim = body.match(/limit:\s*(\d+)/) ?? body.match(/"quotaValue"\s*:\s*"(\d+)"/);
+  return { limit: lim ? Number(lim[1]) : null };
+}
+export function fmtWait(ms: number) {
+  const m = Math.round(ms / 60_000);
+  if (m < 1) return 'under a minute';
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  return m % 60 && h < 10 ? `${h} h ${m % 60} min` : `${h} h`;
+}
+
+/** One provider, with a single quick retry for transient server/network errors. */
+async function tryProvider(p: Provider, system: string, user: string, opts: ChatOpts): Promise<string> {
+  try {
+    return await callOnce(p, system, user, opts);
+  } catch (e) {
+    if (e instanceof ProviderError && (e.kind === 'server' || e.kind === 'network')) {
+      await new Promise((r) => setTimeout(r, 800));
+      return await callOnce(p, system, user, opts);
+    }
+    throw e;
+  }
+}
+
+function orderChain(chain: Provider[]): Provider[] {
+  const now = Date.now();
+  const ready = chain.filter((p) => !(healthOf(p.id).cooldownUntil! > now));
+  const cooling = chain.filter((p) => healthOf(p.id).cooldownUntil! > now);
+  return [...ready, ...cooling];
+}
+
+export async function chatWithMeta(system: string, user: string, opts: ChatOpts = {}, only?: Provider) {
+  const chain = only ? [only] : orderChain(providerChain());
+  if (!chain.length) throw new FatalLlmError('AI is not configured');
+  const attempts: Attempt[] = [];
+  for (const p of chain) {
+    const h = healthOf(p.id);
+    if (h.quotaUntil && h.quotaUntil > Date.now()) {
+      // don't burn time on a provider whose daily quota is known to be used up
+      attempts.push({ providerId: p.id, provider: p.name, model: p.model, ok: false, ms: 0, error: `daily free quota used up — resets in ${fmtWait(h.quotaUntil - Date.now())}`, kind: 'quota' });
+      continue;
+    }
+    const t0 = Date.now();
+    try {
+      const content = await tryProvider(p, system, user, opts);
+      const ms = Date.now() - t0;
+      Object.assign(h, { okCount: h.okCount + 1, lastOkAt: Date.now(), lastLatencyMs: ms, cooldownUntil: null, quotaUntil: null });
+      attempts.push({ providerId: p.id, provider: p.name, model: p.model, ok: true, ms });
+      let entry: ActivityEntry | undefined;
+      if (!only) {
+        lastServedBy = p.id;
+        log((entry = { at: Date.now(), ok: true, servedBy: p.name, attempts }));
+        if (attempts.length > 1) console.warn(`[llm] served by fallback "${p.name}" after: ${attempts.filter((a) => !a.ok).map((a) => `${a.provider} (${a.error})`).join('; ')}`);
+      }
+      return { content, provider: p, attempts, entry };
+    } catch (e) {
+      const ms = Date.now() - t0;
+      const pe = e instanceof ProviderError ? e : new ProviderError((e as Error).message, 'network');
+      const cool = Math.max(COOLDOWN[pe.kind], pe.retryAfterMs ?? 0);
+      Object.assign(h, { failCount: h.failCount + 1, lastErrorAt: Date.now(), lastError: pe.message, cooldownUntil: cool ? Date.now() + cool : h.cooldownUntil });
+      if (pe.kind === 'quota') h.quotaUntil = Date.now() + cool;
+      attempts.push({ providerId: p.id, provider: p.name, model: p.model, ok: false, ms, error: pe.message, kind: pe.kind });
+      console.warn(`[llm] ${p.name} (${p.model}) failed: ${pe.message}${chain.indexOf(p) < chain.length - 1 ? ' — trying next provider' : ''}`);
+    }
+  }
+  if (!only) log({ at: Date.now(), ok: false, servedBy: null, attempts });
+  const summary = attempts.map((a) => `${a.provider}: ${a.error}`).join(' · ');
+  const allConfig = attempts.every((a) => a.kind === 'auth' || a.kind === 'not_found');
+  if (allConfig) throw new FatalLlmError(chain.length > 1 ? `All AI providers failed — ${summary}` : `${attempts[0].provider} ${attempts[0].error}`, attempts);
+  throw new AllProvidersFailedError(chain.length > 1 ? `All ${chain.length} AI providers failed — ${summary}` : `${attempts[0].provider} ${attempts[0].error}`, attempts);
+}
+
+function log(e: ActivityEntry) {
+  activity.push(e);
+  if (activity.length > 50) activity.shift();
+}
+
+export async function chat(system: string, user: string, opts: ChatOpts = {}): Promise<string> {
+  return (await chatWithMeta(system, user, opts)).content;
+}
+
+/** Like chatJSON, but also says which provider/model produced the answer. */
+export async function chatJSONMeta<T = unknown>(system: string, user: string, opts: ChatOpts = {}): Promise<{ data: T; provider: Provider }> {
+  // If a provider answers with unparseable JSON, the providers after it get a chance.
+  const first = await chatWithMeta(system, user, { ...opts, json: true });
+  try {
+    return { data: parseJsonLoose<T>(first.content), provider: first.provider };
+  } catch (e) {
+    let lastErr: unknown = e;
+    const entry = first.entry;
+    const markBad = (p: Provider, attempt?: Attempt) => {
+      Object.assign(healthOf(p.id), { lastError: 'returned invalid JSON', lastErrorAt: Date.now(), okCount: Math.max(0, healthOf(p.id).okCount - 1), failCount: healthOf(p.id).failCount + 1 });
+      if (attempt) Object.assign(attempt, { ok: false, error: 'returned invalid JSON', kind: 'empty' });
+      console.warn(`[llm] ${p.name} returned invalid JSON — trying next provider`);
+    };
+    markBad(first.provider, first.attempts[first.attempts.length - 1]);
+    if (entry) Object.assign(entry, { ok: false, servedBy: null });
+    const chain = providerChain();
+    for (const p of chain.slice(chain.findIndex((x) => x.id === first.provider.id) + 1)) {
+      try {
+        const r = await chatWithMeta(system, user, { ...opts, json: true }, p);
+        const parsed = parseJsonLoose<T>(r.content);
+        entry?.attempts.push(...r.attempts);
+        if (entry) Object.assign(entry, { ok: true, servedBy: p.name });
+        lastServedBy = p.id;
+        return { data: parsed, provider: p };
+      } catch (err) {
+        lastErr = err;
+        const bad = err instanceof SyntaxError || (err as Error).message === 'Could not parse AI JSON response';
+        if (bad) markBad(p);
+        entry?.attempts.push({ providerId: p.id, provider: p.name, model: p.model, ok: false, ms: 0, error: bad ? 'returned invalid JSON' : (err as Error).message });
+      }
+    }
+    throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+  }
+}
+
+export async function chatJSON<T = unknown>(system: string, user: string, opts: ChatOpts = {}): Promise<T> {
+  return (await chatJSONMeta<T>(system, user, opts)).data;
+}
+
+export function parseJsonLoose<T>(raw: string): T {
+  let s = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+  try {
+    return JSON.parse(s) as T;
+  } catch {
+    const start = s.indexOf('{');
+    const end = s.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      s = s.slice(start, end + 1);
+      return JSON.parse(s) as T;
+    }
+    throw new Error('Could not parse AI JSON response');
+  }
+}
+
+/** Test a single provider directly (no fallback). */
+export async function testProvider(p: Provider) {
+  const t0 = Date.now();
+  const { content } = await chatWithMeta('Reply with the single word: ready', 'Are you ready?', { maxTokens: 5, temperature: 0, timeoutMs: 30_000 }, p);
+  return { reply: content.trim().slice(0, 40), ms: Date.now() - t0 };
+}

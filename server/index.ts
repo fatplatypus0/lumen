@@ -1,0 +1,25 @@
+/** Local server (sandbox / your own computer). On Vercel, api/index.ts serves the same app instead. */
+import app from './app.ts';
+import { db } from './db.ts';
+import { aiEnabled } from './llm.ts';
+import { resumePending } from './ingest.ts';
+import { resumeSavant } from './savant.ts';
+import { CLOUD_DB } from './env.ts';
+
+// keep the main database file current, so a copy of the data folder is always complete
+if (!CLOUD_DB) {
+  setInterval(() => {
+    try {
+      db.pragma('wal_checkpoint(PASSIVE)');
+    } catch {
+      /* busy — next time */
+    }
+  }, 30_000).unref();
+}
+
+const port = Number(process.env.PORT || 3000);
+app.listen(port, '0.0.0.0', () => {
+  console.log(`Lumen running on http://0.0.0.0:${port}  (AI: ${aiEnabled() ? 'on' : 'offline generator'}${CLOUD_DB ? ', cloud database' : ''})`);
+  resumePending();
+  resumeSavant();
+});

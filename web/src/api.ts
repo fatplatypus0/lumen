@@ -1,0 +1,414 @@
+/** What the server told us at startup: sign-in state and where files go (see /api/session). */
+export interface Session {
+  authRequired: boolean;
+  authed: boolean;
+  locked: boolean;
+  cloud: boolean;
+  backups: boolean;
+  problems: string[];
+}
+export let session: Session = { authRequired: false, authed: true, locked: false, cloud: false, backups: true, problems: [] };
+export const setSession = (s: Session) => (session = s);
+/** Ask the app to show the sign-in screen (e.g. the session cookie expired). */
+const needSignIn = () => window.dispatchEvent(new Event('lumen-auth'));
+
+export const SERVER_DOWN = 'Can’t reach the Lumen server. It may be restarting. Wait a few seconds, then try again (reload the page if it keeps happening).';
+
+/** Turn a failed response into a message a person can act on (proxy pages are HTML, not our JSON errors). */
+function errorFor(status: number, data: unknown): string {
+  const own = (data as { error?: string } | null)?.error;
+  if ((data as { code?: string } | null)?.code === 'AUTH') needSignIn();
+  if (own) return own;
+  if (status === 0 || status === 502 || status === 503 || status === 504) return SERVER_DOWN;
+  if (status === 403 || status === 401) return 'The preview link has expired. Reload the page and try again.';
+  if (status === 413) return 'That file is too large to upload here. Try cutting it to the pages you need first (PDF Cutter).';
+  return `Request failed (${status})`;
+}
+const parse = (text: string): unknown => {
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return text;
+  }
+};
+
+/**
+ * Cloud version: Vercel functions accept at most ~4.5 MB per request, so files go from the browser straight
+ * to Vercel Blob first; the form then only carries their keys (`blobs`). Locally the form is sent as is.
+ */
+async function prepareForm(form: FormData, onProgress?: (fraction: number) => void): Promise<FormData> {
+  const files = form.getAll('files').filter((f): f is File => f instanceof Blob);
+  if (!session.cloud || files.length === 0) return form;
+  const { upload: blobUpload } = await import('@vercel/blob/client');
+  const total = files.reduce((n, f) => n + f.size, 0) || 1;
+  const loaded = files.map(() => 0);
+  const report = () => onProgress?.(Math.min(0.99, loaded.reduce((a, b) => a + b, 0) / total));
+  const blobs: { key: string; name: string }[] = [];
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    const name = f.name || 'file.pdf';
+    const ext = (name.match(/\.(pdf|txt|md|markdown|csv)$/i)?.[1] ?? (f.type === 'application/pdf' ? 'pdf' : 'bin')).toLowerCase();
+    const key = `files/${crypto.randomUUID()}.${ext}`;
+    try {
+      await blobUpload(key, f, {
+        access: 'public',
+        handleUploadUrl: '/api/blob/upload',
+        multipart: f.size > 8 * 1024 * 1024,
+        contentType: f.type || undefined,
+        onUploadProgress: (e) => {
+          loaded[i] = e.loaded;
+          report();
+        },
+      });
+    } catch (e) {
+      throw new Error(`Couldn’t upload “${name}”: ${(e as Error).message}`);
+    }
+    loaded[i] = f.size;
+    report();
+    blobs.push({ key, name });
+  }
+  const out = new FormData();
+  for (const [k, v] of form.entries()) if (k !== 'files') out.append(k, v);
+  out.append('blobs', JSON.stringify(blobs));
+  return out;
+}
+
+export async function api<T = unknown>(path: string, opts: { method?: string; body?: unknown; form?: FormData } = {}): Promise<T> {
+  const init: RequestInit = { method: opts.method ?? (opts.body || opts.form ? 'POST' : 'GET') };
+  if (opts.form) init.body = await prepareForm(opts.form);
+  else if (opts.body !== undefined) {
+    init.body = JSON.stringify(opts.body);
+    init.headers = { 'Content-Type': 'application/json' };
+  }
+  let res: globalThis.Response;
+  try {
+    res = await fetch(`/api${path}`, init);
+  } catch {
+    throw new Error(SERVER_DOWN);
+  }
+  const data = parse(await res.text().catch(() => ''));
+  if (!res.ok) throw new Error(errorFor(res.status, data));
+  return data as T;
+}
+
+/** POST a form with upload progress (0..1). Same errors as api(). */
+export async function upload<T = unknown>(path: string, formIn: FormData, onProgress?: (fraction: number) => void): Promise<T> {
+  const cloud = session.cloud && formIn.getAll('files').length > 0;
+  const form = await prepareForm(formIn, onProgress);
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `/api${path}`);
+    if (!cloud) xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total);
+    xhr.upload.onload = () => onProgress?.(1);
+    xhr.onload = () => {
+      const data = parse(xhr.responseText);
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data as T);
+      else reject(new Error(errorFor(xhr.status, data)));
+    };
+    xhr.onerror = () => reject(new Error(SERVER_DOWN));
+    xhr.ontimeout = () => reject(new Error(SERVER_DOWN));
+    xhr.send(form);
+  });
+}
+
+export type QType = 'mc' | 'tf' | 'multi' | 'short';
+
+export interface DeckSummary {
+  id: number;
+  title: string;
+  emoji: string;
+  exam_date: string | null;
+  created_at: string;
+  files: number;
+  processing: boolean;
+  mastery: number;
+  cardsDue: number;
+  questions: number;
+  streak: number;
+}
+
+export interface Material {
+  id: number;
+  deck_id: number;
+  kind: 'pdf' | 'text';
+  name: string;
+  page_count: number | null;
+  parent_id: number | null;
+  page_from: number | null;
+  page_to: number | null;
+  study: number;
+  status: 'pending' | 'extracting' | 'generating' | 'ready' | 'stored' | 'error';
+  progress: number;
+  generator: 'ai' | 'offline' | null;
+  error: string | null;
+  created_at: string;
+  questions?: number;
+  cards?: number;
+}
+
+export interface Concept {
+  id: number;
+  name: string;
+  summary: string | null;
+  importance: number;
+  attempts: number;
+  correct: number;
+  material_id: number | null;
+  source_page: number | null;
+  mastery: number;
+  label: string;
+}
+
+export interface DeckStats {
+  mastery: number;
+  concepts: Concept[];
+  questions: { total: number; seen: number };
+  week: { answered: number; accuracy: number | null };
+  today: number;
+  cards: { total: number; due: number };
+  streak: number;
+}
+
+export interface DeckDetail {
+  id: number;
+  title: string;
+  emoji: string;
+  exam_date: string | null;
+  created_at: string;
+  ai: boolean;
+  materials: Material[];
+  stats: DeckStats;
+  savant_due?: number;
+}
+
+export interface Question {
+  id: number;
+  type: QType;
+  level: number;
+  stem: string;
+  options?: string[];
+  selectCount?: number;
+  concept: string | null;
+  concept_id: number | null;
+  material_id: number | null;
+  times_seen: number;
+}
+
+export interface Response {
+  choice?: number;
+  answer?: boolean | string;
+  choices?: number[];
+}
+
+export interface Reveal {
+  attemptId?: number;
+  correct: boolean;
+  score: number;
+  feedback?: string;
+  answer: number | boolean | string | number[];
+  accept?: string[];
+  explanation: string;
+  option_explanations?: string[];
+  source: {
+    page: number | null;
+    originalPage: number | null;
+    quote: string | null;
+    material: { id: number; name: string; kind: string } | null;
+  };
+  concept: { name: string; mastery: number; label: string } | null;
+}
+
+export interface Flashcard {
+  id: number;
+  front: string;
+  back: string;
+  material_id: number | null;
+  source_page: number | null;
+  enabled: boolean;
+  due: string;
+  stage: 'New' | 'Learning' | 'Reviewing' | 'Known' | 'Mastered';
+  intervals: { again: string; hard: string; good: string; easy: string };
+}
+
+export interface Doc {
+  id: number;
+  deck_id: number;
+  material_id: number | null;
+  kind: 'guide' | 'summary';
+  instructions: string | null;
+  content: string;
+  generator: string;
+  created_at: string;
+}
+
+export interface TestResult extends Partial<Reveal> {
+  questionId: number;
+  response: Response | null;
+  unanswered: boolean;
+}
+
+export interface Test {
+  id: number;
+  deck_id: number;
+  config: { count: number; types: QType[]; timeLimitMin: number | null; materialId?: number | null };
+  time_limit_sec: number | null;
+  started_at: string;
+  submitted_at: string | null;
+  score: number | null;
+  questions: Question[];
+  results: TestResult[] | null;
+}
+
+export interface ProviderHealth {
+  okCount: number;
+  failCount: number;
+  lastOkAt: number | null;
+  lastErrorAt: number | null;
+  lastError: string | null;
+  lastLatencyMs: number | null;
+  cooldownUntil: number | null;
+  cooling: boolean;
+  last_served: boolean;
+}
+export interface ProviderView {
+  id: string;
+  name: string;
+  base_url: string;
+  model: string;
+  enabled: boolean;
+  key_hint: string | null;
+  usable: boolean;
+  position: number;
+  health: ProviderHealth;
+}
+export interface Attempt {
+  providerId: string;
+  provider: string;
+  model: string;
+  ok: boolean;
+  ms: number;
+  error?: string;
+  kind?: string;
+}
+export interface Settings {
+  ai: boolean;
+  llm_model: string | null;
+  max_providers: number;
+  providers: ProviderView[];
+  env_provider: { name: string; base_url: string; model: string } | null;
+  activity: { at: number; ok: boolean; servedBy: string | null; attempts: Attempt[] }[];
+  backup?: { dirtySince: string | null; lastBackupAt: string | null; decks: number };
+}
+
+export const pct = (x: number | null | undefined) => `${Math.round((x ?? 0) * 100)}%`;
+export const isBusy = (m: Material) => ['pending', 'extracting', 'generating'].includes(m.status);
+
+// ---------------------------------------------------------------- Savant Mode
+export interface SavantCourseSummary {
+  id: number;
+  title: string;
+  status: 'outlining' | 'review' | 'active' | 'finale' | 'done' | 'error';
+  mode: string | null;
+  material_id: number;
+  error: string | null;
+  topics: number;
+  mastered: number;
+  current: string | null;
+  relearn_stage: number;
+  relearn_due: string | null;
+  relearn_is_due: boolean;
+  created_at: string;
+  completed_at: string | null;
+}
+export interface SavantTopic {
+  id: number;
+  idx: number;
+  title: string;
+  status: 'locked' | 'current' | 'mastered';
+  phase: 'pretest' | 'lesson' | 'recall' | 'quiz' | 'review' | 'done';
+  prep: 'none' | 'preparing' | 'ready' | 'error';
+  words: number;
+  page_from: number | null;
+  page_to: number | null;
+  questions: number;
+  points: number;
+  pointsOk: number;
+  round: number;
+  tested_out: boolean;
+}
+export interface SavantItem {
+  id: number;
+  kind: 'pre' | 'quiz' | 'finale' | 'fixup' | 'relearn';
+  round: number;
+  question: Question;
+  point: { id: number; label: string; misses: number; page: number | null };
+  fromEarlier: string | null;
+  topicTitle: string | null;
+  hint: { page: number | null; materialId: number } | null;
+}
+export interface SavantLesson {
+  hook: string;
+  key_terms: { term: string; meaning: string }[];
+  sections: { heading: string; body: string; why?: string; page?: number }[];
+  example: { title: string; body: string } | null;
+  mistakes: string[];
+}
+export interface SavantMissed {
+  point: string;
+  label: string;
+  misses: number;
+  stem: string;
+  yours: string;
+  answer: string;
+  explanation: string;
+  page: number | null;
+}
+export type SavantStep =
+  | { kind: 'outlining' }
+  | { kind: 'error'; message: string | null; ai?: boolean }
+  | { kind: 'outline' }
+  | { kind: 'preparing'; topicId: number; title: string }
+  | { kind: 'prep-error'; topicId: number; message: string; empty: boolean; ai?: boolean }
+  | { kind: 'pretest'; topicId: number; item: SavantItem; index: number; total: number }
+  | { kind: 'lesson'; topicId: number; title: string; lesson: SavantLesson; page_from: number | null; page_to: number | null; materialId: number; testedOut: boolean; generator: string | null; model?: string | null }
+  | { kind: 'recall'; topicId: number; title: string; summary: string[]; points: string[]; draft: string }
+  | { kind: 'question'; mode: 'quiz' | 'fixup' | 'relearn'; item: SavantItem; round: number; answered: number; total: number; points: number; pointsOk: number }
+  | { kind: 'reteach'; pointId: number; label: string; point: string; misses: number; markdown: string; materialId: number; page: number | null }
+  | { kind: 'round-review'; mode: 'quiz' | 'fixup' | 'relearn'; round: number; total: number; correct: number; missed: SavantMissed[]; unsure: number; toLesson: boolean; materialId: number }
+  | { kind: 'mastered'; topicId: number; title: string; rounds: number; firstTry: number; answered: number; points: number; testedOut: boolean; next: { title: string; ready: boolean } | null }
+  | { kind: 'finale-question'; item: SavantItem; index: number; total: number }
+  | {
+      kind: 'finale-results';
+      total: number;
+      correct: number;
+      results: { itemId: number; question: Question; response: Response | null; reveal: Reveal; topic: string }[];
+    }
+  | {
+      kind: 'done';
+      topics: number;
+      points: number;
+      answered: number;
+      firstTry: number | null;
+      finale: { correct: number; total: number } | null;
+      struggled: { label: string; misses: number }[];
+      cardsAdded: number;
+      notesDocId: number | null;
+      relearn: { stage: number; total: number; due: string | null; isDue: boolean };
+      completed_at: string | null;
+    };
+export interface SavantView {
+  course: SavantCourseSummary & {
+    generator: string | null;
+    material: { id: number; name: string; page_from: number | null; page_to: number | null; page_count: number | null; kind: string } | null;
+  };
+  topics: SavantTopic[];
+  step: SavantStep;
+}
+export interface SavantAnswer extends Reveal {
+  confidence: 'sure' | 'unsure';
+  confidentMiss: boolean;
+  luckyGuess: boolean;
+  point: { id: number; label: string; text: string; misses: number };
+  roundComplete: boolean;
+  roundPassed: boolean;
+}

@@ -1,0 +1,270 @@
+import Database from 'better-sqlite3';
+import fs from 'node:fs';
+import path from 'node:path';
+import { CLOUD_DB, ON_VERCEL } from './env.ts';
+import { openRemoteDb } from './remote-db.ts';
+
+// On Vercel only /tmp is writable (and temporary); the real data lives in Turso + Vercel Blob there.
+export const DATA_DIR = path.resolve(process.env.LUMEN_DATA_DIR || (ON_VERCEL ? '/tmp/lumen' : 'data'));
+export const FILE_DIR = path.join(DATA_DIR, 'files');
+fs.mkdirSync(FILE_DIR, { recursive: true });
+
+function openDb(): Database.Database {
+  if (CLOUD_DB) return openRemoteDb(process.env.TURSO_DATABASE_URL!, process.env.TURSO_AUTH_TOKEN || undefined);
+  const local = new Database(path.join(DATA_DIR, 'lumen.db'));
+  local.pragma('journal_mode = WAL');
+  local.pragma('foreign_keys = ON');
+  return local;
+}
+export const db = openDb();
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT
+);
+
+CREATE TABLE IF NOT EXISTS decks (
+  id INTEGER PRIMARY KEY,
+  title TEXT NOT NULL,
+  emoji TEXT NOT NULL DEFAULT '📘',
+  exam_date TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS materials (
+  id INTEGER PRIMARY KEY,
+  deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,              -- pdf | text
+  name TEXT NOT NULL,
+  file_name TEXT,                  -- stored file inside FILE_DIR
+  page_count INTEGER,
+  parent_id INTEGER,               -- material this was cut from
+  page_from INTEGER,               -- original page range (1-based, inclusive)
+  page_to INTEGER,
+  study INTEGER NOT NULL DEFAULT 1,-- 0 = view only (no questions)
+  status TEXT NOT NULL DEFAULT 'pending', -- pending|extracting|generating|ready|stored|error
+  progress REAL NOT NULL DEFAULT 0,
+  generator TEXT,                  -- ai | offline
+  error TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS pages (
+  material_id INTEGER NOT NULL REFERENCES materials(id) ON DELETE CASCADE,
+  page_no INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  PRIMARY KEY (material_id, page_no)
+);
+
+CREATE TABLE IF NOT EXISTS concepts (
+  id INTEGER PRIMARY KEY,
+  deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
+  material_id INTEGER REFERENCES materials(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  summary TEXT,
+  importance INTEGER NOT NULL DEFAULT 3,
+  source_page INTEGER,
+  theta REAL NOT NULL DEFAULT 0,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  correct INTEGER NOT NULL DEFAULT 0,
+  last_seen TEXT
+);
+
+CREATE TABLE IF NOT EXISTS cards (
+  id INTEGER PRIMARY KEY,
+  deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
+  material_id INTEGER REFERENCES materials(id) ON DELETE CASCADE,
+  concept_id INTEGER REFERENCES concepts(id) ON DELETE SET NULL,
+  front TEXT NOT NULL,
+  back TEXT NOT NULL,
+  source_page INTEGER,
+  fsrs TEXT,
+  due TEXT,
+  state INTEGER NOT NULL DEFAULT 0,
+  stability REAL NOT NULL DEFAULT 0,
+  reps INTEGER NOT NULL DEFAULT 0,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS questions (
+  id INTEGER PRIMARY KEY,
+  deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
+  material_id INTEGER REFERENCES materials(id) ON DELETE CASCADE,
+  concept_id INTEGER REFERENCES concepts(id) ON DELETE SET NULL,
+  type TEXT NOT NULL,              -- mc | tf | multi | short
+  level INTEGER NOT NULL DEFAULT 2,-- 1 (recall) .. 5 (analysis)
+  payload TEXT NOT NULL,
+  source_page INTEGER,
+  source_quote TEXT,
+  difficulty REAL NOT NULL DEFAULT 0,
+  times_seen INTEGER NOT NULL DEFAULT 0,
+  times_correct INTEGER NOT NULL DEFAULT 0,
+  last_seen TEXT,
+  last_result INTEGER,             -- 1 correct, 0 wrong, NULL never/skip
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS attempts (
+  id INTEGER PRIMARY KEY,
+  question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+  deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
+  context TEXT NOT NULL DEFAULT 'drill',
+  action TEXT NOT NULL,            -- answer | skip | giveup
+  correct INTEGER,
+  score REAL,
+  response TEXT,
+  time_ms INTEGER,
+  delta REAL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS docs (
+  id INTEGER PRIMARY KEY,
+  deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
+  material_id INTEGER REFERENCES materials(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,              -- guide | summary
+  instructions TEXT,
+  content TEXT NOT NULL,
+  generator TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS tests (
+  id INTEGER PRIMARY KEY,
+  deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
+  config TEXT NOT NULL,
+  question_ids TEXT NOT NULL,
+  results TEXT,
+  score REAL,
+  time_limit_sec INTEGER,
+  started_at TEXT NOT NULL DEFAULT (datetime('now')),
+  submitted_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS card_reviews (
+  id INTEGER PRIMARY KEY,
+  card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+  deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
+  rating INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_questions_deck ON questions(deck_id, status);
+CREATE INDEX IF NOT EXISTS idx_cards_deck ON cards(deck_id, enabled, due);
+CREATE INDEX IF NOT EXISTS idx_attempts_deck ON attempts(deck_id, created_at);
+`);
+
+// ------------------------------------------------------------------ Savant Mode
+db.exec(`
+CREATE TABLE IF NOT EXISTS savant_courses (
+  id INTEGER PRIMARY KEY,
+  deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
+  material_id INTEGER NOT NULL REFERENCES materials(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'outlining', -- outlining|review|active|finale|done|error
+  mode TEXT,                               -- finale|finale-results|fixup|fixup-review|relearn|relearn-review
+  session_round INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  generator TEXT,
+  relearn_stage INTEGER NOT NULL DEFAULT 0,
+  relearn_due TEXT,
+  notes_doc_id INTEGER,
+  cards_added INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  started_at TEXT,
+  completed_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS savant_topics (
+  id INTEGER PRIMARY KEY,
+  course_id INTEGER NOT NULL REFERENCES savant_courses(id) ON DELETE CASCADE,
+  idx INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  page_from INTEGER,
+  page_to INTEGER,
+  words INTEGER NOT NULL DEFAULT 0,
+  source TEXT NOT NULL,                    -- JSON PageText[] for just this subtopic
+  status TEXT NOT NULL DEFAULT 'locked',   -- locked|current|mastered
+  phase TEXT NOT NULL DEFAULT 'pretest',   -- pretest|lesson|recall|quiz|review|done
+  prep TEXT NOT NULL DEFAULT 'none',       -- none|preparing|ready|error
+  prep_error TEXT,
+  generator TEXT,
+  lesson TEXT,
+  summary TEXT,
+  tested_out INTEGER NOT NULL DEFAULT 0,
+  lesson_seen INTEGER NOT NULL DEFAULT 0,
+  round INTEGER NOT NULL DEFAULT 0,
+  recall_text TEXT,
+  started_at TEXT,
+  mastered_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS savant_points (
+  id INTEGER PRIMARY KEY,
+  topic_id INTEGER NOT NULL REFERENCES savant_topics(id) ON DELETE CASCADE,
+  idx INTEGER NOT NULL,
+  label TEXT NOT NULL,
+  text TEXT NOT NULL,
+  importance INTEGER NOT NULL DEFAULT 2,
+  page INTEGER,
+  card_front TEXT,
+  card_back TEXT,
+  state TEXT NOT NULL DEFAULT 'new',       -- new|missed|ok
+  misses INTEGER NOT NULL DEFAULT 0,
+  corrects INTEGER NOT NULL DEFAULT 0,
+  shaky INTEGER NOT NULL DEFAULT 0,
+  reteach_level INTEGER NOT NULL DEFAULT 0,
+  reteach TEXT,
+  generating INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS savant_items (
+  id INTEGER PRIMARY KEY,
+  course_id INTEGER NOT NULL REFERENCES savant_courses(id) ON DELETE CASCADE,
+  topic_id INTEGER REFERENCES savant_topics(id) ON DELETE CASCADE, -- NULL for finale/fixup/relearn
+  point_id INTEGER NOT NULL REFERENCES savant_points(id) ON DELETE CASCADE,
+  question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,                      -- pre|quiz|finale|fixup|relearn
+  round INTEGER NOT NULL DEFAULT 0,
+  seq INTEGER NOT NULL DEFAULT 0,
+  session INTEGER NOT NULL DEFAULT 0,      -- relearn stage the item belongs to
+  response TEXT,
+  correct INTEGER,
+  score REAL,
+  feedback TEXT,
+  confidence TEXT,                         -- sure|unsure
+  time_ms INTEGER,
+  answered_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_savant_items ON savant_items(course_id, kind, topic_id, round);
+CREATE INDEX IF NOT EXISTS idx_savant_points ON savant_points(topic_id);
+`);
+if (!(db.prepare('PRAGMA table_info(questions)').all() as { name: string }[]).some((c) => c.name === 'savant_point_id')) {
+  db.exec('ALTER TABLE questions ADD COLUMN savant_point_id INTEGER REFERENCES savant_points(id) ON DELETE CASCADE');
+}
+db.exec('CREATE INDEX IF NOT EXISTS idx_questions_savant ON questions(savant_point_id)');
+function addColumn(table: string, column: string, def: string) {
+  if (!(db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
+}
+addColumn('savant_topics', 'model', 'TEXT'); // which provider/model wrote the lesson
+// background-job bookkeeping, so work cut off by a serverless time limit resumes instead of restarting
+addColumn('materials', 'beat', 'INTEGER'); // ms timestamp of the last sign of life from the job working on it
+addColumn('materials', 'chunks_done', 'TEXT'); // JSON array of chunk indexes already turned into questions
+addColumn('savant_topics', 'prep_started', 'INTEGER');
+addColumn('savant_courses', 'outline_started', 'INTEGER');
+
+export function getSetting(key: string): string | undefined {
+  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined;
+  return row?.value ?? undefined;
+}
+
+export function setSetting(key: string, value: string | null) {
+  if (value === null || value === '') db.prepare('DELETE FROM settings WHERE key = ?').run(key);
+  else db.prepare('INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
+}
+
+export const nowIso = () => new Date().toISOString();

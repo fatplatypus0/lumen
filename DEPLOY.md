@@ -1,0 +1,120 @@
+# Put Lumen online (GitHub → Vercel, with Turso + Vercel Blob)
+
+When you're done you'll have a private website, e.g. `https://lumen-yourname.vercel.app`, that only opens with your password. Your decks live in **Turso** (the database) and your PDFs in **Vercel Blob**, so nothing is lost when Vercel restarts the server.
+
+Everything below fits in the free plans. Vercel's free "Hobby" plan is for personal, non‑commercial use. That matches a study app just for you.
+
+You'll need about 20 minutes and:
+
+- a GitHub account
+- a Vercel account (sign in with GitHub)
+- a Turso account (sign in with GitHub)
+- `git` and Node.js 20+ installed on your computer (Node is only needed if you want to run Lumen locally)
+
+---
+
+## 1. Push the code to GitHub
+
+1. On GitHub, click **New repository**. Name it `lumen`, select **Private**, and **don't** add a README or .gitignore. Click **Create repository**.
+2. On your computer, open a terminal in the unzipped `lumen` folder and run:
+
+```bash
+git init -b main
+git add .
+git commit -m "Lumen"
+git remote add origin https://github.com/YOUR-USERNAME/lumen.git
+git push -u origin main
+```
+
+`.gitignore` already keeps out `node_modules`, the build output, local data (`data/`), backups (`*.lumen`) and any `.env` files. Your API keys never go to GitHub.
+
+## 2. Create the database (Turso)
+
+**Using the website (easiest):**
+
+1. Go to <https://app.turso.tech> and sign in with GitHub.
+2. Click **Create Database**. Set the name to `lumen` and the location to **AWS EU West (Ireland)**, `aws-eu-west-1`. That's the closest to Ethiopia, and it matches the server region set in `vercel.json` (`dub1`, Dublin).
+3. Open the database and copy its **URL**. It looks like `libsql://lumen-yourname.aws-eu-west-1.turso.io`.
+4. Click **Create Token** (read & write, no expiry) and copy it. It's a long string starting with `ey…`. You'll only see it once.
+
+**Or using the Turso CLI:**
+
+```bash
+turso auth login
+turso db create lumen --location aws-eu-west-1
+turso db show lumen --url        # → TURSO_DATABASE_URL
+turso db tokens create lumen     # → TURSO_AUTH_TOKEN
+```
+
+You don't need to create any tables. Lumen creates them on first start.
+
+## 3. Import the project into Vercel
+
+1. Go to <https://vercel.com/new> and import your `lumen` GitHub repository. (If it isn't listed, click **Adjust GitHub App Permissions** and give Vercel access to it.)
+2. Leave **Framework Preset**, **Build** and **Output** settings alone. `vercel.json` sets them.
+3. Open **Environment Variables** and add these three:
+
+| Name | Value |
+|---|---|
+| `TURSO_DATABASE_URL` | the `libsql://…` URL from step 2 |
+| `TURSO_AUTH_TOKEN` | the token from step 2 |
+| `LUMEN_PASSWORD` | the password you'll sign in with. Make it long, e.g. a sentence |
+
+4. Click **Deploy** and wait about 1–2 minutes.
+
+When you open the site now, you'll see a red **"Setup problem: no file storage"** banner. That's expected, because file storage comes next.
+
+## 4. Add file storage (Vercel Blob)
+
+1. In your Vercel project, open the **Storage** tab, click **Create**, then **Blob**.
+2. Name it `lumen-files`. If asked for a region, choose **Dublin (dub1)**.
+3. If asked for access, choose **Public**.
+   - Lumen stores each PDF under a long random name and never lists them, so only the app knows the links.
+   - Big PDFs are then loaded straight from Vercel's file network, so they open fast.
+4. Connect the store to the project for **all environments** (Production, Preview, Development). This adds `BLOB_READ_WRITE_TOKEN` automatically.
+5. Go to **Deployments**, click **⋯** next to the latest deployment, then **Redeploy**. Environment changes only apply after a redeploy.
+
+## 5. First sign‑in
+
+1. Open your site (the domain is on the project's overview page) and sign in with `LUMEN_PASSWORD`.
+2. Go to **Settings → AI providers** and add your Gemini key again. Your local copy's keys are not uploaded. Suggested setup:
+   - Provider 1: Gemini, model `gemini-3.5-flash`
+   - Provider 2: Gemini, model `gemini-3.5-flash-lite` (the daily-limit backup)
+3. Pick your theme. It's saved in the database, so it follows you to any device.
+4. Click **Try the sample**, or create a deck from a PDF.
+
+The green/red Gemini status in Settings and Savant Mode works exactly as it does locally.
+
+---
+
+## Updating later
+
+Make changes, then:
+
+```bash
+git add . && git commit -m "what changed" && git push
+```
+
+Vercel rebuilds and deploys automatically in about a minute. Your decks and files are untouched, because they live in Turso and Blob, not in the code.
+
+## Good to know
+
+- **Long jobs.** A Vercel function can run for at most 5 minutes. If a very large PDF or a Savant course needs longer, Lumen saves its progress and continues on the next request.
+  - While Lumen is showing something being prepared (the library, a deck or a Savant course), the page checks in every 2–3 seconds, so in practice it keeps going on its own. Any click in the app nudges it too.
+  - If you close the tab, the job pauses and resumes the next time you open Lumen. Nothing is redone from the start.
+- **Big PDFs.** Files go straight from your browser to Blob storage, so the size isn't limited by Vercel's 4.5 MB request cap. Files over 8 MB upload in parts.
+- **Sign out** is in Settings → Account. You stay signed in for about 6 months per browser.
+- **Changing the password.** Edit `LUMEN_PASSWORD` in Vercel → Settings → Environment Variables, then redeploy. All existing sessions are signed out.
+- **Backup/restore buttons** are hidden online. Your data is already in Turso and Blob, and Turso keeps point‑in‑time history.
+- **Running locally** still works the old way: `npm ci && npm run build && npm start`, then open <http://localhost:3000>.
+  - Locally Lumen uses the `data/` folder, has no password and keeps the backup buttons.
+  - Local and online data are separate.
+
+## If something goes wrong
+
+| What you see | Fix |
+|---|---|
+| Red **Setup problem** banner | It names the missing piece: Turso URL/token or Blob store. Add it in Vercel, then **Redeploy**. |
+| **"Lumen is locked"** screen | `LUMEN_PASSWORD` isn't set in Vercel. Add it and redeploy. |
+| Upload fails with a storage error | The Blob store was created as *Private*. Create a new **Public** store, connect it, remove the old one, and redeploy. |
+| Anything else | Vercel project → **Logs**. Lumen prefixes its messages with `[ingest]`, `[savant]` or `[llm]`. |

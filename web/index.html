@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en" data-mode="light" data-theme="paper">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f6f5f1" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-14 -16 138 126'%3E%3Crect x='-14' y='-16' width='138' height='126' rx='26' fill='white'/%3E%3Cg fill='%23161514'%3E%3Crect x='33' y='0' width='44' height='6'/%3E%3Crect x='20' y='12' width='70' height='6'/%3E%3Crect x='33' y='37' width='6' height='57'/%3E%3Crect x='46' y='37' width='6' height='46'/%3E%3Crect x='58' y='37' width='6' height='46'/%3E%3Crect x='71' y='37' width='6' height='46'/%3E%3Crect x='33' y='88' width='44' height='6'/%3E%3C/g%3E%3Cpath d='M23 38A10 10 0 1 1 13 28H97A10 10 0 1 1 87 38' stroke='%23161514' stroke-width='6' fill='none'/%3E%3C/svg%3E" />
+    <title>Lumen</title>
+    <script>
+      // apply the saved theme before first paint (logic mirrors src/theme.ts).
+      // window.__LUMEN_THEME__ is injected by the server (the saved choice); browser storage is the fallback.
+      (function () {
+        try {
+          var p = window.__LUMEN_THEME__ || JSON.parse(localStorage.getItem('lumen-theme') || '{}');
+          var dark = p.mode === 'dark' || (p.mode === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+          var d = document.documentElement;
+          d.dataset.mode = dark ? 'dark' : 'light';
+          d.dataset.theme = dark ? p.dark || 'graphite' : p.light || 'paper';
+          d.dataset.pdf = p.pdf || 'original';
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

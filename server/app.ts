@@ -1,0 +1,860 @@
+import { randomUUID } from 'node:crypto';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import multer from 'multer';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { db, FILE_DIR, getSetting, setSetting } from './db.ts';
+import { cutPdf, HttpError, pdfPageCount } from './pdf.ts';
+import { enqueueMaterial, getPages, resumeStaleMaterials, type MaterialRow } from './ingest.ts';
+import { CLOUD_KEY, deleteFile, fileExists, newFileKey, readFileBytes, saveFile, sendStoredFile } from './files.ts';
+import { authMissing, authRequired, isAuthed, login, logout, requireAuth } from './auth.ts';
+import { CLOUD_DB, CLOUD_FILES, LOCAL_STORAGE, ON_VERCEL, setupProblems } from './env.ts';
+import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
+import {
+  AllProvidersFailedError,
+  FatalLlmError,
+  MAX_PROVIDERS,
+  aiEnabled,
+  chatWithMeta,
+  envProviderInfo,
+  guessName,
+  healthOf,
+  lastServed,
+  providerChain,
+  recentActivity,
+  savedProviders,
+  saveProviders,
+  testProvider,
+  usable,
+  type Provider,
+} from './llm.ts';
+import { generateDocAI } from './ai.ts';
+import { advance, answerItem, courseView, createCourse, deleteCourse, explainTopic, listCourses, mergeTopicWithNext, removeTopic, renameTopic, resumeStaleSavant, savantDue } from './savant.ts';
+import { offlineGuide, offlineSummary } from './heuristic.ts';
+import {
+  allCards,
+  createTest,
+  deckStats,
+  dueCards,
+  getTest,
+  listTests,
+  nextQuestion,
+  overrideAttempt,
+  questionHistory,
+  reviewCard,
+  submitAnswer,
+  submitTest,
+} from './study.ts';
+import { createEmptyCard } from 'ts-fsrs';
+import type { PageText } from './types.ts';
+import { BackupError, backupStatus, restoreBackup, sendBackup, trackChanges } from './backup.ts';
+import os from 'node:os';
+
+const app = express();
+app.disable('x-powered-by');
+app.use(express.json({ limit: '5mb' }));
+app.use(requireAuth);
+if (LOCAL_STORAGE) app.use(trackChanges);
+
+// Serverless: on requests, pick up background work that a stopped function left unfinished (throttled).
+let lastSweep = 0;
+if (ON_VERCEL || CLOUD_DB) {
+  app.use('/api', (req, _res, next) => {
+    if (Date.now() - lastSweep > 15_000 && isAuthed(req)) {
+      lastSweep = Date.now();
+      try {
+        resumeStaleMaterials();
+        resumeStaleSavant();
+      } catch (e) {
+        console.warn('[sweep] failed', e instanceof Error ? e.message : e);
+      }
+    }
+    next();
+  });
+}
+
+// Locally files are streamed to disk. In the cloud the browser uploads straight to Vercel Blob (Vercel
+// functions only accept ~4.5 MB per request) and sends us the stored keys instead.
+const upload = multer({
+  storage: CLOUD_FILES
+    ? multer.memoryStorage()
+    : multer.diskStorage({
+        destination: FILE_DIR,
+        filename: (_req, file, cb) => cb(null, `${crypto.randomUUID()}${path.extname(file.originalname).toLowerCase() || '.bin'}`),
+      }),
+  limits: { fileSize: CLOUD_FILES ? 4 * 1024 * 1024 : 200 * 1024 * 1024, files: 20 },
+});
+
+type Handler = (req: Request, res: Response) => unknown | Promise<unknown>;
+const h = (fn: Handler) => async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const out = await fn(req, res);
+    if (out !== undefined && !res.headersSent) res.json(out);
+  } catch (e) {
+    next(e);
+  }
+};
+const int = (v: unknown) => {
+  const n = parseInt(String(v), 10);
+  return Number.isFinite(n) ? n : NaN;
+};
+const idParam = (req: Request) => {
+  const n = int(req.params.id);
+  if (!Number.isFinite(n)) throw new HttpError(400, 'Bad id');
+  return n;
+};
+// ---------------------------------------------------------------- session (sign-in) & cloud uploads
+app.get('/api/health', (_req, res) => res.json({ ok: true }));
+app.get('/api/session', (req, res) =>
+  res.json({
+    authRequired,
+    authed: isAuthed(req),
+    locked: authMissing,
+    cloud: CLOUD_FILES,
+    backups: LOCAL_STORAGE,
+    problems: setupProblems,
+  }),
+);
+app.post('/api/login', h(login));
+app.post('/api/logout', h(logout));
+app.post(
+  '/api/blob/upload',
+  h(async (req) => {
+    if (!CLOUD_FILES) throw new HttpError(400, 'Cloud storage is not configured.');
+    return handleUpload({
+      body: req.body as HandleUploadBody,
+      request: req,
+      onBeforeGenerateToken: async (pathname) => {
+        if (!CLOUD_KEY.test(pathname)) throw new Error('Bad upload name.');
+        return { maximumSizeInBytes: 200 * 1024 * 1024, addRandomSuffix: false, allowOverwrite: false };
+      },
+    });
+  }),
+);
+
+function getMaterial(id: number): MaterialRow {
+  const m = db.prepare('SELECT * FROM materials WHERE id = ?').get(id) as MaterialRow | undefined;
+  if (!m) throw new HttpError(404, 'File not found');
+  return m;
+}
+function getDeck(id: number) {
+  const d = db.prepare('SELECT * FROM decks WHERE id = ?').get(id) as { id: number; title: string; emoji: string; exam_date: string | null; created_at: string } | undefined;
+  if (!d) throw new HttpError(404, 'Deck not found');
+  return d;
+}
+
+// ------------------------------------------------------------------ settings
+app.get('/api/health', h(() => ({ ok: true })));
+
+const keyHint = (k: string) => (k ? (k.length > 10 ? `${k.slice(0, 3)}…${k.slice(-4)}` : '••••') : null);
+
+function settingsView() {
+  const saved = savedProviders();
+  const chain = providerChain();
+  const served = lastServed();
+  const now = Date.now();
+  const view = (p: Provider, i: number) => {
+    const h = healthOf(p.id);
+    return {
+      id: p.id,
+      name: p.name,
+      base_url: p.baseUrl,
+      model: p.model,
+      enabled: p.enabled,
+      key_hint: keyHint(p.apiKey),
+      usable: usable(p),
+      position: i,
+      health: { ...h, cooling: !!h.cooldownUntil && h.cooldownUntil > now, last_served: served === p.id },
+    };
+  };
+  const active = chain.find((p) => !(healthOf(p.id).cooldownUntil! > now)) ?? chain[0];
+  return {
+    ai: chain.length > 0,
+    llm_model: active?.model ?? null,
+    max_providers: MAX_PROVIDERS,
+    providers: saved.map(view),
+    env_provider: saved.some(usable) ? null : envProviderInfo(),
+    activity: recentActivity(),
+    backup: LOCAL_STORAGE ? backupStatus() : undefined,
+  };
+}
+
+app.get('/api/settings', h(() => settingsView()));
+
+// ---------------------------------------------------------------- backup & restore (one .lumen file)
+// Only where the data lives on a resettable local disk; the cloud database keeps everything itself.
+app.use('/api/backup', (_req, _res, next) => (LOCAL_STORAGE ? next() : next(new HttpError(404, 'Backups are not needed here: your data is saved in the cloud database.'))));
+app.get('/api/backup/status', h(() => backupStatus()));
+app.get('/api/backup', async (_req, res) => {
+  try {
+    await sendBackup(res);
+  } catch (e) {
+    console.error('[backup] failed', e);
+    if (!res.headersSent) res.status(500).json({ error: 'Could not create the backup.' });
+    else res.destroy();
+  }
+});
+const restoreUpload = multer({ dest: os.tmpdir(), limits: { fileSize: 4 * 1024 * 1024 * 1024, files: 1 } });
+app.post(
+  '/api/backup/restore',
+  restoreUpload.single('file'),
+  h(async (req) => {
+    if (!req.file) throw new HttpError(400, 'Choose a backup file (.lumen).');
+    try {
+      return await restoreBackup(req.file.path);
+    } catch (e) {
+      if (e instanceof BackupError) throw new HttpError(400, e.message);
+      throw e;
+    }
+  }),
+);
+
+// ---------------------------------------------------------------- appearance (theme), saved on the server
+const MODES = ['light', 'dark', 'system'];
+const LIGHT = ['paper', 'snow', 'sepia'];
+const DARK = ['gray', 'graphite', 'midnight', 'espresso', 'forest'];
+const PDF_LOOKS = ['original', 'dim', 'invert'];
+function readAppearance(): Record<string, string> | null {
+  try {
+    const v = JSON.parse(getSetting('appearance') ?? 'null');
+    return v && typeof v === 'object' ? v : null;
+  } catch {
+    return null;
+  }
+}
+app.get('/api/appearance', h(() => readAppearance() ?? {}));
+app.put(
+  '/api/appearance',
+  h((req) => {
+    const b = req.body ?? {};
+    const pick = (v: unknown, ok: string[], d: string) => (typeof v === 'string' && ok.includes(v) ? v : d);
+    const cur = readAppearance() ?? {};
+    const next = {
+      mode: pick(b.mode, MODES, cur.mode ?? 'light'),
+      light: pick(b.light, LIGHT, cur.light ?? 'paper'),
+      dark: pick(b.dark, DARK, cur.dark ?? 'graphite'),
+      pdf: pick(b.pdf, PDF_LOOKS, cur.pdf ?? 'original'),
+    };
+    setSetting('appearance', JSON.stringify(next));
+    return next;
+  }),
+);
+app.put(
+  '/api/settings',
+  h((req) => {
+    const list = (req.body ?? {}).providers;
+    if (!Array.isArray(list)) throw new HttpError(400, 'providers must be a list');
+    if (list.length > MAX_PROVIDERS) throw new HttpError(400, `You can add up to ${MAX_PROVIDERS} providers.`);
+    const old = new Map(savedProviders().map((p) => [p.id, p]));
+    const next: Provider[] = list.map((raw: Record<string, unknown>, i: number) => {
+      const baseUrl = String(raw.base_url ?? '').trim().replace(/\/+$/, '');
+      const model = String(raw.model ?? '').trim();
+      if (!/^https?:\/\/[^\s]+$/i.test(baseUrl)) throw new HttpError(400, `Provider ${i + 1}: enter a valid base URL (https://…).`);
+      if (!model) throw new HttpError(400, `Provider ${i + 1}: enter a model name.`);
+      const prev = typeof raw.id === 'string' ? old.get(raw.id) : undefined;
+      const typed = typeof raw.api_key === 'string' ? raw.api_key.trim() : '';
+      return {
+        id: prev?.id ?? randomUUID(),
+        name: String(raw.name ?? '').trim().slice(0, 40) || guessName(baseUrl),
+        baseUrl,
+        model,
+        apiKey: raw.clear_key ? '' : typed || prev?.apiKey || '',
+        enabled: raw.enabled !== false,
+      };
+    });
+    saveProviders(next);
+    return settingsView();
+  }),
+);
+
+/** Test one provider (saved or as currently typed; a blank key means "use the saved key"). */
+app.post(
+  '/api/settings/test',
+  h(async (req) => {
+    const b = (req.body ?? {}) as Record<string, string | undefined>;
+    const saved = savedProviders().find((p) => p.id === b.id);
+    let p: Provider | undefined = saved;
+    if (b.base_url || b.model || b.api_key) {
+      const baseUrl = String(b.base_url ?? saved?.baseUrl ?? '').trim().replace(/\/+$/, '');
+      p = { id: saved?.id ?? 'draft', name: b.name?.trim() || saved?.name || guessName(baseUrl), baseUrl, model: String(b.model ?? saved?.model ?? '').trim(), apiKey: b.api_key?.trim() || saved?.apiKey || '', enabled: true };
+    }
+    if (!p && !b.id && !savedProviders().length && envProviderInfo()) p = providerChain()[0];
+    if (!p) throw new HttpError(400, 'Nothing to test — add a provider first.');
+    if (!usable({ ...p, enabled: true })) throw new HttpError(400, 'Add a base URL, model and API key first.');
+    try {
+      return { ok: true, ...(await testProvider(p)) };
+    } catch (e) {
+      throw new HttpError(422, (e as Error).message);
+    }
+  }),
+);
+
+/** Run one tiny request through the whole chain to show which provider answers. */
+app.post(
+  '/api/settings/test-chain',
+  h(async () => {
+    if (!aiEnabled()) throw new HttpError(400, 'Add a provider first.');
+    try {
+      const r = await chatWithMeta('Reply with the single word: ready', 'Are you ready?', { maxTokens: 5, temperature: 0, timeoutMs: 30_000 });
+      return { ok: true, served_by: r.provider.name, reply: r.content.trim().slice(0, 40), attempts: r.attempts };
+    } catch (e) {
+      return { ok: false, error: (e as Error).message, attempts: e instanceof AllProvidersFailedError || e instanceof FatalLlmError ? e.attempts : [] };
+    }
+  }),
+);
+
+// ------------------------------------------------------------------ decks
+function deckSummary(d: { id: number; title: string; emoji: string; exam_date: string | null; created_at: string }) {
+  const s = deckStats(d.id);
+  const mats = db.prepare('SELECT COUNT(*) AS n, SUM(status IN (\'pending\',\'extracting\',\'generating\')) AS busy FROM materials WHERE deck_id = ?').get(d.id) as {
+    n: number;
+    busy: number | null;
+  };
+  return { ...d, files: mats.n, processing: (mats.busy ?? 0) > 0, mastery: s.mastery, cardsDue: s.cards.due, questions: s.questions.total, streak: s.streak };
+}
+
+app.get('/api/decks', h(() => (db.prepare('SELECT * FROM decks ORDER BY id DESC').all() as Parameters<typeof deckSummary>[0][]).map(deckSummary)));
+
+/** Files of a request: uploaded directly (local) or already stored in Vercel Blob by the browser (cloud). */
+async function incomingFiles(req: Request): Promise<{ name: string; bytes: Buffer; key: string | null }[]> {
+  const out: { name: string; bytes: Buffer; key: string | null }[] = [];
+  for (const f of (req.files as Express.Multer.File[] | undefined) ?? []) {
+    out.push({ name: f.originalname, bytes: f.buffer ?? fs.readFileSync(f.path), key: f.path ? path.basename(f.path) : null });
+  }
+  if (typeof req.body.blobs === 'string' && req.body.blobs) {
+    let list: { key?: unknown; name?: unknown }[] = [];
+    try {
+      list = JSON.parse(req.body.blobs);
+    } catch {
+      throw new HttpError(400, 'Bad upload list.');
+    }
+    for (const b of list) {
+      const key = String(b.key ?? '');
+      if (!CLOUD_FILES || !CLOUD_KEY.test(key)) throw new HttpError(400, 'Bad upload reference.');
+      out.push({ name: String(b.name ?? 'file').slice(0, 200), bytes: await readFileBytes(key), key });
+    }
+  }
+  return out;
+}
+
+/** Save uploaded files (+ optional page ranges) and pasted text as materials of a deck. */
+async function addMaterials(deckId: number, req: Request) {
+  const files = await incomingFiles(req);
+  let ranges: ({ from?: number; to?: number } | null)[] = [];
+  try {
+    ranges = req.body.ranges ? JSON.parse(req.body.ranges) : [];
+  } catch {
+    ranges = [];
+  }
+  const study = req.body.study === undefined ? 1 : req.body.study === '0' || req.body.study === 'false' ? 0 : 1;
+  const created: number[] = [];
+  const ins = db.prepare(
+    'INSERT INTO materials(deck_id, kind, name, file_name, page_count, page_from, page_to, study, status) VALUES (?,?,?,?,?,?,?,?,?)',
+  );
+  const discard = () => Promise.all(files.map((f) => deleteFile(f.key)));
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    const ext = path.extname(f.name).toLowerCase();
+    if (ext === '.pdf' || f.bytes.subarray(0, 5).toString() === '%PDF-') {
+      let bytes: Uint8Array = new Uint8Array(f.bytes);
+      let total: number;
+      try {
+        total = await pdfPageCount(bytes);
+      } catch {
+        await discard();
+        throw new HttpError(400, `“${f.name}” is not a readable PDF.`);
+      }
+      let name = f.name;
+      let from: number | null = null;
+      let to: number | null = null;
+      let key = f.key;
+      const r = ranges[i];
+      if (r && (r.from || r.to)) {
+        from = Math.max(1, int(r.from ?? 1) || 1);
+        to = Math.min(total, int(r.to ?? total) || total);
+        if (from > to) {
+          await discard();
+          throw new HttpError(400, `Invalid page range for “${f.name}”.`);
+        }
+        if (!(from === 1 && to === total)) {
+          const cut = await cutPdf(bytes, from, to);
+          bytes = cut.bytes;
+          total = cut.pageCount;
+          name = `${f.name.replace(/\.pdf$/i, '')} (pp. ${from}–${to}).pdf`;
+          key = null; // store only the cut pages
+        } else {
+          from = to = null;
+        }
+      }
+      if (!key) {
+        key = newFileKey('pdf');
+        await saveFile(key, bytes, 'application/pdf');
+        if (f.key) await deleteFile(f.key);
+      }
+      created.push(Number(ins.run(deckId, 'pdf', name, key, total, from, to, study, 'pending').lastInsertRowid));
+    } else if (['.txt', '.md', '.markdown', '.csv'].includes(ext)) {
+      let key = f.key;
+      if (!key) {
+        key = newFileKey(ext);
+        await saveFile(key, f.bytes, 'text/plain; charset=utf-8');
+      }
+      created.push(Number(ins.run(deckId, 'text', f.name, key, null, null, null, study, 'pending').lastInsertRowid));
+    } else {
+      await discard();
+      throw new HttpError(400, `“${f.name}”: only PDF and text files are supported right now.`);
+    }
+  }
+  const text = typeof req.body.text === 'string' ? req.body.text.trim() : '';
+  if (text) {
+    const fileName = newFileKey('txt');
+    await saveFile(fileName, text, 'text/plain; charset=utf-8');
+    const name = (typeof req.body.textName === 'string' && req.body.textName.trim()) || 'Pasted notes';
+    created.push(Number(ins.run(deckId, 'text', name, fileName, null, null, null, 1, 'pending').lastInsertRowid));
+  }
+  created.forEach((id) => enqueueMaterial(id));
+  return created;
+}
+
+app.post(
+  '/api/decks',
+  upload.array('files', 20),
+  h(async (req) => {
+    const title = (typeof req.body.title === 'string' && req.body.title.trim()) || 'Untitled deck';
+    const emoji = (typeof req.body.emoji === 'string' && req.body.emoji.trim()) || '📘';
+    const id = Number(db.prepare('INSERT INTO decks(title, emoji) VALUES (?,?)').run(title, emoji).lastInsertRowid);
+    try {
+      await addMaterials(id, req);
+    } catch (e) {
+      db.prepare('DELETE FROM decks WHERE id = ?').run(id);
+      throw e;
+    }
+    return deckSummary(getDeck(id));
+  }),
+);
+
+/** One-click sample deck so new users can try everything immediately. */
+const SAMPLE_PDF = [path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'samples', 'sample-cell-biology.pdf'), path.join(process.cwd(), 'samples', 'sample-cell-biology.pdf')].find((p) => fs.existsSync(p)) ?? '';
+app.post(
+  '/api/sample',
+  h(async () => {
+    if (!SAMPLE_PDF) throw new HttpError(404, 'Sample file is missing.');
+    const bytes = new Uint8Array(fs.readFileSync(SAMPLE_PDF));
+    const total = await pdfPageCount(bytes);
+    const id = Number(db.prepare('INSERT INTO decks(title, emoji) VALUES (?,?)').run('Cell Biology — Sample', '🧬').lastInsertRowid);
+    const fileName = newFileKey('pdf');
+    await saveFile(fileName, bytes, 'application/pdf');
+    const mid = Number(
+      db
+        .prepare('INSERT INTO materials(deck_id, kind, name, file_name, page_count, study, status) VALUES (?,?,?,?,?,?,?)')
+        .run(id, 'pdf', 'Cell Biology — Chapter 4.pdf', fileName, total, 1, 'pending').lastInsertRowid,
+    );
+    enqueueMaterial(mid);
+    return deckSummary(getDeck(id));
+  }),
+);
+
+app.get(
+  '/api/decks/:id',
+  h((req) => {
+    const d = getDeck(idParam(req));
+    const materials = db.prepare('SELECT * FROM materials WHERE deck_id = ? ORDER BY id').all(d.id) as MaterialRow[];
+    const counts = db.prepare("SELECT material_id, COUNT(*) AS n FROM questions WHERE deck_id = ? AND status != 'savant' GROUP BY material_id").all(d.id) as { material_id: number; n: number }[];
+    const cardCounts = db.prepare('SELECT material_id, COUNT(*) AS n FROM cards WHERE deck_id = ? GROUP BY material_id').all(d.id) as { material_id: number; n: number }[];
+    return {
+      ...d,
+      ai: aiEnabled(),
+      materials: materials.map((m) => ({
+        ...m,
+        questions: counts.find((c) => c.material_id === m.id)?.n ?? 0,
+        cards: cardCounts.find((c) => c.material_id === m.id)?.n ?? 0,
+      })),
+      stats: deckStats(d.id),
+      savant_due: savantDue(d.id),
+    };
+  }),
+);
+
+app.patch(
+  '/api/decks/:id',
+  h((req) => {
+    const d = getDeck(idParam(req));
+    const { title, emoji, exam_date } = req.body ?? {};
+    db.prepare('UPDATE decks SET title = ?, emoji = ?, exam_date = ? WHERE id = ?').run(
+      typeof title === 'string' && title.trim() ? title.trim() : d.title,
+      typeof emoji === 'string' && emoji.trim() ? emoji.trim() : d.emoji,
+      exam_date === undefined ? d.exam_date : exam_date || null,
+      d.id,
+    );
+    return getDeck(d.id);
+  }),
+);
+
+app.delete(
+  '/api/decks/:id',
+  h(async (req) => {
+    const d = getDeck(idParam(req));
+    const files = db.prepare('SELECT file_name FROM materials WHERE deck_id = ?').all(d.id) as { file_name: string | null }[];
+    db.prepare('DELETE FROM decks WHERE id = ?').run(d.id);
+    await Promise.all(files.map((f) => deleteFile(f.file_name)));
+    return { ok: true };
+  }),
+);
+
+app.post(
+  '/api/decks/:id/materials',
+  upload.array('files', 20),
+  h(async (req) => {
+    const d = getDeck(idParam(req));
+    const ids = await addMaterials(d.id, req);
+    return { ids };
+  }),
+);
+
+// ------------------------------------------------------------------ materials & PDF cutting
+app.get('/api/materials/:id', h((req) => getMaterial(idParam(req))));
+
+app.get(
+  '/api/materials/:id/file',
+  h(async (req, res) => {
+    const m = getMaterial(idParam(req));
+    if (!m.file_name) throw new HttpError(404, 'No file');
+    await sendStoredFile(res, m.file_name, { name: m.name, type: m.kind === 'pdf' ? 'application/pdf' : 'text/plain; charset=utf-8', download: !!req.query.download });
+    return undefined;
+  }),
+);
+
+app.get(
+  '/api/materials/:id/pages',
+  h((req) => {
+    const m = getMaterial(idParam(req));
+    return { material: m, pages: getPages(m.id) };
+  }),
+);
+
+async function cutMaterial(src: MaterialRow, from: number, to: number, study: 0 | 1, nameIn?: unknown) {
+  if (src.kind !== 'pdf') throw new HttpError(400, 'Only PDFs can be cut.');
+  const { bytes, pageCount } = await cutPdf(new Uint8Array(await readFileBytes(src.file_name!)), from, to);
+  const fileName = newFileKey('pdf');
+  await saveFile(fileName, bytes, 'application/pdf');
+  // page numbers relative to the very first original upload
+  const base = src.page_from ?? 1;
+  const origFrom = base + from - 1;
+  const origTo = base + to - 1;
+  const rootName = src.name.replace(/\s*\(pp\. [^)]*\)/, '').replace(/\.pdf$/i, '');
+  const name = (typeof nameIn === 'string' && nameIn.trim()) || `${rootName} (pp. ${origFrom}–${origTo}).pdf`;
+  const id = Number(
+    db
+      .prepare('INSERT INTO materials(deck_id, kind, name, file_name, page_count, parent_id, page_from, page_to, study, status) VALUES (?,?,?,?,?,?,?,?,?,?)')
+      .run(src.deck_id, 'pdf', name, fileName, pageCount, src.id, origFrom, origTo, study, 'pending').lastInsertRowid,
+  );
+  enqueueMaterial(id);
+  return getMaterial(id);
+}
+
+app.post(
+  '/api/materials/:id/cut',
+  h(async (req) => {
+    const src = getMaterial(idParam(req));
+    return cutMaterial(src, int(req.body?.from), int(req.body?.to), req.body?.study === false ? 0 : 1, req.body?.name);
+  }),
+);
+
+app.patch(
+  '/api/materials/:id',
+  h((req) => {
+    const m = getMaterial(idParam(req));
+    const { name, study } = req.body ?? {};
+    if (typeof name === 'string' && name.trim()) db.prepare('UPDATE materials SET name = ? WHERE id = ?').run(name.trim(), m.id);
+    if (typeof study === 'boolean' && !!m.study !== study) {
+      db.prepare('UPDATE materials SET study = ? WHERE id = ?').run(study ? 1 : 0, m.id);
+      if (study) {
+        db.prepare("UPDATE materials SET status = 'pending', progress = 0, error = NULL, chunks_done = NULL WHERE id = ?").run(m.id);
+        enqueueMaterial(m.id, true);
+      } else {
+        db.prepare("UPDATE materials SET status = 'stored', progress = 1, error = NULL WHERE id = ?").run(m.id);
+        db.prepare("DELETE FROM questions WHERE material_id = ? AND status != 'savant'").run(m.id);
+        db.prepare('DELETE FROM cards WHERE material_id = ?').run(m.id);
+        db.prepare('DELETE FROM concepts WHERE material_id = ?').run(m.id);
+      }
+    }
+    return getMaterial(m.id);
+  }),
+);
+
+app.post(
+  '/api/materials/:id/retry',
+  h((req) => {
+    const m = getMaterial(idParam(req));
+    db.prepare("UPDATE materials SET status = 'pending', progress = 0, error = NULL, chunks_done = NULL WHERE id = ?").run(m.id);
+    enqueueMaterial(m.id, true);
+    return getMaterial(m.id);
+  }),
+);
+
+app.delete(
+  '/api/materials/:id',
+  h(async (req) => {
+    const m = getMaterial(idParam(req));
+    db.prepare('DELETE FROM materials WHERE id = ?').run(m.id);
+    await deleteFile(m.file_name);
+    return { ok: true };
+  }),
+);
+
+// ------------------------------------------------------------------ adaptive drill
+app.post(
+  '/api/decks/:id/drill/next',
+  h((req) => {
+    const d = getDeck(idParam(req));
+    const b = req.body ?? {};
+    return nextQuestion(d.id, {
+      materialId: b.materialId ? int(b.materialId) : null,
+      conceptId: b.conceptId ? int(b.conceptId) : null,
+      mode: b.mode,
+      difficulty: b.difficulty,
+      exclude: Array.isArray(b.exclude) ? b.exclude.map(int).filter(Number.isFinite) : [],
+      lastConceptId: b.lastConceptId ? int(b.lastConceptId) : null,
+    });
+  }),
+);
+
+app.post(
+  '/api/questions/:id/submit',
+  h(async (req) => {
+    const b = req.body ?? {};
+    if (!['answer', 'skip', 'giveup'].includes(b.action)) throw new HttpError(400, 'Bad action');
+    return submitAnswer(idParam(req), { action: b.action, response: b.response, timeMs: int(b.timeMs) || undefined });
+  }),
+);
+
+app.post('/api/attempts/:id/override', h((req) => overrideAttempt(idParam(req))));
+
+app.post(
+  '/api/questions/:id/report',
+  h((req) => {
+    db.prepare("UPDATE questions SET status = 'retired' WHERE id = ?").run(idParam(req));
+    return { ok: true };
+  }),
+);
+
+app.get('/api/decks/:id/history', h((req) => questionHistory(getDeck(idParam(req)).id)));
+
+// ------------------------------------------------------------------ flashcards
+app.get(
+  '/api/decks/:id/cards',
+  h((req) => {
+    const d = getDeck(idParam(req));
+    const materialId = req.query.materialId ? int(req.query.materialId) : null;
+    return req.query.mode === 'all' ? allCards(d.id, materialId) : dueCards(d.id, materialId);
+  }),
+);
+app.post(
+  '/api/decks/:id/cards',
+  h((req) => {
+    const d = getDeck(idParam(req));
+    const { front, back } = req.body ?? {};
+    if (!front?.trim() || !back?.trim()) throw new HttpError(400, 'Front and back are required');
+    const id = db
+      .prepare('INSERT INTO cards(deck_id, front, back, fsrs, due, state) VALUES (?,?,?,?,?,0)')
+      .run(d.id, front.trim(), back.trim(), JSON.stringify(createEmptyCard(new Date())), new Date().toISOString()).lastInsertRowid;
+    return { id };
+  }),
+);
+app.post('/api/cards/:id/review', h((req) => reviewCard(idParam(req), int(req.body?.rating))));
+app.patch(
+  '/api/cards/:id',
+  h((req) => {
+    const id = idParam(req);
+    const { front, back, enabled } = req.body ?? {};
+    if (typeof front === 'string' && front.trim()) db.prepare('UPDATE cards SET front = ? WHERE id = ?').run(front.trim(), id);
+    if (typeof back === 'string' && back.trim()) db.prepare('UPDATE cards SET back = ? WHERE id = ?').run(back.trim(), id);
+    if (typeof enabled === 'boolean') db.prepare('UPDATE cards SET enabled = ? WHERE id = ?').run(enabled ? 1 : 0, id);
+    return { ok: true };
+  }),
+);
+app.delete(
+  '/api/cards/:id',
+  h((req) => {
+    db.prepare('DELETE FROM cards WHERE id = ?').run(idParam(req));
+    return { ok: true };
+  }),
+);
+app.get(
+  '/api/decks/:id/match',
+  h((req) => {
+    const d = getDeck(idParam(req));
+    const materialId = req.query.materialId ? int(req.query.materialId) : null;
+    const rows = (materialId
+      ? db.prepare('SELECT id, front, back FROM cards WHERE deck_id = ? AND material_id = ? AND enabled = 1 AND length(front) < 120 AND length(back) < 200 ORDER BY random() LIMIT 6').all(d.id, materialId)
+      : db.prepare('SELECT id, front, back FROM cards WHERE deck_id = ? AND enabled = 1 AND length(front) < 120 AND length(back) < 200 ORDER BY random() LIMIT 6').all(d.id)) as unknown[];
+    return rows;
+  }),
+);
+
+// ------------------------------------------------------------------ study guide & summary
+app.get(
+  '/api/decks/:id/docs',
+  h((req) => db.prepare('SELECT * FROM docs WHERE deck_id = ? ORDER BY id DESC').all(getDeck(idParam(req)).id)),
+);
+app.post(
+  '/api/decks/:id/docs',
+  h(async (req) => {
+    const d = getDeck(idParam(req));
+    const kind = req.body?.kind === 'summary' ? 'summary' : 'guide';
+    const materialId = req.body?.materialId ? int(req.body.materialId) : null;
+    const instructions = typeof req.body?.instructions === 'string' ? req.body.instructions.trim().slice(0, 1000) : '';
+    const mats = (materialId
+      ? db.prepare('SELECT * FROM materials WHERE id = ? AND deck_id = ?').all(materialId, d.id)
+      : db.prepare("SELECT * FROM materials WHERE deck_id = ? AND study = 1 AND status IN ('ready','error')").all(d.id)) as MaterialRow[];
+    if (!mats.length) throw new HttpError(400, 'No processed files yet. Wait for your files to finish processing.');
+    let pages: PageText[] = [];
+    if (mats.length === 1) pages = getPages(mats[0].id);
+    else {
+      let n = 0;
+      for (const m of mats) for (const p of getPages(m.id)) pages.push({ page_no: ++n, text: `(${m.name}, page ${p.page_no})\n${p.text}` });
+    }
+    if (!pages.some((p) => p.text.trim().length > 50)) throw new HttpError(400, 'No readable text found in the selected file(s).');
+    const title = materialId ? mats[0].name.replace(/\.pdf$/i, '') : d.title;
+    let content: string;
+    let generator = 'offline';
+    if (aiEnabled()) {
+      content = await generateDocAI(kind, title, pages, instructions || undefined, 0);
+      generator = 'ai';
+    } else content = kind === 'guide' ? offlineGuide(title, pages) : offlineSummary(title, pages);
+    const id = db.prepare('INSERT INTO docs(deck_id, material_id, kind, instructions, content, generator) VALUES (?,?,?,?,?,?)').run(d.id, materialId, kind, instructions || null, content, generator).lastInsertRowid;
+    return db.prepare('SELECT * FROM docs WHERE id = ?').get(id);
+  }),
+);
+app.put(
+  '/api/docs/:id',
+  h((req) => {
+    const content = req.body?.content;
+    if (typeof content !== 'string') throw new HttpError(400, 'content required');
+    db.prepare('UPDATE docs SET content = ? WHERE id = ?').run(content, idParam(req));
+    return db.prepare('SELECT * FROM docs WHERE id = ?').get(idParam(req));
+  }),
+);
+app.delete(
+  '/api/docs/:id',
+  h((req) => {
+    db.prepare('DELETE FROM docs WHERE id = ?').run(idParam(req));
+    return { ok: true };
+  }),
+);
+
+// ------------------------------------------------------------------ tests
+app.get('/api/decks/:id/tests', h((req) => listTests(getDeck(idParam(req)).id)));
+app.post(
+  '/api/decks/:id/tests',
+  h((req) => {
+    const d = getDeck(idParam(req));
+    const b = req.body ?? {};
+    return createTest(d.id, {
+      count: int(b.count) || 10,
+      types: Array.isArray(b.types) ? b.types.filter((t: string) => ['mc', 'tf', 'multi', 'short'].includes(t)) : [],
+      timeLimitMin: int(b.timeLimitMin) || null,
+      materialId: b.materialId ? int(b.materialId) : null,
+      difficulty: b.difficulty,
+    });
+  }),
+);
+app.get('/api/tests/:id', h((req) => getTest(idParam(req))));
+app.post('/api/tests/:id/submit', h((req) => submitTest(idParam(req), req.body?.responses ?? {})));
+
+// ------------------------------------------------------------------ errors & static
+// ------------------------------------------------------------------ Savant Mode
+app.get('/api/decks/:id/savant', h((req) => listCourses(getDeck(idParam(req)).id)));
+app.post(
+  '/api/decks/:id/savant',
+  h(async (req) => {
+    const d = getDeck(idParam(req));
+    const src = getMaterial(int(req.body?.materialId));
+    if (src.deck_id !== d.id) throw new HttpError(400, 'That file belongs to another deck.');
+    const from = int(req.body?.from);
+    const to = int(req.body?.to);
+    let mat = src;
+    const whole = !Number.isFinite(from) || !Number.isFinite(to) || (from <= 1 && to >= (src.page_count ?? to));
+    if (!whole) {
+      if (src.kind !== 'pdf') throw new HttpError(400, 'Page ranges only work for PDFs.');
+      if (from < 1 || to < from || to > (src.page_count ?? to)) throw new HttpError(400, `Choose pages between 1 and ${src.page_count}.`);
+      const base = src.page_from ?? 1;
+      const rootName = src.name.replace(/\s*\(pp\. [^)]*\)/, '').replace(/\.pdf$/i, '');
+      mat = await cutMaterial(src, from, to, 0, `${rootName} (pp. ${base + from - 1}–${base + to - 1}).pdf`);
+    }
+    const title =
+      (typeof req.body?.title === 'string' && req.body.title.trim().slice(0, 120)) ||
+      mat.name.replace(/\.pdf$/i, '');
+    return courseSummaryById(createCourse(d.id, mat.id, title).id);
+  }),
+);
+const courseSummaryById = (id: number) => listCourses((db.prepare('SELECT deck_id FROM savant_courses WHERE id = ?').get(id) as { deck_id: number }).deck_id).find((c) => c.id === id);
+app.get('/api/savant/:id', h((req) => courseView(idParam(req))));
+app.delete('/api/savant/:id', h((req) => deleteCourse(idParam(req))));
+app.post(
+  '/api/savant/:id/advance',
+  h((req) => advance(idParam(req), String(req.body?.action ?? ''), { text: typeof req.body?.text === 'string' ? req.body.text : undefined, pointId: int(req.body?.pointId) })),
+);
+app.post(
+  '/api/savant/items/:id/answer',
+  h((req) =>
+    answerItem(idParam(req), {
+      response: req.body?.response ?? undefined,
+      confidence: req.body?.confidence,
+      timeMs: Number.isFinite(int(req.body?.timeMs)) ? int(req.body?.timeMs) : undefined,
+      giveUp: req.body?.giveUp === true,
+    }),
+  ),
+);
+app.patch(
+  '/api/savant/topics/:id',
+  h((req) => {
+    renameTopic(idParam(req), String(req.body?.title ?? ''));
+    return { ok: true };
+  }),
+);
+app.post(
+  '/api/savant/topics/:id/merge',
+  h((req) => {
+    mergeTopicWithNext(idParam(req));
+    return { ok: true };
+  }),
+);
+app.delete(
+  '/api/savant/topics/:id',
+  h((req) => {
+    removeTopic(idParam(req));
+    return { ok: true };
+  }),
+);
+app.post('/api/savant/topics/:id/explain', h((req) => explainTopic(idParam(req), req.body?.style === 'example' ? 'example' : 'simpler')));
+
+app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  const status = err instanceof HttpError ? err.status : (err as { status?: number })?.status ?? 500;
+  const message = err instanceof Error ? err.message : 'Server error';
+  if (status >= 500) console.error(err);
+  res.status(status).json({ error: status === 413 ? 'File too large (max 200 MB).' : message });
+});
+
+const dist = path.resolve('web/dist');
+if (fs.existsSync(dist)) {
+  app.use(express.static(dist, { index: false, maxAge: '1h' }));
+  // The page is served with the saved theme baked in, so the choice survives restarts and new preview URLs
+  // (browser storage is per-address and gets lost when the address changes).
+  const indexFile = path.join(dist, 'index.html');
+  let cached = { mtime: 0, html: '' };
+  const indexHtml = () => {
+    // re-read after every rebuild (asset file names change), otherwise the page would point at deleted bundles
+    const m = fs.statSync(indexFile).mtimeMs;
+    if (m !== cached.mtime) cached = { mtime: m, html: fs.readFileSync(indexFile, 'utf8') };
+    return cached.html;
+  };
+  app.get('/{*splat}', (_req, res) => {
+    const saved = readAppearance();
+    const inject = saved ? `<script>window.__LUMEN_THEME__=${JSON.stringify(saved).replace(/</g, '\\u003c')}</script>` : '';
+    res.set('Cache-Control', 'no-cache').type('html').send(indexHtml().replace('<head>', `<head>${inject}`));
+  });
+}
+
+export default app;

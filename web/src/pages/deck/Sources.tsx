@@ -1,0 +1,175 @@
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { MoreHorizontal } from 'lucide-react';
+import { api, isBusy, type Material } from '../../api';
+import { paths } from '../../paths';
+import { Button, Menu, Meter, Modal, Spinner, Toggle, useToast, ask } from '../../components/ui';
+import { UploadList, appendUploads, useUploads } from '../../components/UploadList';
+import { useDeck } from './DeckLayout';
+
+export function StatusText({ m }: { m: Material }) {
+  if (m.status === 'ready') return <span className="text-ink-2">Ready{m.generator === 'offline' ? ' · offline' : ''}</span>;
+  if (m.status === 'stored') return <span className="text-muted">Kept, not studied</span>;
+  if (m.status === 'error') return <span className="text-bad">Failed</span>;
+  return (
+    <span className="inline-flex items-center gap-1.5 text-ink-2">
+      <Spinner className="size-3" />
+      {m.status === 'generating' ? `Writing questions ${Math.round(m.progress * 100)}%` : m.status === 'extracting' ? 'Reading pages' : 'Queued'}
+    </span>
+  );
+}
+
+export function pageInfo(m: Material) {
+  if (m.kind !== 'pdf') return 'Text';
+  const n = `${m.page_count ?? '?'} page${m.page_count === 1 ? '' : 's'}`;
+  return m.page_from && m.page_to ? `${n} · original pp. ${m.page_from}–${m.page_to}` : n;
+}
+
+export default function Sources() {
+  const { deck, reload } = useDeck();
+  const toast = useToast();
+  const [adding, setAdding] = useState(false);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const uploads = useUploads();
+  const nav = useNavigate();
+  const id = deck.id;
+
+  const add = async () => {
+    setBusy(true);
+    try {
+      const form = new FormData();
+      appendUploads(form, uploads.items);
+      if (text.trim()) form.append('text', text.trim());
+      await api(`/decks/${id}/materials`, { form });
+      uploads.clear();
+      setText('');
+      setAdding(false);
+      toast('Added — processing now');
+      void reload();
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const act = async (fn: () => Promise<unknown>, msg?: string) => {
+    try {
+      await fn();
+      if (msg) toast(msg);
+      void reload();
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    }
+  };
+
+  const roots = deck.materials.filter((m) => !m.parent_id || !deck.materials.some((p) => p.id === m.parent_id));
+  const kids = (pid: number): Material[] => deck.materials.filter((m) => m.parent_id === pid).flatMap((c) => [c, ...kids(c.id)]);
+
+  const row = (m: Material, child: boolean) => (
+    <div key={m.id} className="grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-2 border-b border-line py-4 md:grid-cols-[1fr_190px_120px_auto]">
+      <div className={`min-w-0 ${child ? 'pl-6' : ''}`}>
+        <div className="flex items-center gap-2">
+          {child && <span className="-ml-5 font-mono text-[12px] text-faint">↳</span>}
+          <Link to={paths.file(id, m.id)} className="truncate text-[14px] font-medium hover:underline">
+            {m.name}
+          </Link>
+        </div>
+        <div className="num mt-0.5 text-[12.5px] text-muted">
+          {pageInfo(m)}
+          {m.status === 'ready' && ` · ${m.questions} questions · ${m.cards} cards`}
+        </div>
+        {m.status === 'error' && <div className="mt-1 text-[12.5px] text-bad">{m.error}</div>}
+        {isBusy(m) && <Meter value={m.progress} className="mt-2 max-w-xs" />}
+      </div>
+      <div className="hidden text-[12.5px] md:block">
+        <StatusText m={m} />
+      </div>
+      <div className="hidden md:block">
+        <Toggle
+          checked={!!m.study}
+          onChange={(v) => act(() => api(`/materials/${m.id}`, { method: 'PATCH', body: { study: v } }), v ? 'This source will be studied' : 'Excluded from studying')}
+          label={<span className="text-[12.5px] text-muted">Study</span>}
+        />
+      </div>
+      <div className="flex items-center gap-1">
+        <Link to={paths.file(id, m.id)} className="rounded-md px-2 py-1 text-[12.5px] font-medium text-ink-2 hover:bg-sunk">
+          Open
+        </Link>
+        {m.kind === 'pdf' && (
+          <Link to={paths.file(id, m.id, { cut: true })} className="rounded-md px-2 py-1 text-[12.5px] font-medium text-ink-2 hover:bg-sunk">
+            Cut
+          </Link>
+        )}
+        <Menu
+          trigger={
+            <button className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink" aria-label={`More for ${m.name}`}>
+              <MoreHorizontal className="size-4" />
+            </button>
+          }
+          items={[
+            ...(m.status === 'ready' ? [{ label: 'Practice this source', onClick: () => nav(paths.practice(id, { file: m.id })) }] : []),
+            { label: 'Download', onClick: () => (window.location.href = `/api/materials/${m.id}/file?download=1`) },
+            ...(m.status === 'ready' || m.status === 'error' ? [{ label: 'Re-process', onClick: () => act(() => api(`/materials/${m.id}/retry`, { body: {} }), 'Re-processing') }] : []),
+            {
+              label: 'Delete',
+              danger: true,
+              onClick: async () => {
+                if (await ask(`Delete “${m.name}”?`, { body: 'Its questions and cards are removed too.', ok: 'Delete', danger: true })) void act(() => api(`/materials/${m.id}`, { method: 'DELETE' }), 'Source deleted');
+              },
+            },
+          ]}
+        />
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="mx-auto max-w-6xl px-5 pb-24 pt-10 md:px-8">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h2 className="font-serif text-[28px] leading-tight">Sources</h2>
+          <p className="mt-1.5 text-[14px] text-muted">Cut a long PDF down to the pages you need. Cuts appear under the file they came from.</p>
+        </div>
+        <Button variant="primary" onClick={() => setAdding(true)}>
+          Add sources
+        </Button>
+      </div>
+
+      <div className="mt-8">
+        <div className="hidden grid-cols-[1fr_190px_120px_auto] gap-x-6 border-b border-ink pb-2 md:grid">
+          <span className="eyebrow">Name</span>
+          <span className="eyebrow">Status</span>
+          <span className="eyebrow">Use</span>
+          <span className="eyebrow w-[118px]" />
+        </div>
+        {deck.materials.length === 0 && <p className="py-12 text-center text-[13.5px] text-muted">No sources yet.</p>}
+        {roots.map((m) => [row(m, false), ...kids(m.id).map((c) => row(c, true))])}
+      </div>
+
+      <Modal open={adding} onClose={() => setAdding(false)} title="Add sources">
+        <div className="space-y-5 p-5">
+          <UploadList uploads={uploads} compact />
+          <details className="group">
+            <summary className="cursor-pointer list-none text-[13px] font-medium text-muted hover:text-ink">+ Paste text</summary>
+            <textarea className="input mt-2 min-h-32 font-serif text-[15px]" value={text} onChange={(e) => setText(e.target.value)} placeholder="At least 200 characters" />
+          </details>
+          <div className="flex justify-end gap-2 border-t border-line pt-4">
+            <Button variant="ghost" onClick={() => setAdding(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              loading={busy}
+              disabled={(uploads.items.length === 0 && text.trim().length < 200) || (uploads.items.length > 0 && !uploads.valid)}
+              onClick={add}
+            >
+              Add and process
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}

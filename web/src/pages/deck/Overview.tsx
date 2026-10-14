@@ -1,0 +1,223 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Check, X } from 'lucide-react';
+import { api, isBusy, pct } from '../../api';
+import { paths } from '../../paths';
+import { Meter, Status, btn } from '../../components/ui';
+import { useDeck } from './DeckLayout';
+
+interface HistoryItem {
+  id: number;
+  stem: string;
+  correct: number;
+  created_at: string;
+}
+
+export default function Overview() {
+  const { deck, reload } = useDeck();
+  const s = deck.stats;
+  const id = deck.id;
+  const [history, setHistory] = useState<HistoryItem[]>([]);
+  useEffect(() => {
+    api<HistoryItem[]>(`/decks/${id}/history`).then((h) => setHistory(h.slice(0, 6))).catch(() => {});
+  }, [id, s.questions.seen]);
+
+  const errors = deck.materials.filter((m) => m.status === 'error');
+  const preparing = deck.materials.some(isBusy) && s.questions.total === 0;
+  const toLearn = s.concepts.filter((c) => c.mastery < 0.85).length;
+  const daysLeft = deck.exam_date ? Math.ceil((new Date(deck.exam_date + 'T23:59:59').getTime() - Date.now()) / 86400000) : null;
+  const perDay = daysLeft && daysLeft > 0 ? Math.max(10, Math.ceil((s.questions.total - s.questions.seen + toLearn * 4) / daysLeft)) : null;
+
+  const headline =
+    s.questions.total === 0
+      ? preparing
+        ? 'Lumen is reading your sources.'
+        : 'Add a source to get started.'
+      : s.questions.seen === 0
+        ? 'Ready when you are.'
+        : s.mastery >= 0.85
+          ? 'You know this material.'
+          : `${toLearn} of ${s.concepts.length} concepts still to learn.`;
+
+  const setExam = async (v: string) => {
+    await api(`/decks/${id}`, { method: 'PATCH', body: { exam_date: v || null } });
+    void reload();
+  };
+
+  const concepts = [...s.concepts].sort((a, b) => a.mastery - b.mastery || b.importance - a.importance);
+
+  return (
+    <div className="mx-auto max-w-6xl px-5 pb-20 pt-8 md:px-8">
+      {errors.length > 0 && (
+        <div className="mb-6 rounded-lg border border-bad/25 bg-bad-bg px-4 py-3 text-[13px]">
+          <span className="font-medium text-bad">Couldn’t process {errors.length === 1 ? 'a source' : `${errors.length} sources`}.</span>{' '}
+          <span className="text-ink-2">{errors.map((m) => `${m.name}: ${m.error}`).join(' · ')}</span>{' '}
+          <Link to={paths.sources(id)} className="link">
+            Manage sources
+          </Link>
+        </div>
+      )}
+
+      <div className="grid gap-10 lg:grid-cols-[1fr_300px] [&>*]:min-w-0">
+        {/* readiness */}
+        <section>
+          <div className="eyebrow">Readiness</div>
+          <div className="mt-2 flex flex-wrap items-end gap-x-6 gap-y-2">
+            <div className="num font-serif text-[76px] font-[400] leading-[0.9] tracking-[-0.03em]">
+              {Math.round(s.mastery * 100)}
+              <span className="text-[40px] text-faint">%</span>
+            </div>
+            <div className="max-w-md pb-1.5">
+              <div className="text-[17px] font-medium leading-snug">{headline}</div>
+              {s.questions.seen > 0 && (
+                <div className="mt-1 text-[13.5px] text-muted">
+                  {s.week.answered} answered this week{s.week.accuracy !== null && <> at {pct(s.week.accuracy)} accuracy</>}.
+                </div>
+              )}
+            </div>
+          </div>
+          <Meter value={s.mastery} className="mt-6 max-w-xl" height="h-1.5" />
+
+          <div className="mt-7 flex flex-wrap gap-2">
+            <Link to={paths.practice(id)} className={btn('primary', 'lg')}>
+              {s.questions.seen ? 'Continue practice' : 'Start practice'}
+            </Link>
+            <Link to={paths.cards(id)} className={btn('secondary', 'lg')}>
+              {s.cards.due ? (
+                <>
+                  Review flashcards <span className="num rounded bg-mark px-1.5 text-[12px] font-semibold">{s.cards.due}</span>
+                </>
+              ) : (
+                'Flashcards'
+              )}
+            </Link>
+            <Link to={paths.tests(id)} className={btn('ghost', 'lg')}>
+              Take a practice test
+            </Link>
+          </div>
+        </section>
+
+        {/* exam */}
+        <aside className="rounded-xl border border-line bg-surface p-5">
+          <div className="flex items-center justify-between">
+            <span className="eyebrow">Exam date</span>
+            {deck.exam_date && (
+              <button className="text-[12px] text-muted hover:text-ink" onClick={() => setExam('')}>
+                Clear
+              </button>
+            )}
+          </div>
+          <input type="date" className="input mt-2.5" value={deck.exam_date ?? ''} onChange={(e) => setExam(e.target.value)} aria-label="Exam date" />
+          {daysLeft === null ? (
+            <p className="mt-3 text-[12.5px] leading-relaxed text-muted">Set a date and Lumen will suggest how much to practice each day.</p>
+          ) : daysLeft < 0 ? (
+            <p className="mt-3 text-[12.5px] text-muted">That date has passed.</p>
+          ) : (
+            <div className="mt-4">
+              <div className="flex items-baseline gap-1.5">
+                <span className="num font-serif text-[34px] leading-none">{daysLeft}</span>
+                <span className="text-[13px] text-muted">day{daysLeft === 1 ? '' : 's'} to go</span>
+              </div>
+              {perDay && (
+                <>
+                  <div className="mt-4 flex justify-between text-[12.5px]">
+                    <span className="text-muted">Today</span>
+                    <span className="num text-ink">
+                      {s.today} / {perDay} questions
+                    </span>
+                  </div>
+                  <Meter value={s.today / perDay} tone={s.today >= perDay ? 'good' : 'ink'} className="mt-1.5" />
+                </>
+              )}
+            </div>
+          )}
+        </aside>
+      </div>
+
+      {/* stat strip */}
+      <div className="mt-12 grid grid-cols-2 border-y border-line md:grid-cols-4">
+        {[
+          ['Streak', `${s.streak}`, s.streak === 1 ? 'day' : 'days'],
+          ['Accuracy · 7 days', s.week.accuracy === null ? '—' : pct(s.week.accuracy), ''],
+          ['Questions seen', `${s.questions.seen}`, `of ${s.questions.total}`],
+          ['Cards due', `${s.cards.due}`, `of ${s.cards.total}`],
+        ].map(([label, value, unit], i) => (
+          <div key={label} className={`px-5 py-5 ${i % 2 ? 'border-l border-line' : ''} ${i >= 2 ? 'border-t border-line md:border-t-0' : ''} ${i === 2 ? 'md:border-l' : ''}`}>
+            <div className="eyebrow">{label}</div>
+            <div className="mt-2 flex items-baseline gap-1.5">
+              <span className="num text-[26px] font-semibold tracking-[-0.01em]">{value}</span>
+              {unit && <span className="text-[12.5px] text-muted">{unit}</span>}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-12 grid gap-10 lg:grid-cols-[1fr_320px] [&>*]:min-w-0">
+        <section>
+          <div className="flex items-baseline justify-between">
+            <h2 className="font-serif text-[22px]">Concepts</h2>
+            <span className="text-[12.5px] text-muted">Weakest first</span>
+          </div>
+          {concepts.length === 0 ? (
+            <p className="mt-4 text-[13.5px] text-muted">{preparing ? 'Concepts will appear as soon as your sources are processed.' : 'No concepts yet.'}</p>
+          ) : (
+            <div className="mt-4 border-t border-line">
+              {concepts.map((c) => (
+                <div key={c.id} className="group grid grid-cols-[1fr_auto] items-center gap-x-6 border-b border-line py-3 sm:grid-cols-[1fr_96px_120px_64px]">
+                  <div className="min-w-0">
+                    <div className="truncate text-[14px] font-medium">{c.name}</div>
+                    {c.summary && <div className="truncate text-[12.5px] text-muted">{c.summary.replace(new RegExp(`^${c.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+(is|are)\\s+`, 'i'), '')}</div>}
+                  </div>
+                  <Status label={c.label} className="hidden sm:inline-flex" />
+                  <div className="hidden items-center gap-2 sm:flex">
+                    <Meter value={c.mastery} />
+                    <span className="num w-8 text-right text-[11.5px] text-muted">{pct(c.mastery)}</span>
+                  </div>
+                  <Link to={paths.practice(id, { concept: c.id })} className="justify-self-end text-[12.5px] font-medium text-muted transition hover:text-ink sm:opacity-0 sm:group-hover:opacity-100">
+                    Practice →
+                  </Link>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <div className="space-y-10">
+          <section>
+            <h2 className="font-serif text-[22px]">Recent answers</h2>
+            {history.length === 0 ? (
+              <p className="mt-3 text-[13.5px] text-muted">Nothing yet. Your answers will show up here.</p>
+            ) : (
+              <ul className="mt-4 space-y-3">
+                {history.map((h) => (
+                  <li key={h.id} className="flex gap-2.5 text-[13px] leading-snug">
+                    {h.correct ? <Check className="mt-0.5 size-3.5 shrink-0 text-good" strokeWidth={2.5} /> : <X className="mt-0.5 size-3.5 shrink-0 text-bad" strokeWidth={2.5} />}
+                    <span className="line-clamp-2 text-ink-2">{h.stem}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <section>
+            <div className="flex items-baseline justify-between">
+              <h2 className="font-serif text-[22px]">Sources</h2>
+              <Link to={paths.sources(id)} className="text-[12.5px] text-muted hover:text-ink">
+                Manage
+              </Link>
+            </div>
+            <ul className="mt-3 border-t border-line">
+              {deck.materials.map((m) => (
+                <li key={m.id}>
+                  <Link to={paths.file(id, m.id)} className="flex items-center gap-3 border-b border-line py-2.5 text-[13px] hover:text-ink">
+                    <span className="min-w-0 flex-1 truncate text-ink-2">{m.name}</span>
+                    <span className="num shrink-0 text-[12px] text-faint">{m.page_count ? `${m.page_count} pp.` : 'text'}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

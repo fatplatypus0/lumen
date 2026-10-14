@@ -1,0 +1,107 @@
+import { useEffect, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Plus, Settings as Gear } from 'lucide-react';
+import { api, session, type Settings } from '../api';
+import { paths } from '../paths';
+import { btn } from './ui';
+import { ThemeMenu } from './ThemePicker';
+import { UnsavedBar } from './Backup';
+
+/** The column mark (see web/public/logo.svg). Inline + currentColor so it follows every light/dark theme. */
+export function LogoMark({ className = 'h-[24px] w-auto' }: { className?: string }) {
+  return (
+    <svg viewBox="-4 -4 118 102" className={className} fill="none" aria-hidden>
+      <g fill="currentColor">
+        <rect x="33" y="0" width="44" height="6" />
+        <rect x="20" y="12" width="70" height="6" />
+        <rect x="33" y="37" width="6" height="57" />
+        <rect x="46" y="37" width="6" height="46" />
+        <rect x="58" y="37" width="6" height="46" />
+        <rect x="71" y="37" width="6" height="46" />
+        <rect x="33" y="88" width="44" height="6" />
+      </g>
+      <path d="M23 38A10 10 0 1 1 13 28H97A10 10 0 1 1 87 38" stroke="currentColor" strokeWidth="6" />
+    </svg>
+  );
+}
+
+export function Logo() {
+  return (
+    <span className="flex items-center gap-2 text-ink">
+      <LogoMark />
+      <span className="hidden font-serif text-[21px] font-medium tracking-[-0.01em] min-[400px]:inline">Lumen</span>
+    </span>
+  );
+}
+
+export function Layout() {
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const loc = useLocation();
+  useEffect(() => {
+    const load = () => api<Settings>('/settings').then(setSettings).catch(() => {});
+    load();
+    window.addEventListener('lumen-settings', load);
+    window.addEventListener('focus', load);
+    const t = setInterval(load, 60_000);
+    return () => {
+      window.removeEventListener('lumen-settings', load);
+      window.removeEventListener('focus', load);
+      clearInterval(t);
+    };
+  }, [loc.pathname]);
+  const [hiddenFor, setHiddenFor] = useState<string | null>(null);
+  const dirty = settings?.backup?.dirtySince ?? null;
+
+  const item = ({ isActive }: { isActive: boolean }) =>
+    `whitespace-nowrap rounded-md px-2 py-1.5 text-[13px] font-medium transition sm:px-2.5 ${isActive ? 'text-ink bg-sunk' : 'text-muted hover:text-ink'}`;
+  const inDeck = loc.pathname.startsWith('/deck/');
+
+  return (
+    <div className="flex h-full flex-col">
+      <header className="no-print sticky top-0 z-30 shrink-0 border-b border-line bg-paper/90 backdrop-blur">
+        <div className="flex h-14 items-center gap-3 px-4 sm:gap-6 md:px-8">
+          <Link to={paths.library()} aria-label="Lumen home">
+            <Logo />
+          </Link>
+          <nav className="flex items-center gap-1">
+            <NavLink to={paths.library()} end className={(s) => item({ isActive: s.isActive || inDeck })}>
+              Library
+            </NavLink>
+            <NavLink to={paths.cutter()} className={item}>
+              PDF Cutter
+            </NavLink>
+          </nav>
+          <div className="ml-auto flex items-center gap-2">
+            {settings && (
+              <Link
+                to={paths.settings()}
+                className="hidden items-center gap-2 rounded-md px-2 py-1 text-[12px] text-muted hover:text-ink sm:flex"
+                title={settings.ai ? `AI: ${settings.llm_model}${settings.providers.filter((p) => p.usable).length > 1 ? ` (+${settings.providers.filter((p) => p.usable).length - 1} fallback)` : ''}` : 'Offline generator — add an AI provider in Settings'}
+              >
+                <span className={`size-1.5 rounded-full ${settings.ai ? 'bg-good' : 'bg-faint'}`} />
+                {settings.ai ? settings.llm_model : 'Offline mode'}
+              </Link>
+            )}
+            <ThemeMenu />
+            <NavLink to={paths.settings()} className={({ isActive }) => `rounded-md p-2 transition ${isActive ? 'bg-sunk text-ink' : 'text-muted hover:text-ink'}`} aria-label="Settings">
+              <Gear className="size-4" strokeWidth={1.75} />
+            </NavLink>
+            <Link to={paths.newDeck()} className={btn('primary', 'sm')} aria-label="New deck">
+              <Plus className="size-3.5" strokeWidth={2.25} />
+              <span className="hidden sm:inline">New deck</span>
+            </Link>
+          </div>
+        </div>
+        {dirty && hiddenFor !== dirty && <UnsavedBar dirtySince={dirty} onHide={() => setHiddenFor(dirty)} />}
+        {session.problems.length > 0 && (
+          <div className="no-print border-b border-bad/30 bg-bad-bg px-4 py-2 text-[13px] text-bad md:px-8" role="alert">
+            <b>Setup problem:</b> {session.problems.join(' ')}
+          </div>
+        )}
+      </header>
+      <main className="min-h-0 flex-1 overflow-auto">
+        <Outlet />
+      </main>
+    </div>
+  );
+}

@@ -1,0 +1,214 @@
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { api, type Doc } from '../../api';
+import { Button, Empty, Loading, Menu, Segmented, Select, useToast, ask } from '../../components/ui';
+import { downloadBytes } from '../../pdf';
+import { useDeck, useScopeOptions } from './DeckLayout';
+import { MoreHorizontal } from 'lucide-react';
+
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+const text = (n: ReactNode): string => (typeof n === 'string' || typeof n === 'number' ? String(n) : Array.isArray(n) ? n.map(text).join('') : '');
+const date = (s: string) => new Date(s.replace(' ', 'T') + 'Z').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+
+export default function Guide() {
+  const { deck } = useDeck();
+  const toast = useToast();
+  const scope = useScopeOptions();
+  const [docs, setDocs] = useState<Doc[] | null>(null);
+  const [activeId, setActiveId] = useState<number | null>(null);
+  const [kind, setKind] = useState<'guide' | 'summary'>('guide');
+  const [materialId, setMaterialId] = useState(0);
+  const [instructions, setInstructions] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+
+  useEffect(() => {
+    api<Doc[]>(`/decks/${deck.id}/docs`).then((d) => {
+      setDocs(d);
+      setActiveId(d[0]?.id ?? null);
+    });
+  }, [deck.id]);
+
+  const active = docs?.find((d) => d.id === activeId) ?? null;
+  const toc = useMemo(() => (active ? [...active.content.matchAll(/^## (.+)$/gm)].map((m) => m[1].replace(/[*_`]/g, '')) : []), [active]);
+  const canGenerate = deck.materials.some((m) => m.status === 'ready');
+
+  const generate = async () => {
+    setBusy(true);
+    try {
+      const d = await api<Doc>(`/decks/${deck.id}/docs`, { body: { kind, materialId: materialId || null, instructions } });
+      setDocs((all) => [d, ...(all ?? [])]);
+      setActiveId(d.id);
+      setEditing(null);
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const save = async () => {
+    if (!active || editing === null) return;
+    await api(`/docs/${active.id}`, { method: 'PUT', body: { content: editing } });
+    setDocs((all) => all?.map((d) => (d.id === active.id ? { ...d, content: editing } : d)) ?? null);
+    setEditing(null);
+    toast('Saved');
+  };
+
+  const label = (d: Doc) => `${d.kind === 'guide' ? 'Study guide' : 'Summary'}${d.material_id ? ` — ${deck.materials.find((m) => m.id === d.material_id)?.name ?? 'source'}` : ''}`;
+  const fileName = (d: Doc) => `${deck.title} — ${d.kind === 'guide' ? 'Study guide' : 'Summary'}.md`.replace(/[\\/:*?"<>|]/g, '');
+
+  return (
+    <div className="mx-auto grid max-w-6xl gap-10 px-5 pb-24 pt-10 md:px-8 lg:grid-cols-[260px_1fr] [&>*]:min-w-0">
+      <aside className="no-print space-y-8 lg:sticky lg:top-6 lg:self-start">
+        <section className="space-y-3">
+          <div className="eyebrow">Create</div>
+          <Segmented
+            size="sm"
+            value={kind}
+            onChange={setKind}
+            options={[
+              { value: 'guide', label: 'Study guide' },
+              { value: 'summary', label: 'Summary' },
+            ]}
+          />
+          <Select aria-label="Source" value={materialId} onChange={setMaterialId} options={scope} />
+          {deck.ai && (
+            <textarea
+              className="input min-h-20 text-[13px]"
+              placeholder={kind === 'guide' ? 'Optional: “focus on section 4.5”, “add a timeline”…' : 'Optional: “one paragraph per section”…'}
+              value={instructions}
+              onChange={(e) => setInstructions(e.target.value)}
+            />
+          )}
+          <Button variant="primary" className="w-full" loading={busy} onClick={generate} disabled={!canGenerate}>
+            Generate {kind === 'guide' ? 'guide' : 'summary'}
+          </Button>
+          {busy && deck.ai && <p className="text-[12px] text-muted">Long sources can take a minute.</p>}
+        </section>
+
+        {docs && docs.length > 0 && (
+          <section>
+            <div className="eyebrow mb-2">Documents</div>
+            <div className="border-t border-line">
+              {docs.map((d) => (
+                <button
+                  key={d.id}
+                  onClick={() => {
+                    setActiveId(d.id);
+                    setEditing(null);
+                  }}
+                  className={`flex w-full items-baseline gap-2 border-b border-line py-2 text-left text-[13px] transition ${d.id === activeId ? 'font-medium text-ink' : 'text-muted hover:text-ink'}`}
+                >
+                  {d.id === activeId && <span className="size-1.5 shrink-0 -translate-y-0.5 rounded-full bg-mark-strong" />}
+                  <span className="min-w-0 flex-1 truncate">{label(d)}</span>
+                  <span className="shrink-0 text-[11.5px] text-faint">{date(d.created_at)}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {toc.length > 2 && editing === null && (
+          <section>
+            <div className="eyebrow mb-2">Contents</div>
+            <ol className="space-y-1.5 text-[13px]">
+              {toc.map((h) => (
+                <li key={h}>
+                  <a href={`#${slug(h)}`} className="text-muted hover:text-ink">
+                    {h}
+                  </a>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+      </aside>
+
+      <div>
+        {docs === null ? (
+          <Loading />
+        ) : !active ? (
+          <div className="rounded-xl border border-line bg-surface">
+            <Empty title="No study guide yet">
+              {canGenerate ? 'Generate a guide with key terms, the main concepts and self-test questions — every point cited to its page.' : 'Your sources are still being processed.'}
+            </Empty>
+          </div>
+        ) : (
+          <article className="print-plain rounded-xl border border-line bg-surface">
+            <div className="no-print flex h-12 items-center gap-1 border-b border-line px-4">
+              {editing === null ? (
+                <>
+                  <span className="text-[12px] text-muted">
+                    {label(active)} · {date(active.created_at)}
+                  </span>
+                  <div className="ml-auto flex items-center gap-1">
+                    <Button size="sm" variant="ghost" onClick={() => setEditing(active.content)}>
+                      Edit
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => window.print()}>
+                      Print / PDF
+                    </Button>
+                    <Menu
+                      trigger={
+                        <button className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink" aria-label="More">
+                          <MoreHorizontal className="size-4" />
+                        </button>
+                      }
+                      items={[
+                        {
+                          label: 'Copy as Markdown',
+                          onClick: async () => {
+                            await navigator.clipboard.writeText(active.content);
+                            toast('Copied');
+                          },
+                        },
+                        { label: 'Download .md', onClick: () => downloadBytes(new Blob([active.content], { type: 'text/markdown' }), fileName(active)) },
+                        {
+                          label: 'Delete',
+                          danger: true,
+                          onClick: async () => {
+                            if (!(await ask('Delete this document?', { body: 'This study document will be removed from the deck.', ok: 'Delete', danger: true }))) return;
+                            await api(`/docs/${active.id}`, { method: 'DELETE' });
+                            const rest = docs.filter((d) => d.id !== active.id);
+                            setDocs(rest);
+                            setActiveId(rest[0]?.id ?? null);
+                          },
+                        },
+                      ]}
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <span className="text-[12px] text-muted">Editing Markdown</span>
+                  <div className="ml-auto flex gap-1">
+                    <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
+                      Cancel
+                    </Button>
+                    <Button size="sm" variant="primary" onClick={save}>
+                      Save
+                    </Button>
+                  </div>
+                </>
+              )}
+            </div>
+            {editing !== null ? (
+              <textarea className="h-[72vh] w-full resize-none bg-transparent p-8 font-mono text-[13px] leading-relaxed outline-none" value={editing} onChange={(e) => setEditing(e.target.value)} />
+            ) : (
+              <div className="prose-doc mx-auto max-w-[68ch] px-6 py-10 md:px-12">
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm]}
+                  components={{ h2: ({ children }) => <h2 id={slug(text(children))} className="scroll-mt-6">{children}</h2> }}
+                >
+                  {active.content}
+                </ReactMarkdown>
+              </div>
+            )}
+          </article>
+        )}
+      </div>
+    </div>
+  );
+}

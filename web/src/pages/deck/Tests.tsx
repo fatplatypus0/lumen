@@ -1,0 +1,159 @@
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { api, type QType, type Test } from '../../api';
+import { paths } from '../../paths';
+import { Button, Select, useToast } from '../../components/ui';
+import { useDeck, useScopeOptions } from './DeckLayout';
+
+interface TestListItem {
+  id: number;
+  config: Test['config'];
+  score: number | null;
+  started_at: string;
+  submitted_at: string | null;
+}
+
+const TYPES: { value: QType; label: string }[] = [
+  { value: 'mc', label: 'Multiple choice' },
+  { value: 'tf', label: 'True / false' },
+  { value: 'multi', label: 'Select all' },
+  { value: 'short', label: 'Short answer' },
+];
+
+const when = (s: string) => new Date(s.includes('T') ? s : s.replace(' ', 'T') + 'Z');
+
+export default function Tests() {
+  const { deck } = useDeck();
+  const nav = useNavigate();
+  const toast = useToast();
+  const scope = useScopeOptions();
+  const available = deck.stats.questions.total;
+  const [count, setCount] = useState(Math.min(15, Math.max(1, available)));
+  const [types, setTypes] = useState<QType[]>(['mc', 'tf', 'multi', 'short']);
+  const [time, setTime] = useState(0);
+  const [materialId, setMaterialId] = useState(0);
+  const [difficulty, setDifficulty] = useState('mixed');
+  const [busy, setBusy] = useState(false);
+  const [list, setList] = useState<TestListItem[]>([]);
+
+  useEffect(() => {
+    api<TestListItem[]>(`/decks/${deck.id}/tests`).then(setList).catch(() => {});
+  }, [deck.id]);
+
+  const start = async () => {
+    setBusy(true);
+    try {
+      const t = await api<Test>(`/decks/${deck.id}/tests`, { body: { count, types, timeLimitMin: time || null, materialId: materialId || null, difficulty } });
+      nav(paths.test(deck.id, t.id));
+    } catch (e) {
+      toast((e as Error).message, 'err');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto grid max-w-6xl gap-12 px-5 pb-24 pt-10 md:px-8 lg:grid-cols-[1fr_360px] [&>*]:min-w-0">
+      <section className="max-w-xl">
+        <div className="eyebrow">New test</div>
+        <h2 className="mt-1.5 font-serif text-[28px] leading-tight">Simulate the exam.</h2>
+        <p className="mt-2 text-[14px] text-muted">No hints and no feedback until you submit. Questions are spread across every concept.</p>
+
+        <div className="mt-8 space-y-7">
+          <div>
+            <div className="flex items-baseline justify-between">
+              <span className="text-[13px] font-medium">Number of questions</span>
+              <span className="num font-mono text-[15px]">{count}</span>
+            </div>
+            <input
+              type="range"
+              min={1}
+              max={Math.max(1, Math.min(60, available))}
+              value={count}
+              onChange={(e) => setCount(+e.target.value)}
+              className="mt-2 w-full accent-ink"
+              disabled={!available}
+              aria-label="Number of questions"
+            />
+            <div className="num text-[12px] text-faint">{available} available</div>
+          </div>
+
+          <div>
+            <span className="text-[13px] font-medium">Question types</span>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {TYPES.map((t) => {
+                const on = types.includes(t.value);
+                return (
+                  <button
+                    key={t.value}
+                    onClick={() => setTypes(on ? types.filter((x) => x !== t.value) : [...types, t.value])}
+                    aria-pressed={on}
+                    className={`rounded-md border px-3 py-1.5 text-[12.5px] font-medium transition ${on ? 'border-ink bg-ink text-on-ink' : 'border-line-strong text-ink-2 hover:bg-sunk'}`}
+                  >
+                    {t.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Select
+              label="Time limit"
+              value={time}
+              onChange={setTime}
+              options={[
+                { value: 0, label: 'None' },
+                { value: 5, label: '5 min' },
+                { value: 10, label: '10 min' },
+                { value: 20, label: '20 min' },
+                { value: 30, label: '30 min' },
+                { value: 60, label: '60 min' },
+              ]}
+            />
+            <Select
+              label="Difficulty"
+              value={difficulty}
+              onChange={setDifficulty}
+              options={[
+                { value: 'mixed', label: 'Mixed' },
+                { value: 'easy', label: 'Easier' },
+                { value: 'hard', label: 'Harder' },
+              ]}
+            />
+            <Select label="Source" value={materialId} onChange={setMaterialId} options={scope} />
+          </div>
+
+          <Button variant="primary" size="lg" disabled={!types.length || !available} loading={busy} onClick={start}>
+            Start test
+          </Button>
+        </div>
+      </section>
+
+      <section>
+        <h2 className="font-serif text-[22px]">Past tests</h2>
+        {list.length === 0 ? (
+          <p className="mt-3 text-[13.5px] text-muted">Your scores will be listed here.</p>
+        ) : (
+          <div className="mt-4 border-t border-line">
+            {list.map((t) => (
+              <Link key={t.id} to={paths.test(deck.id, t.id)} className="flex items-center gap-4 border-b border-line py-3 transition hover:bg-surface">
+                <span className={`num w-14 font-serif text-[22px] ${t.score === null ? 'text-faint' : t.score >= 80 ? 'text-good' : t.score >= 60 ? 'text-ink' : 'text-bad'}`}>
+                  {t.score === null ? '—' : `${Math.round(t.score)}%`}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13.5px]">{t.config.count} questions</span>
+                  <span className="block text-[12px] text-muted">
+                    {when(t.started_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                    {t.config.timeLimitMin ? ` · ${t.config.timeLimitMin} min` : ''}
+                    {!t.submitted_at && ' · in progress'}
+                  </span>
+                </span>
+                <span className="text-[12px] text-faint">→</span>
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

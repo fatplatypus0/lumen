@@ -1,0 +1,357 @@
+import type * as React from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { X, Loader2 } from 'lucide-react';
+
+// ---------------------------------------------------------------- Button
+type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'mark';
+const V: Record<Variant, string> = {
+  primary: 'bg-ink text-on-ink hover:bg-ink-2 disabled:bg-ink/40',
+  secondary: 'bg-surface text-ink border border-line-strong hover:bg-sunk hover:border-faint',
+  ghost: 'text-ink-2 hover:bg-sunk hover:text-ink',
+  danger: 'text-bad hover:bg-bad-bg',
+  mark: 'bg-mark text-ink hover:bg-mark-strong',
+};
+const S = { sm: 'h-8 px-2.5 text-[12.5px] gap-1.5', md: 'h-9 px-3.5 text-[13px] gap-2', lg: 'h-11 px-5 text-[14px] gap-2' };
+
+export function Button({
+  variant = 'secondary',
+  size = 'md',
+  loading,
+  className = '',
+  children,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: keyof typeof S; loading?: boolean }) {
+  return (
+    <button
+      {...rest}
+      disabled={rest.disabled || loading}
+      className={`inline-flex shrink-0 select-none items-center justify-center rounded-lg font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${V[variant]} ${S[size]} ${className}`}
+    >
+      {loading && <Loader2 className="size-3.5 animate-spin" />}
+      {children}
+    </button>
+  );
+}
+
+/** Same look as Button, for router links / anchors. */
+export const btn = (variant: Variant = 'secondary', size: keyof typeof S = 'md', extra = '') =>
+  `inline-flex shrink-0 select-none items-center justify-center rounded-lg font-medium whitespace-nowrap transition-colors ${V[variant]} ${S[size]} ${extra}`;
+
+export const Spinner = ({ className = 'size-4' }: { className?: string }) => <Loader2 className={`animate-spin text-muted ${className}`} />;
+
+export function Loading({ label }: { label?: string }) {
+  return (
+    <div className="flex h-56 flex-col items-center justify-center gap-3 text-[13px] text-muted">
+      <Spinner className="size-5" />
+      {label}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Meter
+export function Meter({ value, className = '', tone = 'ink', height = 'h-1' }: { value: number; className?: string; tone?: 'ink' | 'good' | 'mark'; height?: string }) {
+  const c = tone === 'good' ? 'bg-good' : tone === 'mark' ? 'bg-mark-strong' : 'bg-ink';
+  return (
+    <div className={`w-full overflow-hidden rounded-full bg-sunk ${height} ${className}`}>
+      <div className={`h-full rounded-full transition-[width] duration-500 ${c}`} style={{ width: `${Math.max(0, Math.min(1, value || 0)) * 100}%` }} />
+    </div>
+  );
+}
+
+export function Indeterminate({ className = '' }: { className?: string }) {
+  return (
+    <div className={`relative h-0.5 w-full overflow-hidden bg-sunk ${className}`}>
+      <div className="indet absolute inset-y-0 w-1/3 bg-ink/60" />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Mastery status
+const STATUS: Record<string, string> = { New: 'bg-line-strong', Learning: 'bg-bad/70', Reviewing: 'bg-mark-strong', Known: 'bg-good/60', Mastered: 'bg-good' };
+export function Status({ label, className = '' }: { label: string; className?: string }) {
+  return (
+    <span className={`inline-flex items-center gap-1.5 text-[12px] text-ink-2 ${className}`}>
+      <span className={`size-1.5 rounded-full ${STATUS[label] ?? 'bg-line-strong'}`} />
+      {label}
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------- Deck cover
+const COVERS = [
+  ['#dfe7df', '#3d5a45'],
+  ['#ebe1cf', '#6b5432'],
+  ['#dde3ec', '#3c4e6b'],
+  ['#ecdcd6', '#7a3f2e'],
+  ['#e4ddeb', '#56406f'],
+  ['#e5e4cc', '#5b5a2c'],
+];
+export function Cover({ id, title, size = 'md' }: { id: number; title: string; size?: 'sm' | 'md' | 'lg' }) {
+  const [bg, fg] = COVERS[id % COVERS.length];
+  const letters = title
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join('');
+  const dims = size === 'sm' ? 'h-9 w-7 text-[13px]' : size === 'lg' ? 'h-16 w-12 text-[22px]' : 'h-12 w-9 text-[16px]';
+  return (
+    <div
+      className={`cover relative flex shrink-0 items-center justify-center overflow-hidden rounded-[3px] font-serif font-medium ${dims}`}
+      style={{ '--cv-bg': bg, '--cv-fg': fg } as React.CSSProperties}
+    >
+      <span className="absolute inset-y-0 left-0 w-[3px] bg-current opacity-20" />
+      {letters || '·'}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Modal
+export function Modal({ open, onClose, title, children, size = 'md' }: { open: boolean; onClose: () => void; title?: ReactNode; children: ReactNode; size?: 'md' | 'xl' }) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/25 p-4" onMouseDown={onClose}>
+      <div
+        className={`rise flex max-h-[92vh] w-full flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-[0_24px_64px_-12px_rgba(var(--sh),calc(0.25*var(--sh-k)))] ${size === 'xl' ? 'max-w-6xl' : 'max-w-lg'}`}
+        onMouseDown={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+      >
+        <div className="flex h-12 shrink-0 items-center justify-between border-b border-line pl-5 pr-2">
+          <div className="text-[14px] font-semibold">{title}</div>
+          <button className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink" onClick={onClose} aria-label="Close">
+            <X className="size-4" />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-auto">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Menu (overflow)
+export function Menu({ trigger, items }: { trigger: ReactNode; items: { label: string; onClick: () => void; danger?: boolean }[] }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    window.addEventListener('mousedown', close);
+    return () => window.removeEventListener('mousedown', close);
+  }, [open]);
+  return (
+    <div className="relative" ref={ref}>
+      <div onClick={() => setOpen(!open)}>{trigger}</div>
+      {open && (
+        <div className="rise absolute right-0 z-40 mt-1 min-w-44 rounded-lg border border-line bg-surface p-1 shadow-[0_12px_32px_-8px_rgba(var(--sh),calc(0.2*var(--sh-k)))]">
+          {items.map((it) => (
+            <button
+              key={it.label}
+              onClick={() => {
+                setOpen(false);
+                it.onClick();
+              }}
+              className={`block w-full rounded-md px-2.5 py-1.5 text-left text-[13px] ${it.danger ? 'text-bad hover:bg-bad-bg' : 'text-ink-2 hover:bg-sunk'}`}
+            >
+              {it.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Toasts
+type Toast = { id: number; text: string; tone: 'ok' | 'err' };
+const ToastCtx = createContext<(text: string, tone?: 'ok' | 'err') => void>(() => {});
+export const useToast = () => useContext(ToastCtx);
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const push = useCallback((text: string, tone: 'ok' | 'err' = 'ok') => {
+    const id = Date.now() + Math.random();
+    setToasts((t) => [...t.slice(-2), { id, text, tone }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), tone === 'err' ? 6000 : 3500);
+  }, []);
+  return (
+    <ToastCtx.Provider value={push}>
+      {children}
+      <AskHost />
+      <div className="no-print pointer-events-none fixed inset-x-0 bottom-5 z-[60] flex flex-col items-center gap-2 px-4">
+        {toasts.map((t) => (
+          <div key={t.id} className="rise pointer-events-auto flex max-w-md items-center gap-2.5 rounded-lg bg-ink px-4 py-2.5 text-[13px] text-on-ink shadow-lg">
+            <span className={`size-1.5 shrink-0 rounded-full ${t.tone === 'ok' ? 'bg-mark' : 'bg-[#ff7a5c]'}`} />
+            {t.text}
+          </div>
+        ))}
+      </div>
+    </ToastCtx.Provider>
+  );
+}
+
+
+// ---------------------------------------------------------------- Confirm / prompt
+// In-app replacements for window.confirm/prompt, which embedded previews (sandboxed iframes) silently block.
+type Ask = { title: string; body?: ReactNode; ok?: string; danger?: boolean; input?: { placeholder?: string }; resolve: (v: string | null) => void };
+let pushAsk: ((a: Ask) => void) | null = null;
+
+/** Ask a yes/no question in an in-app dialog. Resolves true if confirmed. */
+export function ask(title: string, opts: { body?: ReactNode; ok?: string; danger?: boolean } = {}): Promise<boolean> {
+  return new Promise((res) => {
+    if (!pushAsk) return res(window.confirm(title));
+    pushAsk({ title, ...opts, resolve: (v) => res(v !== null) });
+  });
+}
+
+/** Ask for a line of text. Resolves null if cancelled. */
+export function askText(title: string, opts: { placeholder?: string; ok?: string } = {}): Promise<string | null> {
+  return new Promise((res) => {
+    if (!pushAsk) return res(window.prompt(title));
+    pushAsk({ title, ok: opts.ok, input: { placeholder: opts.placeholder }, resolve: res });
+  });
+}
+
+function AskHost() {
+  const [cur, setCur] = useState<Ask | null>(null);
+  const [text, setText] = useState('');
+  useEffect(() => {
+    pushAsk = (a) => {
+      setText('');
+      setCur(a);
+    };
+    return () => {
+      pushAsk = null;
+    };
+  }, []);
+  const done = useCallback(
+    (v: string | null) => {
+      cur?.resolve(v);
+      setCur(null);
+    },
+    [cur],
+  );
+  const cancel = useCallback(() => done(null), [done]);
+  return (
+    <Modal open={!!cur} onClose={cancel} title={cur?.title}>
+      {cur && (
+        <form
+          className="space-y-4 p-5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            done(text);
+          }}
+        >
+          {cur.body && <div className="text-[13.5px] leading-relaxed text-ink-2">{cur.body}</div>}
+          {cur.input && (
+            <input
+              autoFocus
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder={cur.input.placeholder}
+              className="h-10 w-full rounded-md border border-line-strong bg-surface px-3 text-[14px] outline-none focus:border-ink"
+            />
+          )}
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={cancel}>
+              Cancel
+            </Button>
+            <Button type="submit" variant={cur.danger ? 'danger' : 'primary'} className={cur.danger ? 'border border-bad/40' : ''}>
+              {cur.ok ?? 'OK'}
+            </Button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------- Form bits
+export function Select<T extends string | number>({
+  value,
+  onChange,
+  options,
+  className = '',
+  label,
+  'aria-label': ariaLabel,
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  options: { value: T; label: string }[];
+  className?: string;
+  label?: string;
+  'aria-label'?: string;
+}) {
+  return (
+    <label className={`block min-w-0 ${className}`}>
+      {label && <span className="eyebrow mb-1.5 block">{label}</span>}
+      <select
+        className="input truncate"
+        aria-label={ariaLabel ?? label}
+        value={String(value)}
+        onChange={(e) => {
+          const opt = options.find((o) => String(o.value) === e.target.value);
+          if (opt) onChange(opt.value);
+        }}
+      >
+        {options.map((o) => (
+          <option key={String(o.value)} value={String(o.value)}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+export function Segmented<T extends string>({ value, onChange, options, size = 'md' }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[]; size?: 'sm' | 'md' }) {
+  return (
+    <div className="inline-flex rounded-lg border border-line bg-sunk/70 p-0.5">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          onClick={() => onChange(o.value)}
+          className={`rounded-[6px] font-medium transition ${size === 'sm' ? 'px-2.5 py-1 text-[12px]' : 'px-3 py-1.5 text-[13px]'} ${
+            value === o.value ? 'bg-surface text-ink shadow-[0_1px_2px_rgba(var(--sh),calc(0.08*var(--sh-k)))] ring-1 ring-line' : 'text-muted hover:text-ink'
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label?: ReactNode }) {
+  return (
+    <label className="inline-flex cursor-pointer select-none items-center gap-2 text-[13px] text-ink-2">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        onClick={() => onChange(!checked)}
+        className={`relative h-[18px] w-8 shrink-0 rounded-full transition ${checked ? 'bg-ink' : 'bg-line-strong'}`}
+      >
+        <span className={`absolute top-[2px] size-[14px] rounded-full bg-surface shadow transition-all ${checked ? 'left-[16px]' : 'left-[2px]'}`} />
+      </button>
+      {label}
+    </label>
+  );
+}
+
+export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
+      <div className="font-serif text-[22px] text-ink">{title}</div>
+      {children && <div className="mt-2 max-w-sm text-[13.5px] leading-relaxed text-muted">{children}</div>}
+      {action && <div className="mt-5 flex flex-wrap justify-center gap-2">{action}</div>}
+    </div>
+  );
+}
