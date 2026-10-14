@@ -4,6 +4,8 @@ export interface Session {
   authed: boolean;
   locked: boolean;
   cloud: boolean;
+  /** Vercel Blob store mode (cloud only, once signed in). */
+  blobAccess?: 'public' | 'private' | null;
   backups: boolean;
   problems: string[];
 }
@@ -39,7 +41,14 @@ const parse = (text: string): unknown => {
 async function prepareForm(form: FormData, onProgress?: (fraction: number) => void): Promise<FormData> {
   const files = form.getAll('files').filter((f): f is File => f instanceof Blob);
   if (!session.cloud || files.length === 0) return form;
-  const { upload: blobUpload } = await import('@vercel/blob/client');
+  const { uploadPresigned } = await import('@vercel/blob/client');
+  let access = session.blobAccess;
+  if (!access) {
+    const r = await fetch('/api/blob/access');
+    const j = (await r.json().catch(() => ({}))) as { access?: 'public' | 'private'; error?: string };
+    if (!r.ok || !j.access) throw new Error(j.error || 'File storage isn’t working right now.');
+    access = session.blobAccess = j.access;
+  }
   const total = files.reduce((n, f) => n + f.size, 0) || 1;
   const loaded = files.map(() => 0);
   const report = () => onProgress?.(Math.min(0.99, loaded.reduce((a, b) => a + b, 0) / total));
@@ -50,8 +59,8 @@ async function prepareForm(form: FormData, onProgress?: (fraction: number) => vo
     const ext = (name.match(/\.(pdf|txt|md|markdown|csv)$/i)?.[1] ?? (f.type === 'application/pdf' ? 'pdf' : 'bin')).toLowerCase();
     const key = `files/${crypto.randomUUID()}.${ext}`;
     try {
-      await blobUpload(key, f, {
-        access: 'public',
+      await uploadPresigned(key, f, {
+        access,
         handleUploadUrl: '/api/blob/upload',
         multipart: f.size > 8 * 1024 * 1024,
         contentType: f.type || undefined,

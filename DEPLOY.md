@@ -68,10 +68,12 @@ When you open the site now, you'll see a red **"Setup problem: no file storage"*
 
 1. In your Vercel project, open the **Storage** tab, click **Create**, then **Blob**.
 2. Name it `lumen-files`. If asked for a region, choose **Dublin (dub1)**.
-3. If asked for access, choose **Public**.
-   - Lumen stores each PDF under a long random name and never lists them, so only the app knows the links.
-   - Big PDFs are then loaded straight from Vercel's file network, so they open fast.
-4. Connect the store to the project for **all environments** (Production, Preview, Development). This adds `BLOB_READ_WRITE_TOKEN` automatically.
+3. **Public** or **Private** both work. Lumen checks which one your store is the first time you sign in.
+   - **Public:** big PDFs load straight from Vercel's file network. Files have long random names that are never listed anywhere.
+   - **Private:** every file needs a signed link that Lumen creates for you.
+4. Connect the store to the project for Production and Preview.
+   - Vercel adds `BLOB_STORE_ID` and `BLOB_WEBHOOK_PUBLIC_KEY`, and gives each request a short-lived login token (OIDC).
+   - Older connections add `BLOB_READ_WRITE_TOKEN` instead. Lumen works with either.
 5. Go to **Deployments**, click **⋯** next to the latest deployment, then **Redeploy**. Environment changes only apply after a redeploy.
 
 ## 5. First sign‑in
@@ -116,5 +118,5 @@ Vercel rebuilds and deploys automatically in about a minute. Your decks and file
 |---|---|
 | Red **Setup problem** banner | It names the missing piece: Turso URL/token or Blob store. Add it in Vercel, then **Redeploy**. |
 | **"Lumen is locked"** screen | `LUMEN_PASSWORD` isn't set in Vercel. Add it and redeploy. |
-| Upload fails with a storage error | The Blob store was created as *Private*. Create a new **Public** store, connect it, remove the old one, and redeploy. |
+| Banner says **"Lumen can't write to your Vercel Blob store: …"** | The store is connected, but Vercel's login for it isn't reaching Lumen. In the Blob store's **Projects** tab, use **⋯ → Update Project Connection** and include Production. Then redeploy. |
 | Anything else | Vercel project → **Logs**. Lumen prefixes its messages with `[ingest]`, `[savant]` or `[llm]`. |

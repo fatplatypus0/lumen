@@ -1,5 +1,7 @@
 // Minimal stand-in for the Vercel Blob API, for testing the cloud version locally.
 // Usage: node scripts/mock-blob.mjs 9400   (then VERCEL_BLOB_API_URL=http://localhost:9400)
+//   MOCK_ACCESS=private  behave like a Private store (public uploads are refused)
+// Accepts a read-write token, an OIDC token (+ x-vercel-blob-store-id header) or a presigned URL.
 import http from 'node:http';
 const port = Number(process.argv[2] || 9400);
 const store = new Map(); // pathname -> { body, type, at }
@@ -9,7 +11,16 @@ const meta = (p, o) => ({ url: `${base}/b/${p}`, downloadUrl: `${base}/b/${p}?do
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,PUT,POST,DELETE,OPTIONS', 'access-control-expose-headers': '*' };
 const json = (res, code, obj) => (res.writeHead(code, { 'content-type': 'application/json', ...cors }), res.end(JSON.stringify(obj)));
 const read = (req) => new Promise((r) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => r(Buffer.concat(c))); });
-const authed = (req) => /^Bearer .+/.test(req.headers.authorization ?? '');
+const STORE_ACCESS = process.env.MOCK_ACCESS === 'private' ? 'private' : 'public';
+const b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+const authKind = (req, u) =>
+  u.searchParams.get('vercel-blob-delegation') ? 'presigned'
+  : !/^Bearer .+/.test(req.headers.authorization ?? '') ? null
+  : req.headers.authorization.startsWith('Bearer vercel_blob_rw_') ? 'read-write' : 'oidc';
+const wrongAccess = (req) => {
+  const a = req.headers['x-vercel-blob-access'];
+  return a && a !== STORE_ACCESS ? `Cannot use ${a} access on a ${STORE_ACCESS} store.` : null;
+};
 export const log = [];
 http.createServer(async (req, res) => {
   const u = new URL(req.url, base);
@@ -20,9 +31,18 @@ http.createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': o.type, ...cors });
     return res.end(o.body);
   }
-  if (!authed(req)) return json(res, 403, { error: { code: 'forbidden', message: 'no token' } });
+  const kind = authKind(req, u);
+  if (!kind) return json(res, 403, { error: { code: 'forbidden', message: 'no token' } });
+  if (kind === 'oidc' && !req.headers['x-vercel-blob-store-id']) return json(res, 403, { error: { code: 'forbidden', message: 'OIDC without store id' } });
   const body = await read(req);
-  console.log(req.method, u.pathname + u.search, body.length, 'bytes');
+  console.log(`[${kind}]`, req.method, u.pathname + (u.searchParams.get('pathname') ? `?pathname=${u.searchParams.get('pathname')}` : ''), body.length, 'bytes');
+  if (u.pathname === '/signed-token' && req.method === 'POST') {
+    const b = JSON.parse(body.toString() || '{}');
+    const validUntil = b.validUntil ?? Date.now() + 3600_000;
+    return json(res, 200, { delegationToken: `${b64u({ storeId: 'teststore', pathname: b.pathname ?? '*', operations: b.operations ?? ['get'], validUntil, maximumSizeInBytes: b.maximumSizeInBytes })}.mocksig`, clientSigningToken: 'mock-signing-key', validUntil });
+  }
+  const bad = (u.pathname === '/' && req.method === 'PUT') || (u.pathname === '/mpu' && req.headers['x-mpu-action'] === 'create') ? wrongAccess(req) : null;
+  if (bad) return json(res, 400, { error: { code: 'bad_request', message: bad } });
   if (u.pathname === '/' && req.method === 'PUT') {
     const p = u.searchParams.get('pathname');
     const o = { body, type: req.headers['x-content-type'] || 'application/octet-stream', at: new Date().toISOString() };

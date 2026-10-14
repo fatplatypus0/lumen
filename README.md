@@ -21,7 +21,7 @@ Lumen can run as a private, password-protected website on **Vercel**, with decks
 | Variable | Where it's used |
 |---|---|
 | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Cloud database. When unset, Lumen uses `data/lumen.db` locally. |
-| `BLOB_READ_WRITE_TOKEN` | Added automatically when a Blob store is connected. When unset, files go to `data/files/`. |
+| `BLOB_STORE_ID` (or the older `BLOB_READ_WRITE_TOKEN`) | Added automatically when a Blob store is connected; Public and Private stores both work. When unset, files go to `data/files/`. |
 | `LUMEN_PASSWORD` | Turns on the sign-in screen (required on Vercel). |
 | `LUMEN_JOB_BUDGET_MS` | Optional. How long one background run may work before handing off (default 230000). |
 

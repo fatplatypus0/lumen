@@ -7,10 +7,11 @@ import crypto from 'node:crypto';
 import { db, FILE_DIR, getSetting, setSetting } from './db.ts';
 import { cutPdf, HttpError, pdfPageCount } from './pdf.ts';
 import { enqueueMaterial, getPages, resumeStaleMaterials, type MaterialRow } from './ingest.ts';
-import { CLOUD_KEY, deleteFile, fileExists, newFileKey, readFileBytes, saveFile, sendStoredFile } from './files.ts';
+import { blobAccess, CLOUD_KEY, deleteFile, fileExists, newFileKey, readFileBytes, saveFile, sendStoredFile } from './files.ts';
 import { authMissing, authRequired, isAuthed, login, logout, requireAuth } from './auth.ts';
 import { CLOUD_DB, CLOUD_FILES, LOCAL_STORAGE, ON_VERCEL, setupProblems } from './env.ts';
-import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
+import { handleUploadPresigned, type HandleUploadPresignedBody } from '@vercel/blob/client';
+import { issueSignedToken } from '@vercel/blob';
 import {
   AllProvidersFailedError,
   FatalLlmError,
@@ -54,6 +55,16 @@ import os from 'node:os';
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '5mb' }));
+// Vercel hands every request a short-lived OIDC token (header), which @vercel/blob uses to reach a Blob store
+// connected via BLOB_STORE_ID. Keep the freshest one in the environment so background work started by an
+// earlier request still finds a valid token.
+if (ON_VERCEL) {
+  app.use((req, _res, next) => {
+    const t = req.headers['x-vercel-oidc-token'];
+    if (typeof t === 'string' && t) process.env.VERCEL_OIDC_TOKEN = t;
+    next();
+  });
+}
 app.use(requireAuth);
 if (LOCAL_STORAGE) app.use(trackChanges);
 
@@ -106,30 +117,50 @@ const idParam = (req: Request) => {
 };
 // ---------------------------------------------------------------- session (sign-in) & cloud uploads
 app.get('/api/health', (_req, res) => res.json({ ok: true }));
-app.get('/api/session', (req, res) =>
-  res.json({
-    authRequired,
-    authed: isAuthed(req),
-    locked: authMissing,
-    cloud: CLOUD_FILES,
-    backups: LOCAL_STORAGE,
-    problems: setupProblems,
+app.get(
+  '/api/session',
+  h(async (req) => {
+    const authed = isAuthed(req);
+    const problems = [...setupProblems];
+    let storage: string | null = null;
+    if (CLOUD_FILES && authed) {
+      try {
+        storage = await blobAccess(); // also proves the Blob connection works
+      } catch (e) {
+        problems.push(e instanceof Error ? e.message : String(e));
+      }
+    }
+    return { authRequired, authed, locked: authMissing, cloud: CLOUD_FILES, blobAccess: storage, backups: LOCAL_STORAGE, problems };
   }),
 );
 app.post('/api/login', h(login));
 app.post('/api/logout', h(logout));
+const MAX_UPLOAD = 200 * 1024 * 1024;
+// Browser → Blob uploads (files skip the function's 4.5 MB request limit). Uses presigned upload links, which
+// work with both kinds of store connection (OIDC + BLOB_STORE_ID, or BLOB_READ_WRITE_TOKEN).
 app.post(
   '/api/blob/upload',
   h(async (req) => {
     if (!CLOUD_FILES) throw new HttpError(400, 'Cloud storage is not configured.');
-    return handleUpload({
-      body: req.body as HandleUploadBody,
+    return handleUploadPresigned({
+      body: req.body as HandleUploadPresignedBody,
       request: req,
-      onBeforeGenerateToken: async (pathname) => {
-        if (!CLOUD_KEY.test(pathname)) throw new Error('Bad upload name.');
-        return { maximumSizeInBytes: 200 * 1024 * 1024, addRandomSuffix: false, allowOverwrite: false };
+      // only used to verify upload-completed webhooks, which Lumen doesn't ask for
+      webhookPublicKey: process.env.BLOB_WEBHOOK_PUBLIC_KEY || 'unused',
+      getSignedToken: async (pathname) => {
+        if (!CLOUD_KEY.test(pathname)) throw new HttpError(400, 'Bad upload name.');
+        const validUntil = Date.now() + 60 * 60_000;
+        const token = await issueSignedToken({ pathname, operations: ['put'], maximumSizeInBytes: MAX_UPLOAD, validUntil });
+        return { token, urlOptions: { maximumSizeInBytes: MAX_UPLOAD, addRandomSuffix: false, allowOverwrite: false, validUntil } };
       },
     });
+  }),
+);
+app.get(
+  '/api/blob/access',
+  h(async () => {
+    if (!CLOUD_FILES) throw new HttpError(400, 'Cloud storage is not configured.');
+    return { access: await blobAccess() };
   }),
 );
 
