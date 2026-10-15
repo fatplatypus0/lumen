@@ -393,8 +393,64 @@ export async function chatJSON<T = unknown>(system: string, user: string, opts: 
   return (await chatJSONMeta<T>(system, user, opts)).data;
 }
 
+/**
+ * House style for formulas, appended to every prompt that produces study text. The app renders it with KaTeX
+ * (+ mhchem for chemistry), so maths and equations come out typeset instead of as raw code.
+ */
+export const MATH_STYLE = [
+  'Formulas: write EVERY mathematical expression, variable, unit with exponent, chemical formula and chemical equation as LaTeX inside dollar signs:',
+  '$...$ inline (e.g. $E = mc^2$, $x_1$, $\\frac{a}{b}$) or $$...$$ on its own line for an important equation.',
+  'For chemistry always use the mhchem command \\ce{} inside the dollars, e.g. $\\ce{NH3 + H2O <=> NH4+ + OH-}$, $\\ce{H2SO4}$, $\\ce{Fe^3+}$, $\\ce{CO2(g)}$.',
+  'Never write LaTeX commands outside dollar signs, never use \\( \\) or \\[ \\], and never use a bare $ for money (write "USD 5").',
+  'Plain words stay plain: only the formula itself goes inside the dollars.',
+].join(' ');
+export const MATH_STYLE_JSON = `${MATH_STYLE} Inside JSON strings every backslash must be escaped (write \\\\ce, \\\\frac).`;
+
+/** LaTeX commands whose leading letter is also a JSON escape (\b \f \n \r \t): "\theta" would silently become TAB+"heta". */
+const LATEX_WORDS = new Set(
+  (
+    'text textbf textit textrm textsf texttt textup times theta tau tan tanh to top tilde triangle therefore tfrac tiny ' +
+    'frac forall flat frown footnotesize ' +
+    'nu neq ne nabla not neg ni notin newline nonumber nmid nexists natural nleq ngeq nless ngtr nparallel ' +
+    'right rightarrow rightleftharpoons rightharpoonup rightharpoondown rho rangle rceil rfloor rm rbrace rvert rVert ' +
+    'beta bar binom bmod boxed bf big Big bigg Bigg bigl bigr bullet begin bot bowtie backslash bigcup bigcap bigoplus'
+  ).split(' '),
+);
+
+/**
+ * Models often emit LaTeX in JSON with single backslashes. Some of those are invalid JSON escapes (\alpha → parse
+ * error) and some are valid but wrong (\times → TAB + "imes"). Double them so the formula survives parsing.
+ */
+export function fixLatexEscapes(json: string): string {
+  let out = '';
+  for (let i = 0; i < json.length; i++) {
+    const c = json[i];
+    if (c !== '\\') {
+      out += c;
+      continue;
+    }
+    const next = json[i + 1] ?? '';
+    if (next === '\\' || next === '"' || next === '/') {
+      out += c + next; // already a proper escape
+      i++;
+      continue;
+    }
+    if (next === 'u' && /^[0-9a-fA-F]{4}$/.test(json.slice(i + 2, i + 6))) {
+      out += c; // \uXXXX
+      continue;
+    }
+    if ('bfnrt'.includes(next) && next !== '') {
+      const word = /^[a-zA-Z]+/.exec(json.slice(i + 1))?.[0] ?? '';
+      out += LATEX_WORDS.has(word) ? '\\\\' : c; // "\neq" → LaTeX; "\nThe" → a real newline
+      continue;
+    }
+    out += '\\\\'; // any other backslash is invalid JSON: it must have been meant literally (\alpha, \ce, \(, \{)
+  }
+  return out;
+}
+
 export function parseJsonLoose<T>(raw: string): T {
-  let s = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+  let s = fixLatexEscapes(raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, ''));
   try {
     return JSON.parse(s) as T;
   } catch {

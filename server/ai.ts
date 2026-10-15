@@ -1,9 +1,10 @@
-import { chat, chatJSON } from './llm.ts';
+import { chat, chatJSON, MATH_STYLE, MATH_STYLE_JSON } from './llm.ts';
 import type { GenCard, GenConcept, GenQuestion, GenResult, PageText } from './types.ts';
 
 const SYSTEM = `You are an expert teacher and assessment writer.
 You create accurate, unambiguous study material grounded ONLY in the source text the user provides.
-You always respond with a single valid JSON object and nothing else.`;
+You always respond with a single valid JSON object and nothing else.
+${MATH_STYLE_JSON}`;
 
 export function renderPages(pages: PageText[], maxChars = 14000): string {
   let out = '';
@@ -95,7 +96,7 @@ export async function generateDocAI(
   instructions: string | undefined,
   pageOffset: number,
 ): Promise<string> {
-  const sys = `You are an expert teacher who writes clear, well-structured study material in Markdown. Use only facts from the source text.`;
+  const sys = `You are an expert teacher who writes clear, well-structured study material in Markdown. Use only facts from the source text.\n${MATH_STYLE}`;
   const cite = pageOffset
     ? `Cite pages like "(p. N)". IMPORTANT: add ${pageOffset} to the page numbers shown in the source when citing, so citations match the original document.`
     : `Cite pages like "(p. N)" using the page numbers shown in the source.`;

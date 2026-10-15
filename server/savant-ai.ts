@@ -2,13 +2,14 @@
  * Savant Mode — AI prompts. Every function here may throw. When an AI provider is configured, Savant does NOT
  * silently fall back to the offline generator: callers surface the error (see aiFailMessage) so the student knows.
  */
-import { AllProvidersFailedError, chat, chatJSONMeta, FatalLlmError, type Provider } from './llm.ts';
+import { AllProvidersFailedError, chat, chatJSONMeta, FatalLlmError, MATH_STYLE, MATH_STYLE_JSON, type Provider } from './llm.ts';
 import { normalizeQuestion, QUESTION_SPEC, renderPages } from './ai.ts';
 import type { GenQuestion, PageText } from './types.ts';
 
 const SYSTEM = `You are an expert teacher and learning designer.
 You teach ONLY from the source text the user provides, accurately and clearly, for a student meeting the topic for the first time.
-You always respond with a single valid JSON object and nothing else.`;
+You always respond with a single valid JSON object and nothing else.
+${MATH_STYLE_JSON}`;
 
 const s = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 const n = (v: unknown, lo: number, hi: number, d: number) => {
@@ -256,7 +257,7 @@ Re-teach this one point in a DIFFERENT way from a textbook explanation:
 3. Name the likely confusion behind their wrong answer(s) and contrast it with the correct idea.
 4. End with a one-line memory hook.
 Max 140 words, Markdown, use only facts from the source. Respond with Markdown only.`;
-  const md = await chat('You are a patient, precise tutor. Respond with Markdown only.', user, { maxTokens: 700, temperature: 0.5 });
+  const md = await chat(`You are a patient, precise tutor. Respond with Markdown only.\n${MATH_STYLE}`, user, { maxTokens: 700, temperature: 0.5 });
   return md.replace(/^```(?:markdown|md)?\s*/i, '').replace(/```\s*$/, '').trim();
 }
 
@@ -270,6 +271,6 @@ SOURCE TEXT:
 ${renderPages(pages, 9000)}
 
 ${ask} Use only facts from the source. Markdown only.`;
-  const md = await chat('You are a clear, encouraging teacher. Respond with Markdown only.', user, { maxTokens: 800, temperature: 0.6 });
+  const md = await chat(`You are a clear, encouraging teacher. Respond with Markdown only.\n${MATH_STYLE}`, user, { maxTokens: 800, temperature: 0.6 });
   return md.replace(/^```(?:markdown|md)?\s*/i, '').replace(/```\s*$/, '').trim();
 }

@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { Md } from '../../components/Rich';
 import { api, type Doc } from '../../api';
 import { Button, Empty, Loading, Menu, Segmented, Select, useToast, ask } from '../../components/ui';
 import { downloadBytes } from '../../pdf';
@@ -198,12 +197,7 @@ export default function Guide() {
               <textarea className="h-[72vh] w-full resize-none bg-transparent p-8 font-mono text-[13px] leading-relaxed outline-none" value={editing} onChange={(e) => setEditing(e.target.value)} />
             ) : (
               <div className="prose-doc mx-auto max-w-[68ch] px-6 py-10 md:px-12">
-                <ReactMarkdown
-                  remarkPlugins={[remarkGfm]}
-                  components={{ h2: ({ children }) => <h2 id={slug(text(children))} className="scroll-mt-6">{children}</h2> }}
-                >
-                  {active.content}
-                </ReactMarkdown>
+                <Md components={{ h2: ({ children }) => <h2 id={slug(text(children))} className="scroll-mt-6">{children}</h2> }}>{active.content}</Md>
               </div>
             )}
           </article>

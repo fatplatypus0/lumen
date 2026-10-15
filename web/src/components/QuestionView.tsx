@@ -1,3 +1,4 @@
+import { Rich } from './Rich';
 import { Link } from 'react-router-dom';
 import { Check, X } from 'lucide-react';
 import type { Question, Response, Reveal } from '../api';
@@ -111,7 +112,7 @@ export function QuestionView({
         )}
       </div>
 
-      <h2 className={`mt-3 font-serif font-[430] leading-[1.3] tracking-[-0.01em] text-ink ${size === 'lg' ? 'text-[25px] md:text-[27px]' : 'text-[20px]'}`}>{q.stem}</h2>
+      <h2 className={`mt-3 font-serif font-[430] leading-[1.3] tracking-[-0.01em] text-ink ${size === 'lg' ? 'text-[25px] md:text-[27px]' : 'text-[20px]'}`}><Rich text={q.stem} /></h2>
       {q.type === 'multi' && !locked && <p className="mt-2 text-[13px] text-muted">Select {q.selectCount ? `${q.selectCount}` : 'all that apply'}.</p>}
 
       {q.type === 'short' ? (
@@ -128,7 +129,7 @@ export function QuestionView({
           {reveal && (
             <div className="mt-3 text-[14px]">
               <span className="text-muted">Expected: </span>
-              <span className="font-medium text-ink">{String(reveal.answer)}</span>
+              <span className="font-medium text-ink"><Rich text={String(reveal.answer)} /></span>
               {reveal.accept && reveal.accept.length > 1 && (
                 <span className="text-muted">
                   {' '}
@@ -153,8 +154,8 @@ export function QuestionView({
                 {o.st === 'correct' || o.st === 'missed' ? <Check className="size-3" strokeWidth={3} /> : o.st === 'wrong' ? <X className="size-3" strokeWidth={3} /> : o.key}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-[15px] leading-snug text-ink">{o.label}</span>
-                {o.why && <span className={`mt-1 block text-[13px] leading-snug ${o.st === 'correct' || o.st === 'missed' ? 'text-good' : 'text-muted'}`}>{o.why}</span>}
+                <span className="block text-[15px] leading-snug text-ink"><Rich text={o.label} /></span>
+                {o.why && <span className={`mt-1 block text-[13px] leading-snug ${o.st === 'correct' || o.st === 'missed' ? 'text-good' : 'text-muted'}`}><Rich text={o.why} /></span>}
               </span>
             </button>
           ))}
@@ -175,14 +176,14 @@ export function Feedback({ reveal, deckId, onOverride }: { reveal: Reveal; deckI
         <span className={`font-serif text-[22px] ${reveal.correct ? 'text-good' : 'text-bad'}`}>
           {reveal.correct ? (reveal.score < 1 ? 'Partly right.' : 'Correct.') : unanswered ? 'Not answered.' : 'Not quite.'}
         </span>
-        {reveal.feedback && !unanswered && <span className="text-[13.5px] text-ink-2">{reveal.feedback}</span>}
+        {reveal.feedback && !unanswered && <span className="text-[13.5px] text-ink-2"><Rich text={reveal.feedback} /></span>}
         {!reveal.correct && onOverride && (
           <button onClick={onOverride} className="ml-auto text-[12.5px] font-medium text-muted underline decoration-line-strong underline-offset-2 hover:text-ink">
             I was right
           </button>
         )}
       </div>
-      {reveal.explanation && <p className="mt-2 max-w-[62ch] text-[15px] leading-relaxed text-ink-2">{reveal.explanation}</p>}
+      {reveal.explanation && <p className="mt-2 max-w-[62ch] text-[15px] leading-relaxed text-ink-2"><Rich text={reveal.explanation} /></p>}
 
       {src.material && (src.quote || src.page) && (
         <figure className="mt-5 rounded-lg bg-paper px-4 py-3.5">
@@ -204,7 +205,7 @@ export function Feedback({ reveal, deckId, onOverride }: { reveal: Reveal; deckI
 
       {reveal.concept && (
         <div className="mt-4 flex items-center gap-3 text-[12.5px] text-muted">
-          <span className="text-ink-2">{reveal.concept.name}</span>
+          <span className="text-ink-2"><Rich text={reveal.concept.name} /></span>
           <Status label={reveal.concept.label} />
           <span className="num">{pct(reveal.concept.mastery)}</span>
         </div>

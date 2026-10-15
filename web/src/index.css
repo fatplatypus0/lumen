@@ -189,3 +189,12 @@ select.input {
 @media (pointer: coarse) {
   .kbd, .kbd-hint { display: none !important; }
 }
+
+/* ---- formulas (KaTeX) ---- */
+.katex { font-size: 1.06em; line-height: 1.2; text-rendering: auto; }
+.math-inline .katex { white-space: nowrap; }
+.math-display-block { display: block; max-width: 100%; overflow-x: auto; overflow-y: hidden; margin: 0.9em 0; padding: 0.15em 0; }
+.math-display-block .katex-display { margin: 0; }
+.prose-doc .math-display-block .katex { font-size: 1.12em; }
+/* line-clamped / truncated rows: keep formulas on the text baseline */
+.truncate .katex, .line-clamp-2 .katex { font-size: 1em; }

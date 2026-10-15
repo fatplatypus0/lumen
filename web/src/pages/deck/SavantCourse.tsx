@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { Md, Rich } from '../../components/Rich';
 import { ArrowRight, BookOpen, Check, CornerDownRight, Lock, Merge, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
 import { api, pct, type Question, type Response, type Reveal, type SavantAnswer, type SavantItem, type SavantStep, type SavantTopic, type SavantView } from '../../api';
 import { paths } from '../../paths';
@@ -21,11 +20,7 @@ const PHASES = [
 ] as const;
 const phaseIndex = (p: SavantTopic['phase']) => (p === 'pretest' ? 0 : p === 'lesson' ? 1 : p === 'recall' ? 2 : p === 'done' ? 4 : 3);
 const cleanTitle = (t: string) => t.replace(/^\d+(\.\d+)*\.?\s+/, '');
-const md = (s: string) => (
-  <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: ({ children }) => <span>{children}</span> }}>
-    {s}
-  </ReactMarkdown>
-);
+const md = (s: string) => <Md components={{ a: ({ children }) => <span>{children}</span> }}>{s}</Md>;
 
 export default function SavantCourse() {
   const { deck, reload: reloadDeck } = useDeck();
@@ -607,15 +602,15 @@ function LessonStep({ step, ctx }: { step: StepOf<'lesson'>; ctx: Ctx }) {
       key: 'intro',
       node: (
         <section>
-          {L.hook && <p className="font-serif text-[19px] leading-relaxed text-ink">{L.hook}</p>}
+          {L.hook && <p className="font-serif text-[19px] leading-relaxed text-ink"><Rich text={L.hook} /></p>}
           {L.key_terms.length > 0 && (
             <div className={L.hook ? 'mt-6' : ''}>
               <div className="eyebrow">Key terms first</div>
               <dl className="mt-3 grid gap-x-6 gap-y-3 sm:grid-cols-2">
                 {L.key_terms.map((k) => (
                   <div key={k.term} className="border-l-2 border-mark-strong pl-3">
-                    <dt className="text-[14px] font-semibold">{k.term}</dt>
-                    <dd className="mt-0.5 text-[13.5px] leading-snug text-ink-2">{k.meaning}</dd>
+                    <dt className="text-[14px] font-semibold"><Rich text={k.term} /></dt>
+                    <dd className="mt-0.5 text-[13.5px] leading-snug text-ink-2"><Rich text={k.meaning} /></dd>
                   </div>
                 ))}
               </dl>
@@ -638,7 +633,7 @@ function LessonStep({ step, ctx }: { step: StepOf<'lesson'>; ctx: Ctx }) {
           {L.example && (
             <div className="rounded-xl border border-line bg-surface p-5">
               <div className="eyebrow">Worked example</div>
-              <div className="mt-1 text-[15px] font-semibold">{L.example.title}</div>
+              <div className="mt-1 text-[15px] font-semibold"><Rich text={L.example.title} /></div>
               <div className="prose-doc mt-2 !text-[16px]">{md(L.example.body)}</div>
             </div>
           )}
@@ -649,7 +644,7 @@ function LessonStep({ step, ctx }: { step: StepOf<'lesson'>; ctx: Ctx }) {
                 {L.mistakes.map((m) => (
                   <li key={m} className="flex gap-2.5 text-[14px] leading-snug text-ink-2">
                     <X className="mt-0.5 size-4 shrink-0 text-bad" />
-                    <span>{m}</span>
+                    <span><Rich text={m} /></span>
                   </li>
                 ))}
               </ul>
@@ -759,7 +754,7 @@ function Section({ s, n, ctx }: { s: StepOf<'lesson'>['lesson']['sections'][numb
     <section>
       <div className="flex items-baseline gap-3">
         <span className="num font-mono text-[12px] text-faint">{String(n).padStart(2, '0')}</span>
-        <h2 className="text-[17px] font-semibold tracking-[-0.005em]">{s.heading}</h2>
+        <h2 className="text-[17px] font-semibold tracking-[-0.005em]"><Rich text={s.heading} /></h2>
         {s.page && (
           <Link to={paths.file(ctx.deckId, ctx.materialId, { page: s.page })} className="ml-auto text-[11.5px] text-faint hover:text-ink">
             p. {s.page + ctx.offset}
@@ -772,7 +767,7 @@ function Section({ s, n, ctx }: { s: StepOf<'lesson'>['lesson']['sections'][numb
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
               <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">Explain it to yourself</div>
-              <div className="mt-1 text-[14.5px] text-ink">{s.why}</div>
+              <div className="mt-1 text-[14.5px] text-ink"><Rich text={s.why} /></div>
             </div>
             {!writing && (
               <button className="shrink-0 text-[12px] font-medium text-muted hover:text-ink" onClick={() => setWriting(true)}>
@@ -817,7 +812,7 @@ function RecallStep({ step, ctx }: { step: StepOf<'recall'>; ctx: Ctx }) {
             {step.summary.map((s) => (
               <li key={s} className="flex gap-3 text-[15.5px] leading-snug text-ink">
                 <CornerDownRight className="mt-1 size-3.5 shrink-0 text-faint" />
-                <span>{s}</span>
+                <span><Rich text={s} /></span>
               </li>
             ))}
           </ul>
@@ -1012,20 +1007,20 @@ function RoundReview({ step, ctx }: { step: StepOf<'round-review'>; ctx: Ctx }) 
               <span className="rounded bg-mark px-1.5 py-0.5 text-[11.5px] font-semibold">{m.label}</span>
               {m.misses >= 2 && <span className="text-[11.5px] text-muted">missed {m.misses}×, a fresh explanation comes first</span>}
             </div>
-            <div className="mt-2.5 font-serif text-[17px] leading-snug">{m.stem}</div>
+            <div className="mt-2.5 font-serif text-[17px] leading-snug"><Rich text={m.stem} /></div>
             <div className="mt-3 grid gap-1 text-[13.5px]">
               {m.yours && (
                 <div>
                   <span className="text-muted">You: </span>
-                  <span className="text-bad line-through decoration-bad/40">{m.yours}</span>
+                  <span className="text-bad line-through decoration-bad/40"><Rich text={m.yours} /></span>
                 </div>
               )}
               <div>
                 <span className="text-muted">Answer: </span>
-                <span className="font-medium text-good">{m.answer}</span>
+                <span className="font-medium text-good"><Rich text={m.answer} /></span>
               </div>
             </div>
-            <p className="mt-2 text-[14px] leading-relaxed text-ink-2">{m.explanation}</p>
+            <p className="mt-2 text-[14px] leading-relaxed text-ink-2"><Rich text={m.explanation} /></p>
             {m.page && (
               <Link to={paths.file(ctx.deckId, step.materialId, { page: m.page })} className="mt-2 inline-block text-[12px] text-muted hover:text-ink">
                 Source p. {m.page + ctx.offset} →

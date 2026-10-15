@@ -1,3 +1,4 @@
+import { Rich } from '../../components/Rich';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { X } from 'lucide-react';
@@ -189,7 +190,7 @@ export default function Practice() {
           />
           {concept && (
             <span className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-mark pl-2.5 pr-1.5 text-[12.5px] font-medium">
-              Focus: {concept.name}
+              Focus: <Rich text={concept.name} />
               <button onClick={() => setParam('concept', 0)} className="rounded p-0.5 hover:bg-mark-strong" aria-label="Clear focus">
                 <X className="size-3.5" />
               </button>
