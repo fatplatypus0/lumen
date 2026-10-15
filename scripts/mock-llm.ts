@@ -64,6 +64,18 @@ http
 /** Fake-but-valid answers for the Savant Mode prompts, derived from the source text in the prompt. */
 function savantReply(body: { messages?: { content: string }[] }): string {
   const user = body.messages?.map((m) => m.content).join('\n') ?? '';
+  if (user.includes('<<<STUDENT ANSWER')) {
+    // recall check: first point right, second partly, third wrong, rest missing
+    const n = (user.split('LEARNING POINTS the student must know')[1] ?? '').split('\n').filter((l) => /^\d+\. \[/.test(l)).length;
+    const answer = (user.split('<<<STUDENT ANSWER\n')[1] ?? '').split('\nSTUDENT ANSWER>>>')[0];
+    const st = ['correct', 'partial', 'wrong'];
+    return JSON.stringify({
+      overall: 'You have the core idea, but two points are missing and one is mixed up.',
+      points: Array.from({ length: n }, (_, i) => ({ n: i + 1, status: st[i] ?? 'missing', note: `Note for point ${i + 1}: the mitochondrion makes ATP, about $36$ per glucose via $\\ce{C6H12O6 + 6O2 -> 6CO2 + 6H2O}$.` })),
+      errors: [{ you_wrote: answer.split(/\s+/).slice(0, 6).join(' '), correction: 'Ribosomes, not the nucleus, build proteins.', why: 'Both are involved in making proteins, so they are easy to mix up.' }],
+      focus: 'Review the difference between the nucleus and ribosomes.',
+    });
+  }
   if (user.includes('Split this chapter into its natural SUBTOPICS')) {
     const heads = [...user.matchAll(/^(\d+\.\d+ [A-Z][^\n]{2,60})$/gm)].map((m) => m[1]);
     const pages = [...user.matchAll(/\[Page (\d+)\]\n([^]*?)(?=\n\[Page|$)/g)];

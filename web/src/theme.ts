@@ -48,6 +48,7 @@ let prefs = read();
 
 /** Saved on the server too: browser storage is tied to the page address, which can change between sessions. */
 function save() {
+  // a 401 while signed out is fine: syncTheme() runs again right after signing in
   void fetch('/api/appearance', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(prefs) }).catch(() => {});
 }
 /** Load the theme saved on the server (also called right after signing in on the cloud version). */
@@ -63,7 +64,7 @@ export function syncTheme() {
             apply();
             listeners.forEach((l) => l());
           }
-        } else if (localStorage.getItem(KEY)) save();
+        } else if (saved && localStorage.getItem(KEY)) save(); // empty server copy: seed it (not when signed out / offline)
       })
       .catch(() => {});
 }

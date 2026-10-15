@@ -105,8 +105,10 @@ with sync_playwright() as p:
     pg.goto(D + "/tests"); pg.wait_for_selector("text=Start test"); pg.screenshot(path=f"{OUT}/13-tests.png")
     pg.get_by_role("button", name="Start test").click(); pg.wait_for_url(re.compile(r".*/tests/\d+")); pg.wait_for_selector("text=answered")
     pg.locator("button:has-text('True')").first.click()
-    pg.once("dialog", lambda d: d.accept())
-    pg.locator("button:has-text('Submit test')").click(); pg.wait_for_selector("text=Score"); pg.wait_for_timeout(500)
+    pg.locator("button:has-text('Submit test')").click()
+    # unanswered questions -> in-app "Submit anyway?" dialog (native confirm() is blocked in embedded previews)
+    pg.get_by_role("dialog").get_by_role("button", name="Submit", exact=True).click()
+    pg.wait_for_selector("text=Score"); pg.wait_for_timeout(500)
     pg.screenshot(path=f"{OUT}/14-test-results.png")
     print("test ok")
 

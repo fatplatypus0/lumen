@@ -104,9 +104,20 @@ with sync_playwright() as pw:
 
     expect(page.get_by_text("Without looking back")).to_be_visible()
     page.locator("textarea").fill("Cells are the basic unit of life. Prokaryotes have no nucleus.")
-    page.get_by_role("button", name="Compare with the summary").click()
-    expect(page.get_by_text("Summary · what you must remember")).to_be_visible()
-    page.screenshot(path=f"{SHOTS}/07-recall.png", full_page=True)
+    if page.get_by_role("button", name="Check my recall").count():
+        # AI checks the brain dump: score, mistakes, point-by-point holes, focus tip
+        page.get_by_role("button", name="Check my recall").click()
+        expect(page.get_by_text("You recalled").or_(page.get_by_text("You remembered everything."))).to_be_visible(timeout=30000)
+        ok(page.get_by_text("Point by point").is_visible(), "recall check shows the point-by-point holes")
+        ok(page.locator(".katex").count() > 0, "recall feedback renders math")
+        page.screenshot(path=f"{SHOTS}/07-recall-check.png", full_page=True)
+        page.reload()
+        expect(page.get_by_text("Point by point")).to_be_visible(timeout=10000)
+        ok(True, "recall feedback survives a reload")
+    else:
+        page.get_by_role("button", name="Compare with the summary").click()
+        expect(page.get_by_text("Summary · what you must remember")).to_be_visible()
+        page.screenshot(path=f"{SHOTS}/07-recall.png", full_page=True)
     page.get_by_role("button", name="Start the quiz").click()
 
     # round 1: first answer wrong + sure (confident miss), one right + not sure, rest right

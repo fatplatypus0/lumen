@@ -380,7 +380,7 @@ export type SavantStep =
   | { kind: 'prep-error'; topicId: number; message: string; empty: boolean; ai?: boolean }
   | { kind: 'pretest'; topicId: number; item: SavantItem; index: number; total: number }
   | { kind: 'lesson'; topicId: number; title: string; lesson: SavantLesson; page_from: number | null; page_to: number | null; materialId: number; testedOut: boolean; generator: string | null; model?: string | null }
-  | { kind: 'recall'; topicId: number; title: string; summary: string[]; points: string[]; draft: string }
+  | { kind: 'recall'; topicId: number; title: string; summary: string[]; points: string[]; draft: string; feedback: RecallFeedback | null; aiAvailable: boolean }
   | { kind: 'question'; mode: 'quiz' | 'fixup' | 'relearn'; item: SavantItem; round: number; answered: number; total: number; points: number; pointsOk: number }
   | { kind: 'reteach'; pointId: number; label: string; point: string; misses: number; markdown: string; materialId: number; page: number | null }
   | { kind: 'round-review'; mode: 'quiz' | 'fixup' | 'relearn'; round: number; total: number; correct: number; missed: SavantMissed[]; unsure: number; toLesson: boolean; materialId: number }
@@ -420,4 +420,18 @@ export interface SavantAnswer extends Reveal {
   point: { id: number; label: string; text: string; misses: number };
   roundComplete: boolean;
   roundPassed: boolean;
+}
+
+export type RecallStatus = 'correct' | 'partial' | 'wrong' | 'missing';
+/** The AI's check of a Savant recall brain dump. */
+export interface RecallFeedback {
+  overall: string;
+  points: { pointId: number; label: string; status: RecallStatus; note: string }[];
+  errors: { you_wrote: string; correction: string; why: string }[];
+  focus: string;
+  counts: Record<RecallStatus, number>;
+  score: number;
+  model: string;
+  checkedAt: string;
+  text: string;
 }

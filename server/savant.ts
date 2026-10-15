@@ -54,6 +54,7 @@ interface Topic {
   lesson_seen: number;
   round: number;
   recall_text: string | null;
+  recall_feedback?: string | null;
   started_at: string | null;
   mastered_at: string | null;
 }
@@ -808,6 +809,41 @@ export async function explainTopic(topicId: number, style: 'simpler' | 'example'
   return { markdown: `_No AI provider is available right now, so here is the original text for this subtopic:_\n\n${text}`, generator: 'offline' };
 }
 
+// ---------------------------------------------------------------- recall check
+function parseFeedback(raw: string | null | undefined): AI.RecallFeedback | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as AI.RecallFeedback;
+  } catch {
+    return null;
+  }
+}
+
+/** AI looks for holes and misconceptions in the learner's brain dump (AI only: no offline guesswork). */
+export async function checkRecall(topicId: number, textIn: unknown) {
+  const t = getTopic(topicId);
+  if (t.phase !== 'recall') throw new HttpError(409, 'This subtopic is past the recall step.');
+  const text = String(textIn ?? '').trim().slice(0, 5000);
+  if (text.split(/\s+/).filter(Boolean).length < 3) throw new HttpError(400, 'Write down a little more of what you remember first (a few words at least).');
+  if (!aiEnabled()) throw new HttpError(503, 'Checking your recall needs an AI provider. Add your Gemini key in Settings → AI, then try again.');
+  const lesson = t.lesson ? (JSON.parse(t.lesson) as AI.Lesson) : null;
+  let fb: AI.RecallFeedback;
+  try {
+    fb = await AI.withRetry('recall-check', () =>
+      AI.recallCheckAI(
+        { title: t.title, points: pointsOf(t.id).map((p) => ({ id: p.id, label: p.label, text: p.text })), summary: JSON.parse(t.summary ?? '[]'), keyTerms: lesson?.key_terms ?? [] },
+        pagesOf(t),
+        text,
+      ),
+    );
+  } catch (e) {
+    console.warn('[savant] recall check failed', e instanceof Error ? e.message : e);
+    throw new HttpError(503, AI.aiFailMessage(e));
+  }
+  db.prepare('UPDATE savant_topics SET recall_text = ?, recall_feedback = ? WHERE id = ?').run(text, JSON.stringify(fb), t.id);
+  return fb;
+}
+
 // ---------------------------------------------------------------- views
 function itemView(c: Course, it: Item, current: Topic | null) {
   const q = getQuestion(it.question_id);
@@ -985,7 +1021,16 @@ async function activeStep(c: Course): Promise<unknown | null> {
         model: cur.model ?? null,
       };
     case 'recall':
-      return { kind: 'recall', topicId: cur.id, title: cur.title, summary: JSON.parse(cur.summary ?? '[]'), points: pointsOf(cur.id).map((p) => p.label), draft: cur.recall_text ?? '' };
+      return {
+        kind: 'recall',
+        topicId: cur.id,
+        title: cur.title,
+        summary: JSON.parse(cur.summary ?? '[]'),
+        points: pointsOf(cur.id).map((p) => p.label),
+        draft: cur.recall_text ?? '',
+        feedback: parseFeedback(cur.recall_feedback),
+        aiAvailable: aiEnabled(),
+      };
     case 'quiz':
       return questionStep(c, 'quiz', cur);
     case 'review':
@@ -1179,7 +1224,7 @@ export async function advance(courseId: number, action: string, body: { text?: s
         db.prepare('DELETE FROM questions WHERE savant_point_id IN (SELECT id FROM savant_points WHERE topic_id = ?)').run(t.id);
         db.prepare('DELETE FROM savant_points WHERE topic_id = ?').run(t.id);
         db.prepare(
-          "UPDATE savant_topics SET prep = 'none', prep_error = NULL, phase = 'pretest', lesson = NULL, summary = NULL, lesson_seen = 0, tested_out = 0, round = 0, recall_text = NULL, model = NULL WHERE id = ?",
+          "UPDATE savant_topics SET prep = 'none', prep_error = NULL, phase = 'pretest', lesson = NULL, summary = NULL, lesson_seen = 0, tested_out = 0, round = 0, recall_text = NULL, recall_feedback = NULL, model = NULL WHERE id = ?",
         ).run(t.id);
       })();
       ensurePrepared(t.id);

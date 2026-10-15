@@ -31,7 +31,7 @@ import {
   type Provider,
 } from './llm.ts';
 import { generateDocAI } from './ai.ts';
-import { advance, answerItem, courseView, createCourse, deleteCourse, explainTopic, listCourses, mergeTopicWithNext, removeTopic, renameTopic, resumeStaleSavant, savantDue } from './savant.ts';
+import { advance, answerItem, checkRecall, courseView, createCourse, deleteCourse, explainTopic, listCourses, mergeTopicWithNext, removeTopic, renameTopic, resumeStaleSavant, savantDue } from './savant.ts';
 import { offlineGuide, offlineSummary } from './heuristic.ts';
 import {
   allCards,
@@ -858,6 +858,7 @@ app.delete(
     return { ok: true };
   }),
 );
+app.post('/api/savant/topics/:id/recall-check', h((req) => checkRecall(idParam(req), req.body?.text)));
 app.post('/api/savant/topics/:id/explain', h((req) => explainTopic(idParam(req), req.body?.style === 'example' ? 'example' : 'simpler')));
 
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));

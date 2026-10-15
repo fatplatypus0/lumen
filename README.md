@@ -83,6 +83,11 @@ To check the fallback logic yourself: run `npx tsx scripts/mock-llm.ts 4010` (a 
 - **Server:** Node + Express 5, better-sqlite3, pdfjs-dist (text extraction), pdf-lib (cutting), ts-fsrs.
 - **Web:** React 19 + React Router 7, Tailwind CSS 4, pdf.js rendering, react-markdown.
 
+## Savant Mode: AI recall check
+
+At the **Recall** step you write down everything you remember, then press **Check my recall**. The AI (your configured provider, never an offline guess) grades it against the lesson's learning points and the source pages and shows:
+your score per point (right / partly / missing / wrong), every mistake quoted from what you wrote with the correction and why it's a common mix-up, the facts you left out, and one thing to focus on before the quiz. The feedback is saved, so a reload keeps it. You can add more and re-check, or skip to the plain summary. If the AI is down you get a clear error and can still see the summary.
+
 ## Tests
 
 `python3 scripts/ui_smoke.py` runs an end-to-end browser check. It starts from the first-run "sample" button, **clicks every reachable link on every main page** and fails on any "page not found", then checks practice, flashcards, cutting (asserting the exact page count of the result), the standalone cutter, tests, guides and a mobile viewport. `scripts/savant_api_test.py` and `scripts/savant_ui_test.py` cover Savant Mode end to end (run them against a throwaway server on :3100). It needs `pip install playwright && playwright install chromium`, and the server must be running.

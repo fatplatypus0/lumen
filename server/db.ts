@@ -255,6 +255,7 @@ addColumn('savant_topics', 'model', 'TEXT'); // which provider/model wrote the l
 addColumn('materials', 'beat', 'INTEGER'); // ms timestamp of the last sign of life from the job working on it
 addColumn('materials', 'chunks_done', 'TEXT'); // JSON array of chunk indexes already turned into questions
 addColumn('savant_topics', 'prep_started', 'INTEGER');
+addColumn('savant_topics', 'recall_feedback', 'TEXT'); // JSON: AI check of the recall brain dump
 addColumn('savant_courses', 'outline_started', 'INTEGER');
 
 export function getSetting(key: string): string | undefined {

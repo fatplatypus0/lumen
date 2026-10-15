@@ -91,6 +91,23 @@ while v["step"]["kind"] == "pretest":
 check(v["step"]["kind"] == "lesson" and len(v["step"]["lesson"]["sections"]) >= 1, f"lesson after {pre} pre-questions ({len(v['step']['lesson']['sections'])} segments)")
 v = api(f"/savant/{cid}/advance", {"action": "lesson-done"})
 check(v["step"]["kind"] == "recall" and len(v["step"]["summary"]) > 0, "recall step has a summary")
+# AI recall check: finds holes / mistakes in the brain dump (needs an AI provider; the mock grades by position)
+rs = v["step"]
+if rs.get("aiAvailable"):
+    try:
+        api(f"/savant/topics/{rs['topicId']}/recall-check", {"text": "cells"})
+        check(False, "too-short recall is rejected")
+    except RuntimeError as e:
+        check("-> 400" in str(e), "too-short recall is rejected (400)")
+    fb = api(f"/savant/topics/{rs['topicId']}/recall-check", {"text": "the nucleus builds proteins and cells are the basic unit"})
+    check(len(fb["points"]) == len(rs["points"]), f"recall check covers every point ({len(fb['points'])})")
+    check(sum(fb["counts"].values()) == len(fb["points"]) and 0 <= fb["score"] <= 1, f"counts add up, score {fb['score']:.2f}")
+    check(fb["overall"] and fb["model"], f"overall verdict + model ({fb['model']})")
+    check(all(e["you_wrote"] and e["correction"] for e in fb["errors"]), f"{len(fb['errors'])} mistake(s) with corrections")
+    v = step(cid)
+    check(v["step"]["feedback"] and v["step"]["feedback"]["score"] == fb["score"] and v["step"]["draft"].startswith("the nucleus"), "feedback + answer saved on the step (survives reload)")
+else:
+    print("  - AI off: recall check skipped")
 v = api(f"/savant/{cid}/advance", {"action": "recall-done", "text": "cells are the basic unit"})
 check(v["step"]["kind"] == "question", f"round 1 starts: {v['step']['total']} questions, {v['step']['points']} points")
 check(5 <= v["step"]["total"] <= 17, "round size within 5–15 (+ up to 2 review)")

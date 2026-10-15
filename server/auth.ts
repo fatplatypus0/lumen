@@ -49,6 +49,8 @@ const OPEN = new Set(['/api/session', '/api/login', '/api/logout', '/api/health'
 
 export function requireAuth(req: Request, res: Response, next: NextFunction) {
   if (!req.path.startsWith('/api/') || OPEN.has(req.path)) return next();
+  // the theme isn't private: reading it lets the sign-in screen show the user's colours (changing it still needs a session)
+  if (req.method === 'GET' && req.path === '/api/appearance') return next();
   if (authMissing) return res.status(503).json({ error: 'Lumen is locked: set LUMEN_PASSWORD in your Vercel project (Settings → Environment Variables), then redeploy.', code: 'NO_PASSWORD' });
   if (!isAuthed(req)) return res.status(401).json({ error: 'Please sign in.', code: 'AUTH' });
   next();
