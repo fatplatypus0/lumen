@@ -104,6 +104,20 @@ with sync_playwright() as pw:
 
     expect(page.get_by_text("Without looking back")).to_be_visible()
     page.locator("textarea").fill("Cells are the basic unit of life. Prokaryotes have no nucleus.")
+    # look back at Guess / Learn from Recall, then return with the typed text intact
+    page.get_by_role("navigation", name="Subtopic steps").get_by_role("button", name="Guess", exact=True).click()
+    expect(page.get_by_text("Your guesses before the lesson")).to_be_visible(timeout=10000)
+    ok(page.get_by_role("navigation", name="Subtopic steps").get_by_role("button", name="Master", exact=True).is_disabled(), "steps ahead stay locked while looking back")
+    page.screenshot(path=f"{SHOTS}/07a-lookback-guess.png", full_page=True)
+    page.get_by_role("navigation", name="Subtopic steps").get_by_role("button", name="Learn", exact=True).click()
+    expect(page.get_by_text("Looking back at Learn.")).to_be_visible()
+    page.keyboard.press("Enter")  # live-step shortcuts must be off while looking back
+    page.wait_for_timeout(300)
+    ok(page.get_by_text("Looking back at Learn.").is_visible(), "Enter doesn't trigger the hidden live step")
+    page.screenshot(path=f"{SHOTS}/07b-lookback-learn.png", full_page=True)
+    page.get_by_role("button", name="Back to Recall").first.click()
+    expect(page.get_by_text("Without looking back")).to_be_visible()
+    ok(page.locator("textarea").input_value().startswith("Cells are the basic unit"), "typed recall kept after looking back")
     if page.get_by_role("button", name="Check my recall").count():
         # AI checks the brain dump: score, mistakes, point-by-point holes, focus tip
         page.get_by_role("button", name="Check my recall").click()
@@ -215,7 +229,11 @@ with sync_playwright() as pw:
     expect(page.get_by_text("Chapter check · results")).to_be_visible()
     page.screenshot(path=f"{SHOTS}/14-finale-results.png")
     page.get_by_role("button", name="Fix the 1 I missed").click()
-    expect(page.get_by_text("Fix what you missed")).to_be_visible()
+    # a point already missed twice gets a re-teach card first (depends on which point the shuffle made us miss)
+    expect(page.get_by_text("Fix what you missed").or_(page.get_by_text("Let’s look at this differently"))).to_be_visible(timeout=10000)
+    if page.get_by_text("Let’s look at this differently").count():
+        page.get_by_role("button", name="Got it, try a new question").click()
+        expect(page.get_by_text("Fix what you missed")).to_be_visible(timeout=10000)
     st = api(f"/savant/{cid}")["step"]
     if st["kind"] == "question":
         answer_in_ui(page, st["item"]["question"]["id"], True)

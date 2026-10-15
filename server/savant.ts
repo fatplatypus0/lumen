@@ -844,6 +844,48 @@ export async function checkRecall(topicId: number, textIn: unknown) {
   return fb;
 }
 
+// ---------------------------------------------------------------- look back at finished steps
+const PHASE_ORDER: Record<Topic['phase'], number> = { pretest: 0, lesson: 1, recall: 2, quiz: 3, review: 3, done: 4 };
+
+/** Read-only replay of the steps a learner has already passed (Guess / Learn / Recall). Never unlocks a step ahead. */
+export function topicReview(topicId: number) {
+  const t = getTopic(topicId);
+  if (t.status === 'locked') throw new HttpError(403, 'This subtopic is still locked.');
+  const c = getCourse(t.course_id);
+  if (c.mode === 'finale') throw new HttpError(409, 'Finish the chapter check first, then you can look back.');
+  const reached = t.status === 'mastered' ? 4 : PHASE_ORDER[t.phase];
+  // test-out in progress: the lesson stays closed until they've seen it (otherwise the test-out is pointless)
+  const lessonOpen = t.status === 'mastered' || (reached >= 1 && !(t.tested_out && !t.lesson_seen));
+  const guesses =
+    reached >= 1
+      ? itemsOf(c.id, 'pre', t.id)
+          .filter((i) => i.answered_at)
+          .map((i) => {
+            const q = getQuestion(i.question_id);
+            const p = JSON.parse(q.payload) as QuestionPayload;
+            return {
+              itemId: i.id,
+              question: { ...publicQuestion(q), concept: null },
+              response: i.response ? (JSON.parse(i.response) as Response) : null,
+              reveal: { ...reveal(q, p), correct: i.correct === 1, score: i.score ?? 0, feedback: i.feedback ?? undefined, concept: null },
+            };
+          })
+      : null;
+  const recallOpen = reached >= 3 || (t.status === 'mastered' && !!t.summary);
+  return {
+    topicId: t.id,
+    title: t.title,
+    reached,
+    testedOut: !!t.tested_out,
+    guesses,
+    lesson: lessonOpen && t.lesson ? JSON.parse(t.lesson) : null,
+    page_from: t.page_from,
+    page_to: t.page_to,
+    model: t.model ?? null,
+    recall: recallOpen ? { text: t.recall_text ?? '', feedback: parseFeedback(t.recall_feedback), summary: JSON.parse(t.summary ?? '[]') as string[] } : null,
+  };
+}
+
 // ---------------------------------------------------------------- views
 function itemView(c: Course, it: Item, current: Topic | null) {
   const q = getQuestion(it.question_id);
@@ -879,6 +921,7 @@ function topicView(t: Topic) {
     pointsOk: pts.filter((p) => p.state === 'ok').length,
     round: t.round,
     tested_out: !!t.tested_out,
+    lesson_seen: !!t.lesson_seen,
   };
 }
 

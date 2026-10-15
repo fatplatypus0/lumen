@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Md, Rich } from '../../components/Rich';
-import { ArrowRight, BookOpen, Check, CornerDownRight, Lock, Merge, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
-import { api, pct, type Question, type RecallFeedback, type RecallStatus, type Response, type Reveal, type SavantAnswer, type SavantItem, type SavantStep, type SavantTopic, type SavantView } from '../../api';
+import { ArrowLeft, ArrowRight, BookOpen, Check, CornerDownRight, History, Lock, Merge, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
+import { api, pct, type Question, type RecallFeedback, type RecallStatus, type SavantReview, type Response, type Reveal, type SavantAnswer, type SavantItem, type SavantStep, type SavantTopic, type SavantView } from '../../api';
 import { paths } from '../../paths';
 import { Button, Indeterminate, Loading, Meter, Modal, btn, useToast, ask as confirmDialog } from '../../components/ui';
 import { QuestionView, isAnswered } from '../../components/QuestionView';
@@ -18,6 +18,9 @@ const PHASES = [
   { id: 'recall', label: 'Recall' },
   { id: 'quiz', label: 'Master' },
 ] as const;
+/** True while the learner looks back at a finished step: the live step stays mounted (hidden) so nothing typed is lost, but its keys are off. */
+const REVIEWING = { current: false };
+type Review = { topicId: number; tab: 0 | 1 | 2 };
 const phaseIndex = (p: SavantTopic['phase']) => (p === 'pretest' ? 0 : p === 'lesson' ? 1 : p === 'recall' ? 2 : p === 'done' ? 4 : 3);
 const cleanTitle = (t: string) => t.replace(/^\d+(\.\d+)*\.?\s+/, '');
 const md = (s: string) => <Md components={{ a: ({ children }) => <span>{children}</span> }}>{s}</Md>;
@@ -29,6 +32,8 @@ export default function SavantCourse() {
   const [view, setView] = useState<SavantView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [review, setReview] = useState<Review | null>(null);
+  REVIEWING.current = !!review;
   const top = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -54,8 +59,14 @@ export default function SavantCourse() {
 
   const stepKey = view ? keyOf(view.step) : '';
   useEffect(() => {
+    setReview(null); // progress moved on: always show the live step
     top.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }, [stepKey]);
+  const reviewKey = review ? `${review.topicId}-${review.tab}` : '';
+  useEffect(() => {
+    if (reviewKey) top.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, [reviewKey]);
+  useEffect(() => () => void (REVIEWING.current = false), []);
 
   const act: Act = useCallback(
     async (action, extra = {}) => {
@@ -87,7 +98,21 @@ export default function SavantCourse() {
   const { course, topics, step } = view;
   const current = topics.find((t) => t.status === 'current') ?? null;
   const offset = (course.material?.page_from ?? 1) - 1;
-  const ctx: Ctx = { deckId: deck.id, materialId: course.material_id, offset, act, busy, load, topics, current, offline: course.generator === 'offline' };
+  const finale = course.mode === 'finale';
+  const ctx: Ctx = {
+    deckId: deck.id,
+    materialId: course.material_id,
+    offset,
+    act,
+    busy,
+    load,
+    topics,
+    current,
+    offline: course.generator === 'offline',
+    review: finale ? null : review,
+    openReview: setReview,
+    finale,
+  };
   const showMap = !['outlining', 'outline', 'error'].includes(step.kind);
 
   return (
@@ -102,7 +127,10 @@ export default function SavantCourse() {
       <div className={showMap ? 'grid gap-10 lg:grid-cols-[250px_minmax(0,1fr)]' : ''}>
         {showMap && <ChapterMap view={view} ctx={ctx} />}
         <main key={stepKey} className="rise min-w-0">
-          <StepView step={step} ctx={ctx} view={view} />
+          {ctx.review && <TopicReview key={ctx.review.topicId} ctx={ctx} review={ctx.review} />}
+          <div hidden={!!ctx.review}>
+            <StepView step={step} ctx={ctx} view={view} />
+          </div>
         </main>
       </div>
     </div>
@@ -119,6 +147,9 @@ interface Ctx {
   topics: SavantTopic[];
   current: SavantTopic | null;
   offline: boolean;
+  review: Review | null; // looking back at a finished step
+  openReview: (r: Review | null) => void;
+  finale: boolean; // chapter check running: no looking back
 }
 
 function keyOf(s: SavantStep): string {
@@ -188,7 +219,18 @@ function ChapterMap({ view, ctx }: { view: SavantView; ctx: Ctx }) {
                     {t.status === 'mastered' ? <Check className="size-3" strokeWidth={3} /> : t.status === 'locked' ? <Lock className="size-2.5" /> : t.idx + 1}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <div className={`text-[13px] leading-snug ${isCur ? 'font-semibold text-ink' : t.status === 'mastered' ? 'text-ink-2' : 'text-muted'}`}>{t.title}</div>
+                    {(t.status === 'mastered' || (isCur && ctx.review)) && !ctx.finale ? (
+                      <button
+                        type="button"
+                        className={`text-left text-[13px] leading-snug underline-offset-2 hover:underline ${isCur ? 'font-semibold text-ink' : ctx.review?.topicId === t.id ? 'font-semibold text-ink' : 'text-ink-2'}`}
+                        title={isCur ? 'Back to where you are' : 'Look back at this subtopic'}
+                        onClick={() => ctx.openReview(isCur ? null : { topicId: t.id, tab: 1 })}
+                      >
+                        {t.title}
+                      </button>
+                    ) : (
+                      <div className={`text-[13px] leading-snug ${isCur ? 'font-semibold text-ink' : t.status === 'mastered' ? 'text-ink-2' : 'text-muted'}`}>{t.title}</div>
+                    )}
                     <div className="mt-0.5 text-[11.5px] text-faint">
                       {isCur ? (
                         <span className="text-ink-2">
@@ -227,10 +269,16 @@ function ChapterMap({ view, ctx }: { view: SavantView; ctx: Ctx }) {
 }
 
 // ================================================================= header for subtopic steps
-function TopicHeader({ ctx, phase, right }: { ctx: Ctx; phase?: SavantTopic['phase']; right?: ReactNode }) {
-  const t = ctx.current;
+function TopicHeader({ ctx, topic, right }: { ctx: Ctx; topic?: SavantTopic; right?: ReactNode }) {
+  const t = topic ?? ctx.current;
   if (!t) return null;
-  const pi = phaseIndex(phase ?? t.phase);
+  const mastered = t.status === 'mastered';
+  const live = mastered ? 4 : phaseIndex(t.phase); // how far this subtopic has got (4 = all done)
+  const liveTab = Math.min(live, 3);
+  const viewing = ctx.review?.topicId === t.id ? ctx.review.tab : null;
+  const selected = viewing ?? (mastered ? -1 : liveTab);
+  const lessonClosed = t.tested_out && !t.lesson_seen && !mastered; // test-out running: Learn/Recall stay closed
+  const canLookBack = (i: number) => !ctx.finale && i < 3 && i < live && !(lessonClosed && i > 0);
   return (
     <header className="mb-8">
       <div className="flex items-center gap-3">
@@ -240,21 +288,54 @@ function TopicHeader({ ctx, phase, right }: { ctx: Ctx; phase?: SavantTopic['pha
         <div className="ml-auto">{right}</div>
       </div>
       <h1 className="mt-1.5 font-serif text-[30px] font-[450] leading-[1.15] tracking-[-0.015em]">{cleanTitle(t.title)}</h1>
-      <ol className="mt-4 flex items-center gap-1.5 text-[12px]">
-        {PHASES.map((p, i) => (
-          <li key={p.id} className="flex items-center gap-1.5">
-            <span
-              className={`inline-flex h-6 items-center gap-1 rounded-full px-2.5 font-medium ${
-                i === pi ? 'bg-ink text-on-ink' : i < pi ? 'text-ink-2' : 'text-faint'
-              } ${t.tested_out && (i === 0 || i === 1 || i === 2) && pi === 3 ? 'line-through decoration-faint' : ''}`}
-            >
-              {i < pi && <Check className="size-3" strokeWidth={2.5} />}
-              {p.label}
-            </span>
-            {i < PHASES.length - 1 && <span className="h-px w-3 bg-line-strong" />}
-          </li>
-        ))}
-      </ol>
+      <nav aria-label="Subtopic steps">
+        <ol className="mt-4 flex flex-wrap items-center gap-1.5 text-[12px]">
+          {PHASES.map((p, i) => {
+            const isLive = !mastered && i === liveTab;
+            const back = canLookBack(i);
+            const clickable = back || (isLive && viewing !== null);
+            const done = i < live;
+            const ahead = !mastered && i > liveTab;
+            const struck = t.tested_out && i <= 2 && live === 3 && !back;
+            return (
+              <li key={p.id} className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={!clickable}
+                  aria-current={i === selected ? 'step' : undefined}
+                  title={
+                    ahead
+                      ? `Finish ${PHASES[liveTab].label} first`
+                      : isLive && viewing !== null
+                        ? 'Back to where you are'
+                        : back && i !== selected
+                          ? `Look back at ${p.label}`
+                          : undefined
+                  }
+                  onClick={() => ctx.openReview(isLive ? null : { topicId: t.id, tab: i as 0 | 1 | 2 })}
+                  className={`relative inline-flex h-7 items-center gap-1 rounded-full px-3 font-medium transition-colors disabled:cursor-default ${
+                    i === selected
+                      ? 'bg-ink text-on-ink'
+                      : isLive
+                        ? 'text-ink ring-1 ring-ink hover:bg-sunk'
+                        : clickable
+                          ? 'text-ink-2 hover:bg-sunk hover:text-ink'
+                          : done
+                            ? 'text-ink-2'
+                            : 'text-faint'
+                  } ${struck ? 'line-through decoration-faint' : ''}`}
+                >
+                  {done && !isLive && <Check className="size-3" strokeWidth={2.5} />}
+                  {ahead && <Lock className="size-2.5" />}
+                  {p.label}
+                  {isLive && viewing !== null && <span className="ml-0.5 size-1.5 rounded-full bg-mark-strong" aria-label="you are here" />}
+                </button>
+                {i < PHASES.length - 1 && <span className="h-px w-3 bg-line-strong" />}
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
     </header>
   );
 }
@@ -473,6 +554,7 @@ function useQuestionKeys(o: {
   ref.current = o;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (REVIEWING.current) return;
       const { q, response, setResponse, revealed, onEnter, onShiftEnter } = ref.current;
       if (!q || e.metaKey || e.ctrlKey || e.altKey) return;
       const el = e.target as HTMLElement;
@@ -594,8 +676,8 @@ function PretestStep({ step, ctx }: { step: StepOf<'pretest'>; ctx: Ctx }) {
 }
 
 // ================================================================= lesson (segmented, learner-paced)
-function LessonStep({ step, ctx }: { step: StepOf<'lesson'>; ctx: Ctx }) {
-  const L = step.lesson;
+type Lesson = StepOf<'lesson'>['lesson'];
+function lessonSegments(L: Lesson, ctx: Ctx): { key: string; node: ReactNode }[] {
   const segments: { key: string; node: ReactNode }[] = [];
   if (L.hook || L.key_terms.length)
     segments.push({
@@ -654,6 +736,11 @@ function LessonStep({ step, ctx }: { step: StepOf<'lesson'>; ctx: Ctx }) {
       ),
     });
 
+  return segments;
+}
+
+function LessonStep({ step, ctx }: { step: StepOf<'lesson'>; ctx: Ctx }) {
+  const segments = lessonSegments(step.lesson, ctx);
   const [shown, setShown] = useState(1);
   const [explain, setExplain] = useState<{ title: string; md: string | null } | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -664,6 +751,7 @@ function LessonStep({ step, ctx }: { step: StepOf<'lesson'>; ctx: Ctx }) {
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (REVIEWING.current) return;
       const el = e.target as HTMLElement;
       if (e.key !== 'Enter' || ['TEXTAREA', 'INPUT', 'BUTTON'].includes(el.tagName) || explain) return;
       e.preventDefault();
@@ -1148,6 +1236,7 @@ function QuestionStep({ step, ctx }: { step: StepOf<'question'>; ctx: Ctx }) {
 function ReteachStep({ step, ctx }: { step: StepOf<'reteach'>; ctx: Ctx }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (REVIEWING.current) return;
       if (e.key === 'Enter' && !['TEXTAREA', 'INPUT', 'BUTTON'].includes((e.target as HTMLElement).tagName)) {
         e.preventDefault();
         void ctx.act('reteach-done', { pointId: step.pointId });
@@ -1234,6 +1323,7 @@ function Mastered({ step, ctx }: { step: StepOf<'mastered'>; ctx: Ctx }) {
   const t = ctx.topics.find((x) => x.id === step.topicId);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (REVIEWING.current) return;
       if (e.key === 'Enter' && !['TEXTAREA', 'INPUT', 'BUTTON'].includes((e.target as HTMLElement).tagName)) {
         e.preventDefault();
         void ctx.act('next-topic');
@@ -1440,5 +1530,152 @@ function Done({ step, ctx, view }: { step: StepOf<'done'>; ctx: Ctx; view: Savan
         </section>
       )}
     </div>
+  );
+}
+
+// ================================================================= look back at a finished step (read-only)
+function TopicReview({ ctx, review }: { ctx: Ctx; review: Review }) {
+  const topic = ctx.topics.find((t) => t.id === review.topicId) ?? null;
+  const [data, setData] = useState<SavantReview | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let on = true;
+    api<SavantReview>(`/savant/topics/${review.topicId}/review`)
+      .then((d) => on && setData(d))
+      .catch((e: Error) => on && setErr(e.message));
+    return () => {
+      on = false;
+    };
+  }, [review.topicId]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('[role="dialog"]')) ctx.openReview(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [ctx]);
+  if (!topic) return null;
+
+  const isCurrent = topic.status === 'current';
+  const liveLabel = PHASES[Math.min(phaseIndex(topic.phase), 3)].label;
+  const backLabel = isCurrent ? `Back to ${liveLabel}` : ctx.current ? `Back to ${cleanTitle(ctx.current.title)}` : 'Back';
+  const tab = review.tab;
+  const avail = (i: number) => !!data && (i === 0 ? data.guesses !== null : i === 1 ? !!data.lesson : !!data.recall);
+  const prev = tab > 0 && avail(tab - 1) ? ((tab - 1) as 0 | 1) : null;
+  const next = tab < 2 && avail(tab + 1) ? ((tab + 1) as 1 | 2) : null;
+  const multi = !!data?.page_to && data.page_to !== data.page_from;
+  const pages = data?.page_from ? `${multi ? 'pp.' : 'p.'} ${data.page_from + ctx.offset}${multi ? `–${data.page_to! + ctx.offset}` : ''}` : '';
+
+  return (
+    <>
+      <TopicHeader
+        ctx={ctx}
+        topic={topic}
+        right={
+          data?.page_from ? (
+            <Link to={paths.file(ctx.deckId, ctx.materialId, { page: data.page_from })} className="inline-flex items-center gap-1.5 text-[12.5px] text-muted hover:text-ink">
+              <BookOpen className="size-3.5" /> Source {pages}
+            </Link>
+          ) : null
+        }
+      />
+      <div className="mb-8 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-line bg-paper px-4 py-3">
+        <History className="size-4 shrink-0 text-muted" />
+        <p className="min-w-0 flex-1 text-[13px] leading-snug text-ink-2">
+          <span className="font-semibold text-ink">Looking back at {PHASES[tab].label}.</span>{' '}
+          {isCurrent ? `Your place in ${liveLabel} is saved, including anything you’d typed.` : 'You’ve mastered this subtopic. This is just for review.'}
+        </p>
+        <Button variant="primary" size="sm" onClick={() => ctx.openReview(null)}>
+          {backLabel} <ArrowRight className="size-3.5" />
+        </Button>
+      </div>
+
+      {err ? (
+        <p className="rounded-lg bg-bad-bg px-4 py-3 text-[13.5px] text-bad">{err}</p>
+      ) : !data ? (
+        <Loading />
+      ) : tab === 0 ? (
+        <GuessReview data={data} ctx={ctx} />
+      ) : tab === 1 ? (
+        data.lesson ? (
+          <>
+            <div className="space-y-10">
+              {lessonSegments(data.lesson, ctx).map((sg) => (
+                <div key={sg.key}>{sg.node}</div>
+              ))}
+            </div>
+            {data.model && <p className="mt-8 text-[12px] text-faint">Written by {data.model}{pages ? `, only from ${pages}` : ''}</p>}
+          </>
+        ) : (
+          <ReviewEmpty>{data.testedOut ? 'You’re testing out of this subtopic, so the lesson opens only if you miss something.' : 'There’s no lesson to show yet.'}</ReviewEmpty>
+        )
+      ) : data.recall ? (
+        <RecallLookBack recall={data.recall} />
+      ) : (
+        <ReviewEmpty>You haven’t done the recall step for this subtopic.</ReviewEmpty>
+      )}
+
+      {data && (
+        <div className="mt-10 flex flex-wrap items-center gap-2 border-t border-line pt-6">
+          {prev !== null && (
+            <Button variant="ghost" onClick={() => ctx.openReview({ topicId: topic.id, tab: prev })}>
+              <ArrowLeft className="size-3.5" /> {PHASES[prev].label}
+            </Button>
+          )}
+          {next !== null && (
+            <Button variant="secondary" onClick={() => ctx.openReview({ topicId: topic.id, tab: next })}>
+              {PHASES[next].label} <ArrowRight className="size-3.5" />
+            </Button>
+          )}
+          <Button variant="primary" className="ml-auto" onClick={() => ctx.openReview(null)}>
+            {backLabel} <ArrowRight className="size-3.5" />
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function ReviewEmpty({ children }: { children: ReactNode }) {
+  return <div className="rounded-xl border border-dashed border-line-strong px-6 py-10 text-center text-[14px] text-muted">{children}</div>;
+}
+
+function GuessReview({ data, ctx }: { data: SavantReview; ctx: Ctx }) {
+  const g = data.guesses ?? [];
+  if (!g.length) return <ReviewEmpty>{data.testedOut ? 'No guesses here: you chose “I already know this, test me”.' : 'No guesses were saved for this subtopic.'}</ReviewEmpty>;
+  const right = g.filter((x) => x.reveal.correct).length;
+  return (
+    <>
+      <h2 className="font-serif text-[22px]">Your guesses before the lesson</h2>
+      <p className="mt-1 text-[13.5px] text-muted">
+        {right} of {g.length} right. These never counted. Compare what you guessed with what you know now.
+      </p>
+      <div className="mt-6 space-y-6">
+        {g.map((x, i) => (
+          <div key={x.itemId} className="rounded-xl border border-line bg-surface p-5">
+            <QuestionView q={x.question} deckId={ctx.deckId} response={x.response} onChange={() => {}} reveal={x.reveal} size="md" number={i + 1} />
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function RecallLookBack({ recall }: { recall: NonNullable<SavantReview['recall']> }) {
+  const fb = recall.feedback && recall.feedback.text === recall.text ? recall.feedback : null;
+  return (
+    <>
+      <h2 className="font-serif text-[22px]">What you remembered</h2>
+      {recall.text ? (
+        <blockquote className="mt-4 whitespace-pre-wrap rounded-xl border border-line bg-surface px-5 py-4 font-serif text-[16px] leading-relaxed text-ink-2">{recall.text}</blockquote>
+      ) : (
+        <p className="mt-2 text-[13.5px] text-muted">You didn’t write anything down for this one.</p>
+      )}
+      {fb && <RecallReport fb={fb} />}
+      <div className="mt-8">
+        <div className="eyebrow">Summary · what you must remember</div>
+        <SummaryList items={recall.summary} />
+      </div>
+    </>
   );
 }

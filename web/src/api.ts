@@ -344,6 +344,7 @@ export interface SavantTopic {
   pointsOk: number;
   round: number;
   tested_out: boolean;
+  lesson_seen: boolean;
 }
 export interface SavantItem {
   id: number;
@@ -434,4 +435,18 @@ export interface RecallFeedback {
   model: string;
   checkedAt: string;
   text: string;
+}
+
+/** Read-only look back at the Guess / Learn / Recall steps already passed for a subtopic. */
+export interface SavantReview {
+  topicId: number;
+  title: string;
+  reached: number; // 0 guess · 1 learn · 2 recall · 3 master · 4 mastered
+  testedOut: boolean;
+  guesses: { itemId: number; question: Question; response: Response | null; reveal: Reveal }[] | null;
+  lesson: Extract<SavantStep, { kind: 'lesson' }>['lesson'] | null;
+  page_from: number | null;
+  page_to: number | null;
+  model: string | null;
+  recall: { text: string; feedback: RecallFeedback | null; summary: string[] } | null;
 }

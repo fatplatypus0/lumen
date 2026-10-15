@@ -91,6 +91,16 @@ while v["step"]["kind"] == "pretest":
 check(v["step"]["kind"] == "lesson" and len(v["step"]["lesson"]["sections"]) >= 1, f"lesson after {pre} pre-questions ({len(v['step']['lesson']['sections'])} segments)")
 v = api(f"/savant/{cid}/advance", {"action": "lesson-done"})
 check(v["step"]["kind"] == "recall" and len(v["step"]["summary"]) > 0, "recall step has a summary")
+# look back at finished steps (read-only), never ahead
+rv = api(f"/savant/topics/{v['step']['topicId']}/review")
+check(rv["guesses"] is not None and len(rv["guesses"]) == pre and all("reveal" in g for g in rv["guesses"]), f"look back: {len(rv['guesses'])} guesses with answers")
+check(rv["lesson"] and len(rv["lesson"]["sections"]) >= 1, "look back: full lesson available during recall")
+check(rv["recall"] is None, "look back: recall/summary not exposed before it's done")
+locked = [t for t in v["topics"] if t["status"] == "locked"][0]
+try:
+    api(f"/savant/topics/{locked['id']}/review"); check(False, "locked subtopic can't be reviewed")
+except RuntimeError as e:
+    check("-> 403" in str(e), "locked subtopic can't be reviewed (403)")
 # AI recall check: finds holes / mistakes in the brain dump (needs an AI provider; the mock grades by position)
 rs = v["step"]
 if rs.get("aiAvailable"):
