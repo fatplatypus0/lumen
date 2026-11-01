@@ -157,7 +157,8 @@ async function processMaterial(id: number) {
       db.prepare('DELETE FROM pages WHERE material_id = ?').run(id);
       const ins = db.prepare('INSERT INTO pages(material_id, page_no, text) VALUES (?,?,?)');
       texts.forEach((t, i) => ins.run(id, i + 1, t));
-      if (m.kind === 'text') db.prepare('UPDATE materials SET page_count = ? WHERE id = ?').run(texts.length, id);
+      // Text files always; PDFs too when upload-time counting failed (damaged file).
+      if (m.kind === 'text' || m.page_count == null) db.prepare('UPDATE materials SET page_count = ? WHERE id = ?').run(texts.length, id);
     })();
   }
 
