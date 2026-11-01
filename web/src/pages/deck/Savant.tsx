@@ -137,7 +137,9 @@ export default function Savant() {
             {!courses ? (
               <Loading />
             ) : courses.length === 0 ? (
-              <p className="py-10 text-center text-[13.5px] text-muted">No chapters yet. Pick pages on the right to start your first one.</p>
+              <div className="rounded-xl border border-dashed border-line-strong px-5 py-10 text-center text-[13px] leading-relaxed text-muted">
+                No chapters yet. Pick a page range on the right — Savant walks you through it step by step until you can explain it back.
+              </div>
             ) : (
               <ul className="divide-y divide-line">
                 {courses.map((c) => (

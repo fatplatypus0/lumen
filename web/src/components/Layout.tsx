@@ -15,6 +15,8 @@ import { useMainScrolled } from '../motion';
  * scrolling down one page and clicking a link lands you mid-page on the next one.
  * Forward navigations scroll to the top; Back/Forward restore the position you left.
  */
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iP/.test(navigator.platform);
+
 function useScrollRestore(ref: RefObject<HTMLElement | null>) {
   const loc = useLocation();
   const navType = useNavigationType();
@@ -139,7 +141,7 @@ export function Layout() {
             {settings && (
               <Link
                 to={paths.settings()}
-                className="hidden items-center gap-2 rounded-md px-2 py-1 text-[12px] text-muted hover:text-ink sm:flex"
+                className="hidden items-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] text-faint transition hover:text-ink lg:flex"
                 title={
                   settings.ai
                     ? `AI: ${settings.llm_model}${settings.providers.filter((p) => p.usable).length > 1 ? ` (+${settings.providers.filter((p) => p.usable).length - 1} fallback)` : ''}`
@@ -150,10 +152,21 @@ export function Layout() {
                 {settings.ai && settings.llm_model ? `AI · ${modelFamily(settings.llm_model)}` : 'Offline mode'}
               </Link>
             )}
+            {/* visible affordance for the palette — the app's best navigation was hiding behind an icon */}
             <button
               type="button"
               onClick={() => window.dispatchEvent(new Event('lumen-palette'))}
-              className="rounded-md p-2 text-muted transition hover:text-ink"
+              className="hidden items-center gap-2 rounded-lg border border-line bg-surface py-1.5 pl-2.5 pr-1.5 text-[12.5px] text-muted shadow-xs transition hover:border-line-strong hover:text-ink md:flex"
+              aria-label="Search decks and actions (Ctrl+K)"
+            >
+              <Search className="size-3.5" strokeWidth={1.75} />
+              Search
+              <kbd className="kbd">{IS_MAC ? '⌘K' : 'Ctrl K'}</kbd>
+            </button>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new Event('lumen-palette'))}
+              className="rounded-md p-2 text-muted transition hover:text-ink md:hidden"
               aria-label="Search decks and actions (Ctrl+K)"
               title="Jump anywhere · Ctrl+K"
             >
