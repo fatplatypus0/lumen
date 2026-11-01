@@ -241,7 +241,7 @@ export function RecallReport({ fb }: { fb: RecallFeedback }) {
       </section>
 
       {fb.focus && (
-        <section className="rounded-xl border-l-2 border-mark-strong bg-paper px-5 py-4">
+        <section className="rounded-xl border border-line border-l-2 border-l-mark-strong bg-surface px-5 py-4 shadow-xs">
           <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">Before the quiz, focus on</div>
           <p className="mt-1 text-[15px] leading-relaxed text-ink">
             <Rich text={fb.focus} />
