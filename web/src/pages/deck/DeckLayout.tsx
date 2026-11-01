@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'reac
 import { MoreHorizontal } from 'lucide-react';
 import { api, isBusy, type DeckDetail } from '../../api';
 import { paths } from '../../paths';
-import { Indeterminate, Loading, Menu, btn, useToast, ask } from '../../components/ui';
+import { Indeterminate, Loading, Menu, Skeleton, btn, useToast, ask } from '../../components/ui';
 import { useTitle } from '../../title';
 
 const SECTIONS: Record<string, string> = {
@@ -63,7 +63,25 @@ export default function DeckLayout() {
         </Link>
       </div>
     );
-  if (!deck) return <Loading />;
+  if (!deck)
+    return (
+      <div className="flex min-h-full flex-col">
+        <div className="shrink-0 border-b border-line">
+          <div className="mx-auto max-w-6xl px-5 md:px-8">
+            <div className="pt-7">
+              <div className="text-[12.5px] text-muted">Library /</div>
+              <Skeleton className="mt-2 h-9 w-72 max-w-full" />
+            </div>
+            <div className="mt-5 flex gap-6 pb-2.5">
+              {['w-16', 'w-12', 'w-14', 'w-20', 'w-10', 'w-12', 'w-14'].map((w, i) => (
+                <Skeleton key={i} className={`h-4 ${w}`} />
+              ))}
+            </div>
+          </div>
+        </div>
+        <Loading />
+      </div>
+    );
 
   const busy = deck.materials.filter(isBusy);
   const viewer = /\/sources\/\d+/.test(loc.pathname);

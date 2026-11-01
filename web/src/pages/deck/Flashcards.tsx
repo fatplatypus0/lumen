@@ -93,12 +93,14 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
   const [flipped, setFlipped] = useState(false);
   const [done, setDone] = useState(0);
   const [practice, setPractice] = useState(false);
+  const [undoId, setUndoId] = useState<number | null>(null); // last rated card — one level of undo, like Anki
 
   const load = useCallback(
     async (everything = false) => {
       setQueue(null);
       setDone(0);
       setFlipped(false);
+      setUndoId(null);
       setPractice(everything);
       const cards = await api<Flashcard[]>(`/decks/${deckId}/cards?mode=${everything ? 'all' : 'due'}${materialId ? `&materialId=${materialId}` : ''}`);
       setQueue(everything ? cards.filter((c) => c.enabled).sort(() => Math.random() - 0.5) : cards);
@@ -117,6 +119,7 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
         const updated = await api<Flashcard>(`/cards/${card.id}/review`, { body: { rating } });
         setFlipped(false);
         setDone((d) => d + 1);
+        setUndoId(card.id);
         setQueue((q) => {
           if (!q) return q;
           const rest = q.slice(1);
@@ -134,6 +137,22 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
     [card, onReviewed, toast],
   );
 
+  // A mis-tapped rating shouldn't wreck a card's schedule: restore the previous state
+  // server-side and put the card back on top of the queue.
+  const undo = useCallback(async () => {
+    if (!undoId) return;
+    try {
+      const restored = await api<Flashcard>(`/cards/${undoId}/unreview`, { body: {} });
+      setQueue((q) => [restored, ...(q ?? []).filter((c) => c.id !== restored.id)]);
+      setDone((d) => Math.max(0, d - 1));
+      setFlipped(false);
+      setUndoId(null);
+      onReviewed();
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    }
+  }, [undoId, onReviewed, toast]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement).tagName)) return;
@@ -142,11 +161,12 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
         setFlipped((f) => !f);
         return;
       }
+      if (e.key.toLowerCase() === 'u') return void undo();
       if (flipped && ['1', '2', '3', '4'].includes(e.key)) void rate(Number(e.key) as 1 | 2 | 3 | 4);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [flipped, rate]);
+  }, [flipped, rate, undo]);
 
   if (empty) return <Empty title="No flashcards yet">Cards are made automatically from your sources. You can also write your own under “All cards”.</Empty>;
   if (!queue) return <Loading />;
@@ -160,6 +180,11 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
             <Link to={paths.practice(deckId)} className={btn('primary')}>
               Go to practice
             </Link>
+            {undoId && (
+              <Button variant="ghost" onClick={() => void undo()}>
+                Undo last rating
+              </Button>
+            )}
           </>
         }
       >
@@ -180,6 +205,14 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
         <span>
           {practice ? 'Practice round' : 'Due today'} · <span className="text-ink">{queue.length}</span> left
           {done > 0 && <> · {done} done</>}
+          {undoId && (
+            <>
+              {' · '}
+              <button type="button" onClick={() => void undo()} className="font-medium text-muted underline decoration-line underline-offset-2 hover:text-ink" title="Undo last rating (U)">
+                Undo
+              </button>
+            </>
+          )}
         </span>
         <Status label={card.stage} />
       </div>

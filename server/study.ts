@@ -242,6 +242,7 @@ interface CardRow {
   stability: number;
   reps: number;
   enabled: number;
+  undo: string | null;
 }
 
 function parseCard(json: string): Card {
@@ -323,17 +324,39 @@ export function reviewCard(cardId: number, rating: number) {
   // badly-formed card or a misunderstood concept — more repetitions won't fix it. Suspend it and
   // tell the student, instead of letting it silently eat minutes every day.
   const leech = rating === Rating.Again && (card.lapses ?? 0) >= LEECH_LAPSES && c.enabled === 1;
-  db.prepare('UPDATE cards SET fsrs = ?, due = ?, state = ?, stability = ?, reps = ?, enabled = ? WHERE id = ?').run(
+  // Snapshot the pre-review scheduling state so a mis-tapped rating can be undone (one level).
+  const undo = JSON.stringify({ fsrs: c.fsrs, due: c.due, state: c.state, stability: c.stability, reps: c.reps, enabled: c.enabled });
+  db.prepare('UPDATE cards SET fsrs = ?, due = ?, state = ?, stability = ?, reps = ?, enabled = ?, undo = ? WHERE id = ?').run(
     JSON.stringify(card),
     card.due.toISOString(),
     card.state,
     card.stability,
     card.reps,
     leech ? 0 : c.enabled,
+    undo,
     c.id,
   );
   db.prepare('INSERT INTO card_reviews(card_id, deck_id, rating) VALUES (?,?,?)').run(c.id, c.deck_id, rating);
   return { ...publicCard(db.prepare('SELECT * FROM cards WHERE id = ?').get(c.id) as CardRow), suspendedAsLeech: leech };
+}
+
+/** Undo the most recent review of a card: restore its scheduling state and drop the review-log row. */
+export function undoReview(cardId: number) {
+  const c = db.prepare('SELECT * FROM cards WHERE id = ?').get(cardId) as CardRow | undefined;
+  if (!c) throw new HttpError(404, 'Card not found');
+  if (!c.undo) throw new HttpError(400, 'Nothing to undo for this card.');
+  const prev = JSON.parse(c.undo) as { fsrs: string; due: string; state: number; stability: number; reps: number; enabled: number };
+  db.prepare('UPDATE cards SET fsrs = ?, due = ?, state = ?, stability = ?, reps = ?, enabled = ?, undo = NULL WHERE id = ?').run(
+    prev.fsrs,
+    prev.due,
+    prev.state,
+    prev.stability,
+    prev.reps,
+    prev.enabled,
+    c.id,
+  );
+  db.prepare('DELETE FROM card_reviews WHERE id = (SELECT id FROM card_reviews WHERE card_id = ? ORDER BY id DESC LIMIT 1)').run(c.id);
+  return publicCard(db.prepare('SELECT * FROM cards WHERE id = ?').get(c.id) as CardRow);
 }
 
 // ---------------------------------------------------------------- practice tests

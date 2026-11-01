@@ -364,6 +364,20 @@ select.input {
   animation: indet 1.3s ease-in-out infinite;
 }
 
+/* ---------- touch & notched phones */
+/* Keep content out of the iPhone notch / home-indicator areas (viewport-fit=cover). */
+body {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+/* Comfortable touch targets where mouse-sized ones are too tight. */
+@media (pointer: coarse) {
+  [role='menuitem'] {
+    padding-top: 0.625rem;
+    padding-bottom: 0.625rem;
+  }
+}
+
 /* ---------- reduced motion
    Kill decorative animation and transitions for people who ask for it, but keep
    spinners/indeterminate bars moving (slower) — a frozen spinner reads as a hang. */

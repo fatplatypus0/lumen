@@ -1,10 +1,10 @@
 import { Rich } from '../../components/Rich';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, X } from 'lucide-react';
 import { api, isBusy, pct } from '../../api';
 import { paths } from '../../paths';
-import { Meter, Status, btn } from '../../components/ui';
+import { Info, Meter, Status, btn } from '../../components/ui';
 import { useDeck } from './DeckLayout';
 
 interface HistoryItem {
@@ -47,10 +47,18 @@ export default function Overview() {
     void reload();
   };
 
-  const concepts = [...s.concepts].sort((a, b) => a.mastery - b.mastery || b.importance - a.importance);
+  const concepts = useMemo(() => [...s.concepts].sort((a, b) => a.mastery - b.mastery || b.importance - a.importance), [s.concepts]);
+  const [conceptQuery, setConceptQuery] = useState('');
+  const [showAllConcepts, setShowAllConcepts] = useState(false);
+  const filtered = useMemo(() => {
+    const q = conceptQuery.trim().toLowerCase();
+    return q ? concepts.filter((c) => c.name.toLowerCase().includes(q) || (c.summary ?? '').toLowerCase().includes(q)) : concepts;
+  }, [concepts, conceptQuery]);
+  const visibleConcepts = showAllConcepts || conceptQuery ? filtered : filtered.slice(0, 12);
 
   return (
     <div className="mx-auto max-w-6xl px-5 pb-20 pt-8 md:px-8">
+      <OnboardCard show={s.questions.total > 0 && s.questions.seen === 0} deckId={id} />
       {errors.length > 0 && (
         <div className="mb-6 rounded-lg border border-bad/25 bg-bad-bg px-4 py-3 text-[13px]">
           <span className="font-medium text-bad">Couldn’t process {errors.length === 1 ? 'a source' : `${errors.length} sources`}.</span>{' '}
@@ -64,7 +72,13 @@ export default function Overview() {
       <div className="grid gap-10 lg:grid-cols-[1fr_300px] [&>*]:min-w-0">
         {/* readiness */}
         <section>
-          <div className="eyebrow">Readiness</div>
+          <div className="eyebrow flex items-center gap-1.5">
+            Readiness
+            <Info label="What readiness means">
+              How much of this deck you’d get right <b>today</b>: what you’ve mastered, discounted by how much has faded since you last reviewed it. It drops when you stay away — that’s your memory’s
+              forgetting curve, not a bug. Reviewing brings it back up and makes it fade slower each time.
+            </Info>
+          </div>
           <div className="mt-2 flex flex-wrap items-end gap-x-6 gap-y-2">
             <div className="num font-serif text-[76px] font-[400] leading-[0.9] tracking-[-0.03em]">
               {Math.round(s.mastery * 100)}
@@ -169,15 +183,33 @@ export default function Overview() {
 
       <div className="mt-12 grid gap-10 lg:grid-cols-[1fr_320px] [&>*]:min-w-0">
         <section>
-          <div className="flex items-baseline justify-between">
-            <h2 className="font-serif text-[22px]">Concepts</h2>
+          <div className="flex items-baseline justify-between gap-4">
+            <h2 className="flex items-center gap-2 font-serif text-[22px]">
+              Concepts
+              <Info label="How concept mastery works">
+                Each bar is one idea from your sources, scored by your answers — and it <b>decays over time</b> until you review again, so yesterday’s 90% can be today’s 70%. Weakest first, because
+                that’s where the next mark is.
+              </Info>
+            </h2>
             <span className="text-[12.5px] text-muted">Weakest first</span>
           </div>
+          {concepts.length > 8 && (
+            <input
+              type="search"
+              value={conceptQuery}
+              onChange={(e) => setConceptQuery(e.target.value)}
+              placeholder={`Search ${concepts.length} concepts…`}
+              aria-label="Search concepts"
+              className="input mt-3 h-9 max-w-xs text-[13px]"
+            />
+          )}
           {concepts.length === 0 ? (
             <p className="mt-4 text-[13.5px] text-muted">{preparing ? 'Concepts will appear as soon as your sources are processed.' : 'No concepts yet.'}</p>
+          ) : filtered.length === 0 ? (
+            <p className="mt-4 text-[13.5px] text-muted">No concepts match “{conceptQuery}”.</p>
           ) : (
             <div className="mt-4 border-t border-line">
-              {concepts.map((c) => (
+              {visibleConcepts.map((c) => (
                 <div key={c.id} className="group grid grid-cols-[1fr_auto] items-center gap-x-6 border-b border-line py-3 sm:grid-cols-[1fr_96px_120px_64px]">
                   <div className="min-w-0">
                     <div className="truncate text-[14px] font-medium">
@@ -197,6 +229,11 @@ export default function Overview() {
                   </Link>
                 </div>
               ))}
+              {!showAllConcepts && !conceptQuery && filtered.length > visibleConcepts.length && (
+                <button type="button" onClick={() => setShowAllConcepts(true)} className="mt-3 text-[12.5px] font-medium text-muted hover:text-ink">
+                  Show all {filtered.length} concepts →
+                </button>
+              )}
             </div>
           )}
         </section>
@@ -278,6 +315,59 @@ export default function Overview() {
             </ul>
           </section>
         </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- first-visit guide
+/**
+ * Shown once (per browser), on a fresh deck before any practice: the three-step loop that
+ * makes Lumen work. Without this, a new user lands on a page of zeros with seven tabs.
+ */
+function OnboardCard({ show, deckId }: { show: boolean; deckId: number }) {
+  const KEY = 'lumen-onboarded';
+  const [dismissed, setDismissed] = useState(() => {
+    try {
+      return localStorage.getItem(KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  if (!show || dismissed) return null;
+  const dismiss = () => {
+    setDismissed(true);
+    try {
+      localStorage.setItem(KEY, '1');
+    } catch {
+      /* ignore */
+    }
+  };
+  return (
+    <div className="relative mb-8 rounded-xl border border-line bg-surface p-5 md:p-6">
+      <button type="button" onClick={dismiss} aria-label="Dismiss" className="absolute right-3 top-3 rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink">
+        <X className="size-4" />
+      </button>
+      <div className="eyebrow">How Lumen works</div>
+      <div className="mt-3 grid gap-5 sm:grid-cols-3">
+        {[
+          ['1 · Learn', 'Savant teaches the material chapter by chapter and checks you understood each piece.'],
+          ['2 · Practice', 'Questions adapt to your mistakes. Getting it wrong here is the fastest way to learn it.'],
+          ['3 · Remember', 'Flashcards come back right before you’d forget — a few minutes daily beats cramming.'],
+        ].map(([t, d]) => (
+          <div key={t}>
+            <div className="text-[13.5px] font-semibold">{t}</div>
+            <p className="mt-1 text-[12.5px] leading-relaxed text-muted">{d}</p>
+          </div>
+        ))}
+      </div>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Link to={paths.savant(deckId)} className={btn('primary', 'sm')} onClick={dismiss}>
+          Start with Savant
+        </Link>
+        <Link to={paths.practice(deckId)} className={btn('ghost', 'sm')} onClick={dismiss}>
+          Jump straight to practice
+        </Link>
       </div>
     </div>
   );

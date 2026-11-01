@@ -33,10 +33,17 @@ export default function Practice() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [session, setSession] = useState({ answered: 0, correct: 0, streak: 0 });
+  const [summary, setSummary] = useState(false); // end-of-session recap
   const recent = useRef<number[]>([]);
   const lastConcept = useRef<number | null>(null);
   const started = useRef(Date.now());
   const inflight = useRef(false);
+  const sessionStart = useRef(Date.now());
+  const bestStreak = useRef(0);
+  const missedConcepts = useRef(new Map<number, string>()); // concepts answered wrong this session
+  useEffect(() => {
+    bestStreak.current = Math.max(bestStreak.current, session.streak);
+  }, [session.streak]);
 
   const setParam = (k: string, v: number) => {
     const p = new URLSearchParams(params);
@@ -90,6 +97,10 @@ export default function Practice() {
         (document.activeElement as HTMLElement | null)?.blur?.();
         setReveal(r);
         setSession((s) => ({ answered: s.answered + 1, correct: s.correct + (r.correct ? 1 : 0), streak: r.correct ? s.streak + 1 : 0 }));
+        if (!r.correct && q.concept_id) {
+          const name = deck.stats.concepts.find((c) => c.id === q.concept_id)?.name;
+          if (name) missedConcepts.current.set(q.concept_id, name);
+        }
         void reload();
       } catch (e) {
         toast((e as Error).message, 'err');
@@ -98,7 +109,7 @@ export default function Practice() {
         setSubmitting(false);
       }
     },
-    [q, reveal, response, next, reload, toast],
+    [q, reveal, response, next, reload, toast, deck.stats.concepts],
   );
 
   const override = async () => {
@@ -212,6 +223,11 @@ export default function Practice() {
                 <span className="text-ink">{session.streak}</span> in a row
               </span>
             )}
+            {session.answered > 0 && !summary && (
+              <button type="button" onClick={() => setSummary(true)} className="font-medium text-muted underline decoration-line underline-offset-2 hover:text-ink">
+                End session
+              </button>
+            )}
           </div>
         </div>
         {pool && pool.total > 0 && (
@@ -222,7 +238,24 @@ export default function Practice() {
       </div>
 
       <div className="mx-auto max-w-[720px] px-5 pb-24 pt-10">
-        {loading && !q ? (
+        {summary ? (
+          <SessionSummary
+            deckId={deck.id}
+            answered={session.answered}
+            correct={session.correct}
+            bestStreak={bestStreak.current}
+            minutes={Math.max(1, Math.round((Date.now() - sessionStart.current) / 60000))}
+            missed={[...missedConcepts.current.entries()]}
+            onContinue={() => {
+              setSummary(false);
+              if (!q) void next();
+            }}
+            onMistakes={() => {
+              setSummary(false);
+              setMode('mistakes');
+            }}
+          />
+        ) : loading && !q ? (
           <Loading />
         ) : !q ? (
           processing || pool?.toppingUp ? (
@@ -293,6 +326,76 @@ export default function Practice() {
             {pool?.toppingUp && <p className="mt-6 text-[12px] text-muted">Writing new questions on your weak spots in the background…</p>}
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- session recap
+/**
+ * The closing ritual: a clear "here's what this sitting was worth" moment instead of
+ * practice just... stopping. Performance today ≠ learning (that's normal) — so the recap
+ * points at what to do next rather than pretending the number is the achievement.
+ */
+function SessionSummary({
+  deckId,
+  answered,
+  correct,
+  bestStreak,
+  minutes,
+  missed,
+  onContinue,
+  onMistakes,
+}: {
+  deckId: number;
+  answered: number;
+  correct: number;
+  bestStreak: number;
+  minutes: number;
+  missed: [number, string][];
+  onContinue: () => void;
+  onMistakes: () => void;
+}) {
+  const acc = answered ? correct / answered : 0;
+  return (
+    <div className="rise">
+      <div className="eyebrow">Session recap</div>
+      <div className="mt-2 flex flex-wrap items-end gap-x-6 gap-y-2">
+        <div className="num font-serif text-[64px] font-[400] leading-[0.9] tracking-[-0.03em]">{pct(acc)}</div>
+        <p className="max-w-sm pb-1.5 text-[14px] leading-snug text-ink-2">
+          {answered} question{answered === 1 ? '' : 's'} in {minutes} minute{minutes === 1 ? '' : 's'}
+          {bestStreak >= 3 && <> · best run {bestStreak} in a row</>}.
+        </p>
+      </div>
+      <p className="mt-4 max-w-md text-[13px] leading-relaxed text-muted">
+        {missed.length === 0
+          ? 'A clean sweep. If that felt easy, raise the difficulty — the sweet spot is getting about one in five wrong.'
+          : 'The misses below are where this session actually paid off — they come back harder until you own them.'}
+      </p>
+      {missed.length > 0 && (
+        <div className="mt-6 max-w-md border-t border-line">
+          {missed.slice(0, 6).map(([cid, name]) => (
+            <Link key={cid} to={paths.practice(deckId, { concept: cid })} className="group flex items-center justify-between gap-4 border-b border-line py-2.5 text-[13.5px] hover:text-ink">
+              <span className="min-w-0 truncate text-ink-2 group-hover:text-ink">
+                <Rich text={name} />
+              </span>
+              <span className="shrink-0 text-[12.5px] font-medium text-muted group-hover:text-ink">Drill →</span>
+            </Link>
+          ))}
+        </div>
+      )}
+      <div className="mt-8 flex flex-wrap gap-2">
+        <Button variant="primary" size="lg" onClick={onContinue}>
+          Keep practicing
+        </Button>
+        {missed.length > 0 && (
+          <Button size="lg" onClick={onMistakes}>
+            Review mistakes
+          </Button>
+        )}
+        <Link to={paths.deck(deckId)} className={btn('ghost', 'lg')}>
+          Done for now
+        </Link>
       </div>
     </div>
   );

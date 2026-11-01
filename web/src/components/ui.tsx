@@ -274,7 +274,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <AskHost />
       {/* aria-live so screen readers announce "Deck deleted", "Time's up", etc. */}
-      <div aria-live="polite" className="no-print pointer-events-none fixed inset-x-0 bottom-5 z-[60] flex flex-col items-center gap-2 px-4">
+      <div aria-live="polite" className="no-print pointer-events-none fixed inset-x-0 bottom-5 z-[60] flex flex-col items-center gap-2 px-4" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
         {toasts.map((t) => (
           <div key={t.id} role="status" className="rise pointer-events-auto flex max-w-md items-center gap-2.5 rounded-lg bg-ink py-2.5 pl-4 pr-2 text-[13px] text-on-ink shadow-lg">
             <span className={`size-1.5 shrink-0 rounded-full ${t.tone === 'ok' ? 'bg-mark' : 'bg-[#ff7a5c]'}`} />
@@ -460,6 +460,51 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
       </button>
       {label}
     </label>
+  );
+}
+
+// ---------------------------------------------------------------- Skeleton
+/** Pulsing placeholder block for skeleton screens — keeps the page shape while data loads. */
+export function Skeleton({ className = '' }: { className?: string }) {
+  return <div aria-hidden className={`animate-pulse rounded-md bg-sunk ${className}`} />;
+}
+
+// ---------------------------------------------------------------- Info popover
+/** Small ⓘ next to a stat: tap/click for a plain-words explanation. Works on touch (no hover needed). */
+export function Info({ children, label = 'What does this mean?' }: { children: ReactNode; label?: string }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onMouse = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('mousedown', onMouse);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onMouse);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  return (
+    <span className="relative inline-flex" ref={ref}>
+      <button
+        type="button"
+        aria-label={label}
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className={`inline-flex size-[18px] items-center justify-center rounded-full text-[11px] font-semibold transition ${open ? 'bg-ink text-on-ink' : 'bg-sunk text-muted hover:text-ink'}`}
+      >
+        ?
+      </button>
+      {open && (
+        <span
+          role="note"
+          className="rise absolute left-1/2 top-[26px] z-40 w-64 -translate-x-1/2 rounded-lg border border-line bg-surface p-3 text-left text-[12.5px] font-normal normal-case leading-relaxed tracking-normal text-ink-2 shadow-[0_12px_32px_-8px_rgba(var(--sh),calc(0.2*var(--sh-k)))]"
+        >
+          {children}
+        </span>
+      )}
+    </span>
   );
 }
 

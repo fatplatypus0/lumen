@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useBlocker, useParams } from 'react-router-dom';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, LayoutGrid } from 'lucide-react';
 import { api, type Response, type Reveal, type Test } from '../../api';
 import { paths } from '../../paths';
 import { Button, Loading, Segmented, btn, useToast, ask } from '../../components/ui';
@@ -17,6 +17,7 @@ export default function TestTake() {
   const [now, setNow] = useState(Date.now());
   const [submitting, setSubmitting] = useState(false);
   const [filter, setFilter] = useState<'all' | 'wrong'>('all');
+  const [navOpen, setNavOpen] = useState(false);
   const sent = useRef(false);
   const key = `lumen-test-${testId}`;
 
@@ -182,13 +183,32 @@ export default function TestTake() {
     if (answered < test.questions.length && !(await ask('Submit anyway?', { body: `${test.questions.length - answered} question(s) are unanswered.`, ok: 'Submit' }))) return;
     void submit();
   };
+  const jump = (n: number) => {
+    setNavOpen(false); // collapse first so the sticky bar height matches the scroll margin
+    document.getElementById(`tq-${n}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  const jumpUnanswered = () => {
+    const idx = test.questions.findIndex((q) => !isAnswered(q, responses[q.id] ?? null));
+    if (idx >= 0) jump(idx + 1);
+  };
   return (
     <div>
       <div className="sticky top-0 z-20 border-b border-line bg-paper/95 backdrop-blur">
-        <div className="mx-auto flex max-w-[760px] items-center gap-4 px-5 py-3">
+        <div className="mx-auto flex max-w-[760px] items-center gap-3 px-5 py-3 sm:gap-4">
           <span className="num text-[13px] text-ink-2">
             <span className="font-semibold text-ink">{answered}</span> of {test.questions.length} answered
           </span>
+          {test.questions.length > 5 && (
+            <button
+              type="button"
+              onClick={() => setNavOpen((o) => !o)}
+              aria-expanded={navOpen}
+              aria-label="Question navigator"
+              className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[12.5px] font-medium transition ${navOpen ? 'bg-sunk text-ink' : 'text-muted hover:text-ink'}`}
+            >
+              <LayoutGrid className="size-3.5" /> <span className="hidden sm:inline">Questions</span>
+            </button>
+          )}
           {left !== null && (
             <span className={`num ml-auto font-mono text-[15px] ${left < 60 ? 'text-bad' : 'text-ink'}`}>
               {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}
@@ -198,13 +218,40 @@ export default function TestTake() {
             Submit
           </Button>
         </div>
+        {navOpen && (
+          <div className="border-t border-line bg-surface/80">
+            <div className="mx-auto max-w-[760px] px-5 py-3">
+              <div className="flex flex-wrap gap-1.5">
+                {test.questions.map((q, i) => {
+                  const ok = isAnswered(q, responses[q.id] ?? null);
+                  return (
+                    <button
+                      key={q.id}
+                      type="button"
+                      onClick={() => jump(i + 1)}
+                      aria-label={`Question ${i + 1}${ok ? ', answered' : ', unanswered'}`}
+                      className={`num size-8 rounded-md border text-[12px] font-medium transition ${ok ? 'border-ink/20 bg-ink text-on-ink' : 'border-line-strong bg-surface text-muted hover:border-ink hover:text-ink'}`}
+                    >
+                      {i + 1}
+                    </button>
+                  );
+                })}
+              </div>
+              {answered < test.questions.length && (
+                <button type="button" onClick={jumpUnanswered} className="mt-2.5 text-[12.5px] font-medium text-muted hover:text-ink">
+                  Jump to first unanswered →
+                </button>
+              )}
+            </div>
+          </div>
+        )}
         <div className="h-0.5 bg-sunk">
           <div className="h-full bg-ink transition-[width]" style={{ width: `${(answered / test.questions.length) * 100}%` }} />
         </div>
       </div>
       <div className="mx-auto max-w-[760px] px-5 pb-24">
         {test.questions.map((q, i) => (
-          <div key={q.id} className="border-b border-line py-10">
+          <div key={q.id} id={`tq-${i + 1}`} className="scroll-mt-20 border-b border-line py-10">
             <QuestionView size="md" q={q} number={i + 1} deckId={deck.id} response={responses[q.id] ?? null} onChange={(r) => setResponses((a) => ({ ...a, [q.id]: r }))} reveal={null} />
           </div>
         ))}
