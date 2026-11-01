@@ -37,15 +37,9 @@ export function storeGenerated(deckId: number, materialId: number | null, gen: G
   // De-duplicate within the same file (a cut copy of a file still gets its own questions).
   const scope = materialId ? 'material_id = ?' : 'deck_id = ? AND material_id IS NULL';
   const scopeArg = materialId ?? deckId;
-  const existingStems = (db.prepare(`SELECT json_extract(payload,'$.stem') AS stem FROM questions WHERE ${scope}`).all(scopeArg) as { stem: string }[]).map(
-    (r) => r.stem,
-  );
-  const existingFronts = new Set(
-    (db.prepare(`SELECT front FROM cards WHERE ${scope}`).all(scopeArg) as { front: string }[]).map((r) => r.front.toLowerCase().trim()),
-  );
-  const insQ = db.prepare(
-    'INSERT INTO questions(deck_id, material_id, concept_id, type, level, payload, source_page, source_quote, difficulty) VALUES (?,?,?,?,?,?,?,?,?)',
-  );
+  const existingStems = (db.prepare(`SELECT json_extract(payload,'$.stem') AS stem FROM questions WHERE ${scope}`).all(scopeArg) as { stem: string }[]).map((r) => r.stem);
+  const existingFronts = new Set((db.prepare(`SELECT front FROM cards WHERE ${scope}`).all(scopeArg) as { front: string }[]).map((r) => r.front.toLowerCase().trim()));
+  const insQ = db.prepare('INSERT INTO questions(deck_id, material_id, concept_id, type, level, payload, source_page, source_quote, difficulty) VALUES (?,?,?,?,?,?,?,?,?)');
   const insC = db.prepare('INSERT INTO cards(deck_id, material_id, concept_id, front, back, source_page, fsrs, due, state) VALUES (?,?,?,?,?,?,?,?,0)');
 
   let nq = 0;
@@ -63,17 +57,7 @@ export function storeGenerated(deckId: number, materialId: number | null, gen: G
     for (const q of gen.questions) {
       if (existingStems.some((s) => s && jaccard(s, q.stem) >= 0.82)) continue;
       existingStems.push(q.stem);
-      insQ.run(
-        deckId,
-        materialId,
-        concepts.ensure(q.concept),
-        q.type,
-        q.level,
-        JSON.stringify(payloadOf(q)),
-        q.page ?? null,
-        q.quote ?? null,
-        (q.level - 3) * 0.6,
-      );
+      insQ.run(deckId, materialId, concepts.ensure(q.concept), q.type, q.level, JSON.stringify(payloadOf(q)), q.page ?? null, q.quote ?? null, (q.level - 3) * 0.6);
       nq++;
     }
   });

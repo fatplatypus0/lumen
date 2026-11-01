@@ -79,13 +79,7 @@ export default function NewDeck() {
                 {textLen.toLocaleString()} characters{textLen && textLen < 200 ? ' (need 200+)' : ''}
               </span>
             </div>
-            <textarea
-              className="input min-h-44 font-serif text-[15px]"
-              placeholder="Paste lecture notes, an article, or a chapter…"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              autoFocus
-            />
+            <textarea className="input min-h-44 font-serif text-[15px]" placeholder="Paste lecture notes, an article, or a chapter…" value={text} onChange={(e) => setText(e.target.value)} autoFocus />
           </>
         )}
       </section>

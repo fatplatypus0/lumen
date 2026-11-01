@@ -204,8 +204,18 @@ export function PdfCutter({
               <span className="text-bad">{error}</span>
             ) : (
               <span className="text-ink-2">
-                Keeping <span className="hl num font-semibold text-ink">{count} of {total}</span> page{total === 1 ? '' : 's'}
-                {pageLabel && <span className="text-muted"> ({pageLabel(from)} – {pageLabel(to).replace(/^original /, '')})</span>}.
+                Keeping{' '}
+                <span className="hl num font-semibold text-ink">
+                  {count} of {total}
+                </span>{' '}
+                page{total === 1 ? '' : 's'}
+                {pageLabel && (
+                  <span className="text-muted">
+                    {' '}
+                    ({pageLabel(from)} – {pageLabel(to).replace(/^original /, '')})
+                  </span>
+                )}
+                .
               </span>
             )}
           </div>
@@ -226,11 +236,7 @@ export function PdfCutter({
           </div>
 
           <p className="mt-5 text-[12.5px] leading-relaxed text-muted">
-            {anchor !== null ? (
-              <span className="text-ink">Start set at page {anchor}. Now click the last page.</span>
-            ) : (
-              <>Click a page to start, then another page to end. Shift-click to extend.</>
-            )}
+            {anchor !== null ? <span className="text-ink">Start set at page {anchor}. Now click the last page.</span> : <>Click a page to start, then another page to end. Shift-click to extend.</>}
           </p>
 
           {children && <div className="mt-6 space-y-4 border-t border-line pt-5">{children}</div>}
@@ -238,7 +244,11 @@ export function PdfCutter({
         <div className="border-t border-line p-4">
           <Button variant="primary" size="lg" className="w-full" disabled={!!error} loading={busy} onClick={() => onConfirm(from, to)}>
             {confirmLabel}
-            {!error && <span className="num font-normal text-on-ink/55">pp. {from}–{to}</span>}
+            {!error && (
+              <span className="num font-normal text-on-ink/55">
+                pp. {from}–{to}
+              </span>
+            )}
           </Button>
         </div>
       </aside>
@@ -258,11 +268,7 @@ export function PdfCutter({
                 title={`Page ${n}`}
                 aria-pressed={inRange}
               >
-                <div
-                  className={`relative rounded-[3px] transition ${
-                    inRange ? 'ring-[3px] ring-mark-strong' : 'opacity-40 grayscale group-hover:opacity-75'
-                  } ${anchor === n ? 'ring-ink' : ''}`}
-                >
+                <div className={`relative rounded-[3px] transition ${inRange ? 'ring-[3px] ring-mark-strong' : 'opacity-40 grayscale group-hover:opacity-75'} ${anchor === n ? 'ring-ink' : ''}`}>
                   <PdfPage doc={doc} pageNo={n} width={108} aspect={aspect} rootMargin="400px" className="rounded-[3px] shadow-[0_1px_3px_rgba(var(--sh),calc(0.15*var(--sh-k)))]" />
                   {edge && (
                     <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 rounded bg-ink px-1.5 py-px text-[9.5px] font-semibold uppercase tracking-wider text-on-ink">

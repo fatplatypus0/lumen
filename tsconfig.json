@@ -9,20 +9,9 @@
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "noEmit": true,
-    "lib": [
-      "ES2023",
-      "DOM",
-      "DOM.Iterable"
-    ],
-    "types": [
-      "node",
-      "vite/client"
-    ],
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node", "vite/client"],
     "allowImportingTsExtensions": true
   },
-  "include": [
-    "server",
-    "web/src",
-    "vite.config.ts"
-  ]
+  "include": ["server", "web/src", "vite.config.ts"]
 }

@@ -380,7 +380,18 @@ export type SavantStep =
   | { kind: 'preparing'; topicId: number; title: string }
   | { kind: 'prep-error'; topicId: number; message: string; empty: boolean; ai?: boolean }
   | { kind: 'pretest'; topicId: number; item: SavantItem; index: number; total: number }
-  | { kind: 'lesson'; topicId: number; title: string; lesson: SavantLesson; page_from: number | null; page_to: number | null; materialId: number; testedOut: boolean; generator: string | null; model?: string | null }
+  | {
+      kind: 'lesson';
+      topicId: number;
+      title: string;
+      lesson: SavantLesson;
+      page_from: number | null;
+      page_to: number | null;
+      materialId: number;
+      testedOut: boolean;
+      generator: string | null;
+      model?: string | null;
+    }
   | { kind: 'recall'; topicId: number; title: string; summary: string[]; points: string[]; draft: string; feedback: RecallFeedback | null; aiAvailable: boolean }
   | { kind: 'question'; mode: 'quiz' | 'fixup' | 'relearn'; item: SavantItem; round: number; answered: number; total: number; points: number; pointsOk: number }
   | { kind: 'reteach'; pointId: number; label: string; point: string; misses: number; markdown: string; materialId: number; page: number | null }

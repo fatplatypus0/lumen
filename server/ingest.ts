@@ -80,9 +80,7 @@ export function resumePending() {
 
 /** Serverless: pick up files whose job stopped (time limit) or handed off. Cheap; called on requests. */
 export function resumeStaleMaterials() {
-  const rows = db
-    .prepare("SELECT id FROM materials WHERE status IN ('pending','extracting','generating') AND (beat IS NULL OR beat < ?)")
-    .all(Date.now() - STALE_MS) as { id: number }[];
+  const rows = db.prepare("SELECT id FROM materials WHERE status IN ('pending','extracting','generating') AND (beat IS NULL OR beat < ?)").all(Date.now() - STALE_MS) as { id: number }[];
   rows.forEach((r) => enqueueMaterial(r.id));
 }
 
@@ -280,46 +278,52 @@ export function topUpQuestions(deckId: number, materialId: number | null, focusC
   const key = `${deckId}:${materialId ?? 'all'}`;
   if (toppingUp.has(key)) return true;
   toppingUp.add(key);
-  void bg((async () => {
-    try {
-      const mats = (
-        materialId
-          ? db.prepare("SELECT id FROM materials WHERE id = ? AND study = 1 AND status = 'ready'").all(materialId)
-          : db.prepare("SELECT id FROM materials WHERE deck_id = ? AND study = 1 AND status = 'ready'").all(deckId)
-      ) as { id: number }[];
-      if (!mats.length) return;
-      // Weakest concepts first
-      const concepts = (
-        focusConceptIds.length
-          ? db.prepare(`SELECT * FROM concepts WHERE id IN (${focusConceptIds.map(() => '?').join(',')})`).all(...focusConceptIds)
-          : db
-              .prepare(
-                `SELECT * FROM concepts WHERE deck_id = ? ${materialId ? 'AND material_id = ?' : ''} ORDER BY theta ASC, importance DESC LIMIT 3`,
-              )
-              .all(...(materialId ? [deckId, materialId] : [deckId]))
-      ) as { id: number; name: string; material_id: number | null; source_page: number | null }[];
+  void bg(
+    (async () => {
+      try {
+        const mats = (
+          materialId
+            ? db.prepare("SELECT id FROM materials WHERE id = ? AND study = 1 AND status = 'ready'").all(materialId)
+            : db.prepare("SELECT id FROM materials WHERE deck_id = ? AND study = 1 AND status = 'ready'").all(deckId)
+        ) as { id: number }[];
+        if (!mats.length) return;
+        // Weakest concepts first
+        const concepts = (
+          focusConceptIds.length
+            ? db.prepare(`SELECT * FROM concepts WHERE id IN (${focusConceptIds.map(() => '?').join(',')})`).all(...focusConceptIds)
+            : db
+                .prepare(`SELECT * FROM concepts WHERE deck_id = ? ${materialId ? 'AND material_id = ?' : ''} ORDER BY theta ASC, importance DESC LIMIT 3`)
+                .all(...(materialId ? [deckId, materialId] : [deckId]))
+        ) as { id: number; name: string; material_id: number | null; source_page: number | null }[];
 
-      const target = concepts[0];
-      const matId = target?.material_id && mats.some((x) => x.id === target.material_id) ? target.material_id : mats[Math.floor(Math.random() * mats.length)].id;
-      const pages = getPages(matId);
-      let window = pages;
-      if (target?.source_page) {
-        const i = pages.findIndex((p) => p.page_no === target.source_page);
-        window = pages.slice(Math.max(0, i - 1), i + 3);
-      } else if (pages.length > 4) {
-        const start = Math.floor(Math.random() * (pages.length - 3));
-        window = pages.slice(start, start + 4);
+        const target = concepts[0];
+        const matId = target?.material_id && mats.some((x) => x.id === target.material_id) ? target.material_id : mats[Math.floor(Math.random() * mats.length)].id;
+        const pages = getPages(matId);
+        let window = pages;
+        if (target?.source_page) {
+          const i = pages.findIndex((p) => p.page_no === target.source_page);
+          window = pages.slice(Math.max(0, i - 1), i + 3);
+        } else if (pages.length > 4) {
+          const start = Math.floor(Math.random() * (pages.length - 3));
+          window = pages.slice(start, start + 4);
+        }
+        const stems = (
+          db.prepare("SELECT json_extract(payload,'$.stem') AS s FROM questions WHERE material_id = ? ORDER BY id DESC LIMIT 60").all(matId) as {
+            s: string;
+          }[]
+        ).map((r) => r.s);
+        const qs = await generateMoreAI(
+          window,
+          concepts.map((c) => c.name),
+          stems,
+        );
+        storeGenerated(deckId, matId, { concepts: [], cards: [], questions: qs });
+      } catch (e) {
+        console.warn('[topup] failed', e instanceof Error ? e.message : e);
+      } finally {
+        toppingUp.delete(key);
       }
-      const stems = (db.prepare("SELECT json_extract(payload,'$.stem') AS s FROM questions WHERE material_id = ? ORDER BY id DESC LIMIT 60").all(matId) as {
-        s: string;
-      }[]).map((r) => r.s);
-      const qs = await generateMoreAI(window, concepts.map((c) => c.name), stems);
-      storeGenerated(deckId, matId, { concepts: [], cards: [], questions: qs });
-    } catch (e) {
-      console.warn('[topup] failed', e instanceof Error ? e.message : e);
-    } finally {
-      toppingUp.delete(key);
-    }
-  })());
+    })(),
+  );
   return true;
 }

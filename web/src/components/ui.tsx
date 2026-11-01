@@ -197,7 +197,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
-
 // ---------------------------------------------------------------- Confirm / prompt
 // In-app replacements for window.confirm/prompt, which embedded previews (sandboxed iframes) silently block.
 type Ask = { title: string; body?: ReactNode; ok?: string; danger?: boolean; input?: { placeholder?: string }; resolve: (v: string | null) => void };

@@ -236,7 +236,14 @@ export default function Practice() {
               Adaptive mode keeps reviewing what you’re weakest on{deck.ai ? ' and writes fresh questions as you go' : ''}.
             </Empty>
           ) : (
-            <Empty title="No questions yet" action={<Link to={paths.sources(deck.id)} className={btn('primary')}>Add a source</Link>}>
+            <Empty
+              title="No questions yet"
+              action={
+                <Link to={paths.sources(deck.id)} className={btn('primary')}>
+                  Add a source
+                </Link>
+              }
+            >
               Questions are generated from your sources.
             </Empty>
           )

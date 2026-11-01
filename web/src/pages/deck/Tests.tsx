@@ -37,7 +37,9 @@ export default function Tests() {
   const [list, setList] = useState<TestListItem[]>([]);
 
   useEffect(() => {
-    api<TestListItem[]>(`/decks/${deck.id}/tests`).then(setList).catch(() => {});
+    api<TestListItem[]>(`/decks/${deck.id}/tests`)
+      .then(setList)
+      .catch(() => {});
   }, [deck.id]);
 
   const start = async () => {

@@ -38,7 +38,10 @@ export function Layout() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const loc = useLocation();
   useEffect(() => {
-    const load = () => api<Settings>('/settings').then(setSettings).catch(() => {});
+    const load = () =>
+      api<Settings>('/settings')
+        .then(setSettings)
+        .catch(() => {});
     load();
     window.addEventListener('lumen-settings', load);
     window.addEventListener('focus', load);
@@ -76,7 +79,11 @@ export function Layout() {
               <Link
                 to={paths.settings()}
                 className="hidden items-center gap-2 rounded-md px-2 py-1 text-[12px] text-muted hover:text-ink sm:flex"
-                title={settings.ai ? `AI: ${settings.llm_model}${settings.providers.filter((p) => p.usable).length > 1 ? ` (+${settings.providers.filter((p) => p.usable).length - 1} fallback)` : ''}` : 'Offline generator — add an AI provider in Settings'}
+                title={
+                  settings.ai
+                    ? `AI: ${settings.llm_model}${settings.providers.filter((p) => p.usable).length > 1 ? ` (+${settings.providers.filter((p) => p.usable).length - 1} fallback)` : ''}`
+                    : 'Offline generator — add an AI provider in Settings'
+                }
               >
                 <span className={`size-1.5 rounded-full ${settings.ai ? 'bg-good' : 'bg-faint'}`} />
                 {settings.ai ? settings.llm_model : 'Offline mode'}

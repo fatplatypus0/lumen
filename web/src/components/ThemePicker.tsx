@@ -166,12 +166,7 @@ export function ThemeMenu() {
 
   return (
     <div ref={ref} className="relative">
-      <button
-        onClick={() => setOpen((o) => !o)}
-        aria-label="Theme"
-        aria-expanded={open}
-        className={`rounded-md p-2 transition ${open ? 'bg-sunk text-ink' : 'text-muted hover:text-ink'}`}
-      >
+      <button onClick={() => setOpen((o) => !o)} aria-label="Theme" aria-expanded={open} className={`rounded-md p-2 transition ${open ? 'bg-sunk text-ink' : 'text-muted hover:text-ink'}`}>
         {mode === 'dark' ? <Moon className="size-4" strokeWidth={1.75} /> : <Sun className="size-4" strokeWidth={1.75} />}
       </button>
       {open && (

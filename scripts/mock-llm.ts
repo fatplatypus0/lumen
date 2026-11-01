@@ -71,8 +71,14 @@ function savantReply(body: { messages?: { content: string }[] }): string {
     const st = ['correct', 'partial', 'wrong'];
     return JSON.stringify({
       overall: 'You have the core idea, but two points are missing and one is mixed up.',
-      points: Array.from({ length: n }, (_, i) => ({ n: i + 1, status: st[i] ?? 'missing', note: `Note for point ${i + 1}: the mitochondrion makes ATP, about $36$ per glucose via $\\ce{C6H12O6 + 6O2 -> 6CO2 + 6H2O}$.` })),
-      errors: [{ you_wrote: answer.split(/\s+/).slice(0, 6).join(' '), correction: 'Ribosomes, not the nucleus, build proteins.', why: 'Both are involved in making proteins, so they are easy to mix up.' }],
+      points: Array.from({ length: n }, (_, i) => ({
+        n: i + 1,
+        status: st[i] ?? 'missing',
+        note: `Note for point ${i + 1}: the mitochondrion makes ATP, about $36$ per glucose via $\\ce{C6H12O6 + 6O2 -> 6CO2 + 6H2O}$.`,
+      })),
+      errors: [
+        { you_wrote: answer.split(/\s+/).slice(0, 6).join(' '), correction: 'Ribosomes, not the nucleus, build proteins.', why: 'Both are involved in making proteins, so they are easy to mix up.' },
+      ],
       focus: 'Review the difference between the nucleus and ribosomes.',
     });
   }
@@ -85,7 +91,12 @@ function savantReply(body: { messages?: { content: string }[] }): string {
   if (user.includes('Design a COMPLETE lesson') && !user.includes('LEARNING POINTS:')) {
     const src = (user.split('SOURCE TEXT (this subtopic only):')[1] ?? '').split('Design a COMPLETE lesson')[0];
     const page = Number(src.match(/\[Page (\d+)\]/)?.[1] ?? 1);
-    const sents = src.replace(/\[Page \d+\]/g, ' ').replace(/\s+/g, ' ').split(/(?<=\.)\s+/).filter((x) => x.length > 30).slice(0, 5);
+    const sents = src
+      .replace(/\[Page \d+\]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .split(/(?<=\.)\s+/)
+      .filter((x) => x.length > 30)
+      .slice(0, 5);
     const pts = sents.slice(0, Math.max(3, Math.min(5, sents.length)));
     return JSON.stringify({
       points: pts.map((t, i) => ({ label: t.split(' ').slice(0, 3).join(' '), text: t, importance: i === 0 ? 3 : 2, page, front: `Explain: ${t.split(' ').slice(0, 4).join(' ')}…`, back: t })),
@@ -104,9 +115,30 @@ function savantReply(body: { messages?: { content: string }[] }): string {
     const pts = [...block.matchAll(/^(\d+)\. (.+)$/gm)].map((m) => ({ n: Number(m[1]), text: m[2] }));
     const page = Number(user.match(/\[Page (\d+)\]/)?.[1] ?? 1);
     const questions = pts.flatMap((p) => [
-      { point: p.n, type: 'mc', level: 1, stem: `Which statement is supported by the text (point ${p.n})?`, options: [p.text, 'The opposite of that is true.', 'This only happens in plants.', 'This only applies to viruses.'], answer: 0, explanation: p.text, option_explanations: ['Correct.', 'No.', 'No.', 'No.'], page, quote: p.text.slice(0, 120) },
+      {
+        point: p.n,
+        type: 'mc',
+        level: 1,
+        stem: `Which statement is supported by the text (point ${p.n})?`,
+        options: [p.text, 'The opposite of that is true.', 'This only happens in plants.', 'This only applies to viruses.'],
+        answer: 0,
+        explanation: p.text,
+        option_explanations: ['Correct.', 'No.', 'No.', 'No.'],
+        page,
+        quote: p.text.slice(0, 120),
+      },
       { point: p.n, type: 'tf', level: 2, stem: `True or false: ${p.text}`, answer: true, explanation: p.text, page, quote: p.text.slice(0, 120) },
-      { point: p.n, type: 'mc', level: 3, stem: `A student is asked about point ${p.n} in a new scenario. Which idea applies?`, options: ['None of these ideas', p.text.slice(0, 80), 'An unrelated process', 'A made-up rule'], answer: 1, explanation: p.text, page, quote: p.text.slice(0, 120) },
+      {
+        point: p.n,
+        type: 'mc',
+        level: 3,
+        stem: `A student is asked about point ${p.n} in a new scenario. Which idea applies?`,
+        options: ['None of these ideas', p.text.slice(0, 80), 'An unrelated process', 'A made-up rule'],
+        answer: 1,
+        explanation: p.text,
+        page,
+        quote: p.text.slice(0, 120),
+      },
     ]);
     return JSON.stringify({ questions });
   }

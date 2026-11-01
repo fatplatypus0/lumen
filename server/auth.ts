@@ -79,7 +79,9 @@ const timingSafeEqualStr = (a: string, b: string) => {
 export async function login(req: Request, res: Response) {
   if (authMissing) return res.status(503).json({ error: 'No password is set yet. Add LUMEN_PASSWORD in Vercel, then redeploy.', code: 'NO_PASSWORD' });
   if (!authRequired) return res.json({ ok: true });
-  const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '?').split(',')[0].trim();
+  const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '?')
+    .split(',')[0]
+    .trim();
   let cur = getTries(ip);
   if (cur && Date.now() - cur.since > WINDOW_MS) {
     db.prepare('DELETE FROM login_attempts WHERE ip = ?').run(ip);

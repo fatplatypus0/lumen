@@ -2,7 +2,21 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom';
 import { Md, Rich } from '../../components/Rich';
 import { ArrowLeft, ArrowRight, BookOpen, Check, CornerDownRight, History, Lock, Merge, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
-import { api, pct, type Question, type RecallFeedback, type RecallStatus, type SavantReview, type Response, type Reveal, type SavantAnswer, type SavantItem, type SavantStep, type SavantTopic, type SavantView } from '../../api';
+import {
+  api,
+  pct,
+  type Question,
+  type RecallFeedback,
+  type RecallStatus,
+  type SavantReview,
+  type Response,
+  type Reveal,
+  type SavantAnswer,
+  type SavantItem,
+  type SavantStep,
+  type SavantTopic,
+  type SavantView,
+} from '../../api';
 import { paths } from '../../paths';
 import { Button, Indeterminate, Loading, Meter, Modal, btn, useToast, ask as confirmDialog } from '../../components/ui';
 import { QuestionView, isAnswered } from '../../components/QuestionView';
@@ -303,15 +317,7 @@ function TopicHeader({ ctx, topic, right }: { ctx: Ctx; topic?: SavantTopic; rig
                   type="button"
                   disabled={!clickable}
                   aria-current={i === selected ? 'step' : undefined}
-                  title={
-                    ahead
-                      ? `Finish ${PHASES[liveTab].label} first`
-                      : isLive && viewing !== null
-                        ? 'Back to where you are'
-                        : back && i !== selected
-                          ? `Look back at ${p.label}`
-                          : undefined
-                  }
+                  title={ahead ? `Finish ${PHASES[liveTab].label} first` : isLive && viewing !== null ? 'Back to where you are' : back && i !== selected ? `Look back at ${p.label}` : undefined}
                   onClick={() => ctx.openReview(isLive ? null : { topicId: t.id, tab: i as 0 | 1 | 2 })}
                   className={`relative inline-flex h-7 items-center gap-1 rounded-full px-3 font-medium transition-colors disabled:cursor-default ${
                     i === selected
@@ -447,7 +453,11 @@ function OfflineNote({ ctx }: { ctx: Ctx }) {
   if (!ctx.offline) return null;
   return (
     <p className="mt-6 text-[12px] text-faint">
-      Made with the offline generator (no AI provider was available). <Link to={paths.settings()} className="underline hover:text-ink">Add an AI provider</Link> for written lessons and better questions.
+      Made with the offline generator (no AI provider was available).{' '}
+      <Link to={paths.settings()} className="underline hover:text-ink">
+        Add an AI provider
+      </Link>{' '}
+      for written lessons and better questions.
     </p>
   );
 }
@@ -493,7 +503,11 @@ function OutlineReview({ view, ctx }: { view: SavantView; ctx: Ctx }) {
             </div>
             <div className="flex shrink-0 gap-0.5 opacity-60 transition group-hover:opacity-100">
               {i < topics.length - 1 && (
-                <button className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink" title="Merge with the next subtopic" onClick={() => void call(`/savant/topics/${t.id}/merge`, { body: {} })}>
+                <button
+                  className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink"
+                  title="Merge with the next subtopic"
+                  onClick={() => void call(`/savant/topics/${t.id}/merge`, { body: {} })}
+                >
                   <Merge className="size-4" />
                 </button>
               )}
@@ -502,7 +516,8 @@ function OutlineReview({ view, ctx }: { view: SavantView; ctx: Ctx }) {
                   className="rounded-md p-1.5 text-muted hover:bg-bad-bg hover:text-bad"
                   title="Remove (skip this content)"
                   onClick={async () => {
-                    if (await confirmDialog(`Remove “${t.title}”?`, { body: 'Its pages won’t be taught or tested.', ok: 'Remove', danger: true })) void call(`/savant/topics/${t.id}`, { method: 'DELETE' });
+                    if (await confirmDialog(`Remove “${t.title}”?`, { body: 'Its pages won’t be taught or tested.', ok: 'Remove', danger: true }))
+                      void call(`/savant/topics/${t.id}`, { method: 'DELETE' });
                   }}
                 >
                   <Trash2 className="size-4" />
@@ -531,8 +546,7 @@ function OutlineReview({ view, ctx }: { view: SavantView; ctx: Ctx }) {
             </li>
           ))}
           <li className="text-muted">
-            These steps come from learning research: practice testing, pretesting, mastery learning with corrective re-teaching, confidence-based feedback, interleaving and
-            successive relearning.
+            These steps come from learning research: practice testing, pretesting, mastery learning with corrective re-teaching, confidence-based feedback, interleaving and successive relearning.
           </li>
         </ul>
       )}
@@ -542,14 +556,7 @@ function OutlineReview({ view, ctx }: { view: SavantView; ctx: Ctx }) {
 }
 
 // ================================================================= answering helpers
-function useQuestionKeys(o: {
-  q: Question | null;
-  response: Response | null;
-  setResponse: (r: Response) => void;
-  revealed: boolean;
-  onEnter: () => void;
-  onShiftEnter?: () => void;
-}) {
+function useQuestionKeys(o: { q: Question | null; response: Response | null; setResponse: (r: Response) => void; revealed: boolean; onEnter: () => void; onShiftEnter?: () => void }) {
   const ref = useRef(o);
   ref.current = o;
   useEffect(() => {
@@ -594,9 +601,7 @@ function useQuestionKeys(o: {
   }, [o.q, o.revealed]);
 }
 
-const Kbd = ({ children, dark }: { children: ReactNode; dark?: boolean }) => (
-  <span className={`kbd ml-1 ${dark ? 'border-on-ink/25 bg-on-ink/10 text-on-ink/70 shadow-none' : ''}`}>{children}</span>
-);
+const Kbd = ({ children, dark }: { children: ReactNode; dark?: boolean }) => <span className={`kbd ml-1 ${dark ? 'border-on-ink/25 bg-on-ink/10 text-on-ink/70 shadow-none' : ''}`}>{children}</span>;
 
 function useAnswer(item: SavantItem) {
   const toast = useToast();
@@ -684,15 +689,23 @@ function lessonSegments(L: Lesson, ctx: Ctx): { key: string; node: ReactNode }[]
       key: 'intro',
       node: (
         <section>
-          {L.hook && <p className="font-serif text-[19px] leading-relaxed text-ink"><Rich text={L.hook} /></p>}
+          {L.hook && (
+            <p className="font-serif text-[19px] leading-relaxed text-ink">
+              <Rich text={L.hook} />
+            </p>
+          )}
           {L.key_terms.length > 0 && (
             <div className={L.hook ? 'mt-6' : ''}>
               <div className="eyebrow">Key terms first</div>
               <dl className="mt-3 grid gap-x-6 gap-y-3 sm:grid-cols-2">
                 {L.key_terms.map((k) => (
                   <div key={k.term} className="border-l-2 border-mark-strong pl-3">
-                    <dt className="text-[14px] font-semibold"><Rich text={k.term} /></dt>
-                    <dd className="mt-0.5 text-[13.5px] leading-snug text-ink-2"><Rich text={k.meaning} /></dd>
+                    <dt className="text-[14px] font-semibold">
+                      <Rich text={k.term} />
+                    </dt>
+                    <dd className="mt-0.5 text-[13.5px] leading-snug text-ink-2">
+                      <Rich text={k.meaning} />
+                    </dd>
                   </div>
                 ))}
               </dl>
@@ -715,7 +728,9 @@ function lessonSegments(L: Lesson, ctx: Ctx): { key: string; node: ReactNode }[]
           {L.example && (
             <div className="rounded-xl border border-line bg-surface p-5">
               <div className="eyebrow">Worked example</div>
-              <div className="mt-1 text-[15px] font-semibold"><Rich text={L.example.title} /></div>
+              <div className="mt-1 text-[15px] font-semibold">
+                <Rich text={L.example.title} />
+              </div>
               <div className="prose-doc mt-2 !text-[16px]">{md(L.example.body)}</div>
             </div>
           )}
@@ -726,7 +741,9 @@ function lessonSegments(L: Lesson, ctx: Ctx): { key: string; node: ReactNode }[]
                 {L.mistakes.map((m) => (
                   <li key={m} className="flex gap-2.5 text-[14px] leading-snug text-ink-2">
                     <X className="mt-0.5 size-4 shrink-0 text-bad" />
-                    <span><Rich text={m} /></span>
+                    <span>
+                      <Rich text={m} />
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -785,7 +802,11 @@ function LessonStep({ step, ctx }: { step: StepOf<'lesson'>; ctx: Ctx }) {
           ) : null
         }
       />
-      {step.testedOut && <p className="mb-6 rounded-lg bg-paper px-4 py-3 text-[13px] text-ink-2">You missed something in the test-out, so here’s the lesson first. Then you’ll get fresh questions on what you missed.</p>}
+      {step.testedOut && (
+        <p className="mb-6 rounded-lg bg-paper px-4 py-3 text-[13px] text-ink-2">
+          You missed something in the test-out, so here’s the lesson first. Then you’ll get fresh questions on what you missed.
+        </p>
+      )}
       <div className="space-y-10">
         {segments.slice(0, shown).map((s, i) => (
           <div key={s.key} className={i === shown - 1 ? 'rise' : ''}>
@@ -816,13 +837,19 @@ function LessonStep({ step, ctx }: { step: StepOf<'lesson'>; ctx: Ctx }) {
         </div>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-faint">
-        {step.model && <span>Written by {step.model}{pages ? `, only from ${pages}` : ''}</span>}
+        {step.model && (
+          <span>
+            Written by {step.model}
+            {pages ? `, only from ${pages}` : ''}
+          </span>
+        )}
         <button
           type="button"
           className="underline underline-offset-2 hover:text-ink"
           disabled={ctx.busy}
           onClick={async () => {
-            if (await confirmDialog('Rewrite this lesson?', { body: 'The lesson and its questions are written again from scratch. Your progress on this subtopic restarts.', ok: 'Rewrite' })) void ctx.act('regenerate');
+            if (await confirmDialog('Rewrite this lesson?', { body: 'The lesson and its questions are written again from scratch. Your progress on this subtopic restarts.', ok: 'Rewrite' }))
+              void ctx.act('regenerate');
           }}
         >
           Rewrite this lesson
@@ -842,7 +869,9 @@ function Section({ s, n, ctx }: { s: StepOf<'lesson'>['lesson']['sections'][numb
     <section>
       <div className="flex items-baseline gap-3">
         <span className="num font-mono text-[12px] text-faint">{String(n).padStart(2, '0')}</span>
-        <h2 className="text-[17px] font-semibold tracking-[-0.005em]"><Rich text={s.heading} /></h2>
+        <h2 className="text-[17px] font-semibold tracking-[-0.005em]">
+          <Rich text={s.heading} />
+        </h2>
         {s.page && (
           <Link to={paths.file(ctx.deckId, ctx.materialId, { page: s.page })} className="ml-auto text-[11.5px] text-faint hover:text-ink">
             p. {s.page + ctx.offset}
@@ -855,7 +884,9 @@ function Section({ s, n, ctx }: { s: StepOf<'lesson'>['lesson']['sections'][numb
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
               <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">Explain it to yourself</div>
-              <div className="mt-1 text-[14.5px] text-ink"><Rich text={s.why} /></div>
+              <div className="mt-1 text-[14.5px] text-ink">
+                <Rich text={s.why} />
+              </div>
             </div>
             {!writing && (
               <button className="shrink-0 text-[12px] font-medium text-muted hover:text-ink" onClick={() => setWriting(true)}>
@@ -1026,9 +1057,7 @@ function RecallReport({ fb }: { fb: RecallFeedback }) {
     <div className="rise mt-8 space-y-6">
       <section className="rounded-xl border border-line bg-surface p-5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <div className="font-serif text-[24px] leading-tight">
-            {fb.counts.correct === fb.points.length ? 'You remembered everything.' : `You recalled ${recalled} of ${fb.points.length} points`}
-          </div>
+          <div className="font-serif text-[24px] leading-tight">{fb.counts.correct === fb.points.length ? 'You remembered everything.' : `You recalled ${recalled} of ${fb.points.length} points`}</div>
           <div className="num font-mono text-[13px] text-muted">{pct(fb.score)}</div>
         </div>
         <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-sunk" aria-hidden>
@@ -1061,7 +1090,9 @@ function RecallReport({ fb }: { fb: RecallFeedback }) {
             {fb.errors.map((e, i) => (
               <li key={i} className="rounded-xl border border-bad/25 bg-surface p-4">
                 <div className="text-[13px] text-muted">You wrote</div>
-                <div className="mt-0.5 font-serif text-[16px] leading-snug text-bad line-through decoration-bad/40">“<Rich text={e.you_wrote} />”</div>
+                <div className="mt-0.5 font-serif text-[16px] leading-snug text-bad line-through decoration-bad/40">
+                  “<Rich text={e.you_wrote} />”
+                </div>
                 <div className="mt-2.5 flex gap-2 text-[15px] leading-snug text-ink">
                   <Check className="mt-0.5 size-4 shrink-0 text-good" strokeWidth={2.5} />
                   <span>
@@ -1174,22 +1205,21 @@ function QuestionStep({ step, ctx }: { step: StepOf<'question'>; ctx: Ctx }) {
       <QuestionView q={it.question} deckId={ctx.deckId} response={a.response} onChange={a.setResponse} reveal={r} />
       {r && (
         <div className="mt-5 space-y-2">
-      {r?.confidentMiss && (
-        <div className="rise rounded-lg bg-bad-bg px-4 py-3 text-[13.5px] text-ink-2">
-          <b className="text-bad">Confident miss.</b> These are worth slowing down for: read the explanation once more. Mistakes you were sure about tend to stick once corrected.
-        </div>
-      )}
-      {r?.luckyGuess && (
-        <div className="rise rounded-lg bg-paper px-4 py-3 text-[13.5px] text-ink-2">
-          <b>Right, but you weren’t sure.</b> This point will come back for a quick check later so it’s solid.
-        </div>
-      )}
-      {r && !r.correct && (
-        <p className="text-[13px] text-muted">
-          You’ll get a <b className="text-ink-2">new question</b> on “{r.point.label}” in the next round.{r.point.misses >= 2 ? ' Savant will explain it a different way first.' : ''}
-        </p>
-      )}
-
+          {r?.confidentMiss && (
+            <div className="rise rounded-lg bg-bad-bg px-4 py-3 text-[13.5px] text-ink-2">
+              <b className="text-bad">Confident miss.</b> These are worth slowing down for: read the explanation once more. Mistakes you were sure about tend to stick once corrected.
+            </div>
+          )}
+          {r?.luckyGuess && (
+            <div className="rise rounded-lg bg-paper px-4 py-3 text-[13.5px] text-ink-2">
+              <b>Right, but you weren’t sure.</b> This point will come back for a quick check later so it’s solid.
+            </div>
+          )}
+          {r && !r.correct && (
+            <p className="text-[13px] text-muted">
+              You’ll get a <b className="text-ink-2">new question</b> on “{r.point.label}” in the next round.{r.point.misses >= 2 ? ' Savant will explain it a different way first.' : ''}
+            </p>
+          )}
         </div>
       )}
 
@@ -1289,20 +1319,28 @@ function RoundReview({ step, ctx }: { step: StepOf<'round-review'>; ctx: Ctx }) 
               <span className="rounded bg-mark px-1.5 py-0.5 text-[11.5px] font-semibold">{m.label}</span>
               {m.misses >= 2 && <span className="text-[11.5px] text-muted">missed {m.misses}×, a fresh explanation comes first</span>}
             </div>
-            <div className="mt-2.5 font-serif text-[17px] leading-snug"><Rich text={m.stem} /></div>
+            <div className="mt-2.5 font-serif text-[17px] leading-snug">
+              <Rich text={m.stem} />
+            </div>
             <div className="mt-3 grid gap-1 text-[13.5px]">
               {m.yours && (
                 <div>
                   <span className="text-muted">You: </span>
-                  <span className="text-bad line-through decoration-bad/40"><Rich text={m.yours} /></span>
+                  <span className="text-bad line-through decoration-bad/40">
+                    <Rich text={m.yours} />
+                  </span>
                 </div>
               )}
               <div>
                 <span className="text-muted">Answer: </span>
-                <span className="font-medium text-good"><Rich text={m.answer} /></span>
+                <span className="font-medium text-good">
+                  <Rich text={m.answer} />
+                </span>
               </div>
             </div>
-            <p className="mt-2 text-[14px] leading-relaxed text-ink-2"><Rich text={m.explanation} /></p>
+            <p className="mt-2 text-[14px] leading-relaxed text-ink-2">
+              <Rich text={m.explanation} />
+            </p>
             {m.page && (
               <Link to={paths.file(ctx.deckId, step.materialId, { page: m.page })} className="mt-2 inline-block text-[12px] text-muted hover:text-ink">
                 Source p. {m.page + ctx.offset} →
@@ -1334,7 +1372,9 @@ function Mastered({ step, ctx }: { step: StepOf<'mastered'>; ctx: Ctx }) {
   });
   return (
     <div className="py-6">
-      <div className="eyebrow">Subtopic {(t?.idx ?? 0) + 1} of {ctx.topics.length}</div>
+      <div className="eyebrow">
+        Subtopic {(t?.idx ?? 0) + 1} of {ctx.topics.length}
+      </div>
       <div className="mt-4 flex items-center gap-4">
         <span className="flex size-12 items-center justify-center rounded-full bg-ink text-on-ink">
           <Check className="size-6" strokeWidth={2.5} />
@@ -1387,7 +1427,9 @@ function FinaleQuestion({ step, ctx }: { step: StepOf<'finale-question'>; ctx: C
       <header className="mb-8">
         <div className="eyebrow">Chapter check</div>
         <h1 className="mt-1.5 font-serif text-[28px] font-[450] leading-tight">Everything, mixed together</h1>
-        <p className="mt-1 max-w-[60ch] text-[13px] text-muted">Like a real test: no feedback until the end, and questions from every subtopic in mixed order. Anything you miss gets fixed afterwards.</p>
+        <p className="mt-1 max-w-[60ch] text-[13px] text-muted">
+          Like a real test: no feedback until the end, and questions from every subtopic in mixed order. Anything you miss gets fixed afterwards.
+        </p>
       </header>
       <div className="mb-6">
         <div className="flex text-[12.5px]">
@@ -1473,17 +1515,12 @@ function Done({ step, ctx, view }: { step: StepOf<'done'>; ctx: Ctx; view: Savan
 
       <section className="mt-10 max-w-2xl">
         <h2 className="text-[13px] font-semibold">Make it last</h2>
-        <p className="mt-1 text-[13px] text-muted">
-          Short reviews spread over the next week are what turn “I know it today” into “I still know it next month”. Each one is quick, and gets quicker.
-        </p>
+        <p className="mt-1 text-[13px] text-muted">Short reviews spread over the next week are what turn “I know it today” into “I still know it next month”. Each one is quick, and gets quicker.</p>
         <ol className="mt-4 grid grid-cols-3 gap-2">
           {stages.map((d, i) => {
             const state = i < rl.stage ? 'done' : i === rl.stage ? (rl.isDue ? 'due' : 'next') : 'later';
             return (
-              <li
-                key={d}
-                className={`rounded-lg border px-3.5 py-3 ${state === 'due' ? 'border-ink bg-mark' : state === 'done' ? 'border-line bg-paper' : 'border-line bg-surface'}`}
-              >
+              <li key={d} className={`rounded-lg border px-3.5 py-3 ${state === 'due' ? 'border-ink bg-mark' : state === 'done' ? 'border-line bg-paper' : 'border-line bg-surface'}`}>
                 <div className="flex items-center gap-1.5 text-[12.5px] font-semibold">
                   {state === 'done' && <Check className="size-3.5" strokeWidth={2.5} />}Review {i + 1}
                 </div>
@@ -1604,7 +1641,12 @@ function TopicReview({ ctx, review }: { ctx: Ctx; review: Review }) {
                 <div key={sg.key}>{sg.node}</div>
               ))}
             </div>
-            {data.model && <p className="mt-8 text-[12px] text-faint">Written by {data.model}{pages ? `, only from ${pages}` : ''}</p>}
+            {data.model && (
+              <p className="mt-8 text-[12px] text-faint">
+                Written by {data.model}
+                {pages ? `, only from ${pages}` : ''}
+              </p>
+            )}
           </>
         ) : (
           <ReviewEmpty>{data.testedOut ? 'You’re testing out of this subtopic, so the lesson opens only if you miss something.' : 'There’s no lesson to show yet.'}</ReviewEmpty>

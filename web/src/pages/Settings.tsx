@@ -58,7 +58,13 @@ export default function SettingsPage() {
   }, []);
   // refresh health every 10 s while the page is open (without touching unsaved edits)
   useEffect(() => {
-    const t = setInterval(() => api<Settings>('/settings').then((r) => setS(r)).catch(() => {}), 10_000);
+    const t = setInterval(
+      () =>
+        api<Settings>('/settings')
+          .then((r) => setS(r))
+          .catch(() => {}),
+      10_000,
+    );
     return () => clearInterval(t);
   }, []);
 
@@ -125,23 +131,24 @@ export default function SettingsPage() {
       <h1 className="title">Settings</h1>
 
       {session.backups && (
-      <section className="mt-10" id="backup">
-        <div className="flex items-center justify-between border-b border-ink pb-2">
-          <h2 className="eyebrow">Backup</h2>
-          <span className="text-[12px] text-muted">Last backup: {backupAgo(s.backup?.lastBackupAt)}</span>
-        </div>
-        <div className="pt-6">
-          <p className="max-w-xl text-[14px] leading-relaxed text-ink-2">
-            Lumen can run in a preview that resets without warning. Download a backup after you add decks or study. It’s one <span className="font-mono text-[12.5px]">.lumen</span> file with every deck, PDF, your progress and settings (including API keys, so keep it private). After a reset, restore it and everything is back.
-          </p>
-          {s.backup?.dirtySince && <p className="mt-3 text-[13px] font-medium text-bad">You have changes since {backupAgo(s.backup.dirtySince)} that aren’t in a backup yet.</p>}
-          <div className="mt-5 flex flex-wrap gap-2">
-            <DownloadBackup variant="primary" />
-            <RestoreBackup variant="secondary" />
+        <section className="mt-10" id="backup">
+          <div className="flex items-center justify-between border-b border-ink pb-2">
+            <h2 className="eyebrow">Backup</h2>
+            <span className="text-[12px] text-muted">Last backup: {backupAgo(s.backup?.lastBackupAt)}</span>
           </div>
-          <p className="mt-3 text-[12px] text-faint">If the download doesn’t start, open Lumen in its own browser tab and try again.</p>
-        </div>
-      </section>
+          <div className="pt-6">
+            <p className="max-w-xl text-[14px] leading-relaxed text-ink-2">
+              Lumen can run in a preview that resets without warning. Download a backup after you add decks or study. It’s one <span className="font-mono text-[12.5px]">.lumen</span> file with every
+              deck, PDF, your progress and settings (including API keys, so keep it private). After a reset, restore it and everything is back.
+            </p>
+            {s.backup?.dirtySince && <p className="mt-3 text-[13px] font-medium text-bad">You have changes since {backupAgo(s.backup.dirtySince)} that aren’t in a backup yet.</p>}
+            <div className="mt-5 flex flex-wrap gap-2">
+              <DownloadBackup variant="primary" />
+              <RestoreBackup variant="secondary" />
+            </div>
+            <p className="mt-3 text-[12px] text-faint">If the download doesn’t start, open Lumen in its own browser tab and try again.</p>
+          </div>
+        </section>
       )}
 
       <section className={session.backups ? 'mt-14' : 'mt-10'} id="appearance">
@@ -163,7 +170,8 @@ export default function SettingsPage() {
         </div>
 
         <p className="max-w-2xl py-5 text-[13.5px] leading-relaxed text-ink-2">
-          Add up to {max} OpenAI-compatible providers. Lumen tries them <b>in order</b>: if one fails — rate limit, outage, timeout or a bad key — the next one answers automatically, and a provider that keeps failing is moved to the back of the line for a minute.
+          Add up to {max} OpenAI-compatible providers. Lumen tries them <b>in order</b>: if one fails — rate limit, outage, timeout or a bad key — the next one answers automatically, and a provider
+          that keeps failing is moved to the back of the line for a minute.
           {!s.ai && ' With no provider, Lumen uses its offline generator.'}
         </p>
 
@@ -182,8 +190,16 @@ export default function SettingsPage() {
             return (
               <li key={d.key} className={`rounded-xl border bg-surface transition ${d.enabled ? 'border-line' : 'border-dashed border-line-strong opacity-70'}`}>
                 <div className="flex items-center gap-3 px-4 py-3">
-                  <span className={`num flex size-6 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-semibold ${i === 0 ? 'bg-ink text-on-ink' : 'border border-line-strong text-muted'}`}>{i + 1}</span>
-                  <button className="min-w-0 flex-1 text-left" onClick={() => setOpen((o) => (o.has(d.key) ? new Set([...o].filter((k) => k !== d.key)) : new Set(o).add(d.key)))} aria-expanded={expanded}>
+                  <span
+                    className={`num flex size-6 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-semibold ${i === 0 ? 'bg-ink text-on-ink' : 'border border-line-strong text-muted'}`}
+                  >
+                    {i + 1}
+                  </span>
+                  <button
+                    className="min-w-0 flex-1 text-left"
+                    onClick={() => setOpen((o) => (o.has(d.key) ? new Set([...o].filter((k) => k !== d.key)) : new Set(o).add(d.key)))}
+                    aria-expanded={expanded}
+                  >
                     <div className="flex flex-wrap items-baseline gap-x-2">
                       <span className="text-[14px] font-medium">{d.name || 'Untitled'}</span>
                       <span className="text-[11.5px] uppercase tracking-[0.08em] text-faint">{ROLE[i]}</span>
@@ -229,7 +245,13 @@ export default function SettingsPage() {
                       </Field>
                     </div>
                     <Field label="Base URL">
-                      <input className="input font-mono text-[12.5px]" value={d.base_url} onChange={(e) => update(d.key, { base_url: e.target.value })} placeholder="https://api.openai.com/v1" aria-label={`Provider ${i + 1} base URL`} />
+                      <input
+                        className="input font-mono text-[12.5px]"
+                        value={d.base_url}
+                        onChange={(e) => update(d.key, { base_url: e.target.value })}
+                        placeholder="https://api.openai.com/v1"
+                        aria-label={`Provider ${i + 1} base URL`}
+                      />
                     </Field>
                     <Field label="API key">
                       <input
@@ -304,9 +326,7 @@ export default function SettingsPage() {
 
         {chain.result && (
           <div className="rise mt-4 rounded-xl border border-line bg-surface p-4">
-            <div className={`text-[13.5px] font-medium ${chain.result.ok ? 'text-good' : 'text-bad'}`}>
-              {chain.result.ok ? `Answered by ${chain.result.served_by}` : 'Every provider failed'}
-            </div>
+            <div className={`text-[13.5px] font-medium ${chain.result.ok ? 'text-good' : 'text-bad'}`}>{chain.result.ok ? `Answered by ${chain.result.served_by}` : 'Every provider failed'}</div>
             <AttemptList attempts={chain.result.attempts} />
             {!chain.result.ok && !chain.result.attempts.length && <p className="mt-1 text-[12.5px] text-muted">{chain.result.error}</p>}
           </div>
@@ -349,7 +369,9 @@ export default function SettingsPage() {
             <h2 className="eyebrow">Account</h2>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 pt-6">
-            <p className="max-w-md text-[14px] leading-relaxed text-ink-2">Signed in on this device. To change the password, edit LUMEN_PASSWORD in Vercel and redeploy; every device is then signed out.</p>
+            <p className="max-w-md text-[14px] leading-relaxed text-ink-2">
+              Signed in on this device. To change the password, edit LUMEN_PASSWORD in Vercel and redeploy; every device is then signed out.
+            </p>
             <Button
               onClick={async () => {
                 await fetch('/api/logout', { method: 'POST' }).catch(() => {});
@@ -414,9 +436,14 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 function IconBtn({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
   return (
-    <button aria-label={label} title={label} disabled={disabled} onClick={onClick} className="rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-30">
+    <button
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-30"
+    >
       {children}
     </button>
   );
 }
-

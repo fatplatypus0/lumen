@@ -5,9 +5,7 @@ import { pathToFileURL } from 'node:url';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 const require = createRequire(import.meta.url);
-pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(
-  require.resolve('pdfjs-dist/legacy/build/pdf.worker.mjs'),
-).href;
+pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(require.resolve('pdfjs-dist/legacy/build/pdf.worker.mjs')).href;
 
 /** Extract plain text for each page (index 0 = page 1). */
 export async function extractPdfPages(data: Uint8Array): Promise<string[]> {
@@ -73,7 +71,10 @@ export async function cutPdf(data: Uint8Array, from: number, to: number): Promis
 }
 
 export class HttpError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
     super(message);
   }
 }

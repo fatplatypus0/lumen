@@ -157,7 +157,11 @@ export function UploadList({ uploads, compact }: { uploads: ReturnType<typeof us
                       onChange={(e) => uploads.update(it.id, { to: e.target.value.replace(/\D/g, '') })}
                       aria-label="To page"
                     />
-                    <button type="button" onClick={() => setPicking(it)} className="ml-1 rounded-md px-2 py-1 font-medium text-ink underline decoration-line-strong underline-offset-2 hover:decoration-ink">
+                    <button
+                      type="button"
+                      onClick={() => setPicking(it)}
+                      className="ml-1 rounded-md px-2 py-1 font-medium text-ink underline decoration-line-strong underline-offset-2 hover:decoration-ink"
+                    >
                       Preview
                     </button>
                   </div>

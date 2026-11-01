@@ -143,7 +143,11 @@ export default function Savant() {
                 {courses.map((c) => (
                   <li key={c.id} className="group flex items-center gap-4 py-4">
                     <div className="flex size-9 shrink-0 items-center justify-center rounded-full border border-line-strong">
-                      {c.status === 'done' ? <Check className="size-4" strokeWidth={2.5} /> : <span className="num font-mono text-[11px] text-muted">{c.topics ? `${c.mastered}/${c.topics}` : '…'}</span>}
+                      {c.status === 'done' ? (
+                        <Check className="size-4" strokeWidth={2.5} />
+                      ) : (
+                        <span className="num font-mono text-[11px] text-muted">{c.topics ? `${c.mastered}/${c.topics}` : '…'}</span>
+                      )}
                     </div>
                     <Link to={paths.savantCourse(deck.id, c.id)} className="min-w-0 flex-1">
                       <div className="truncate text-[15px] font-medium group-hover:underline">{c.title}</div>

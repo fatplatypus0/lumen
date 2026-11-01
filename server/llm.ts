@@ -341,7 +341,13 @@ export async function chatWithMeta(system: string, user: string, opts: ChatOpts 
       if (!only) {
         lastServedBy = p.id;
         log((entry = { at: Date.now(), ok: true, servedBy: p.name, attempts }));
-        if (attempts.length > 1) console.warn(`[llm] served by fallback "${p.name}" after: ${attempts.filter((a) => !a.ok).map((a) => `${a.provider} (${a.error})`).join('; ')}`);
+        if (attempts.length > 1)
+          console.warn(
+            `[llm] served by fallback "${p.name}" after: ${attempts
+              .filter((a) => !a.ok)
+              .map((a) => `${a.provider} (${a.error})`)
+              .join('; ')}`,
+          );
       }
       return { content, provider: p, attempts, entry };
     } catch (e) {
@@ -467,7 +473,12 @@ export function fixLatexEscapes(json: string): string {
 }
 
 export function parseJsonLoose<T>(raw: string): T {
-  let s = fixLatexEscapes(raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, ''));
+  let s = fixLatexEscapes(
+    raw
+      .trim()
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/```\s*$/, ''),
+  );
   try {
     return JSON.parse(s) as T;
   } catch {

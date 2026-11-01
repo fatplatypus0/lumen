@@ -10,8 +10,13 @@ let qid: number;
 beforeAll(() => {
   deckId = Number(db.prepare("INSERT INTO decks(title) VALUES ('Test deck')").run().lastInsertRowid);
   conceptId = Number(db.prepare('INSERT INTO concepts(deck_id, name, importance) VALUES (?,?,4)').run(deckId, 'Osmosis').lastInsertRowid);
-  const payload = JSON.stringify({ stem: 'Water moves across a membrane by…', options: ['Osmosis', 'Active transport', 'Endocytosis', 'Translation'], answer: 0, explanation: 'Osmosis is passive water movement.' });
-  qid = Number(db.prepare("INSERT INTO questions(deck_id, concept_id, type, level, payload, source_page) VALUES (?,?,?,2,?,3)").run(deckId, conceptId, 'mc', payload).lastInsertRowid);
+  const payload = JSON.stringify({
+    stem: 'Water moves across a membrane by…',
+    options: ['Osmosis', 'Active transport', 'Endocytosis', 'Translation'],
+    answer: 0,
+    explanation: 'Osmosis is passive water movement.',
+  });
+  qid = Number(db.prepare('INSERT INTO questions(deck_id, concept_id, type, level, payload, source_page) VALUES (?,?,?,2,?,3)').run(deckId, conceptId, 'mc', payload).lastInsertRowid);
 });
 
 describe('adaptive drill', () => {
@@ -24,11 +29,11 @@ describe('adaptive drill', () => {
   });
 
   it('grades a correct answer, reveals the source and raises concept mastery', async () => {
-    const before = (db.prepare('SELECT theta, attempts FROM concepts WHERE id = ?').get(conceptId) as { theta: number; attempts: number });
+    const before = db.prepare('SELECT theta, attempts FROM concepts WHERE id = ?').get(conceptId) as { theta: number; attempts: number };
     const out = await submitAnswer(qid, { action: 'answer', response: { choice: 0 } });
     expect(out).toMatchObject({ correct: true, score: 1, answer: 0 });
     expect((out as { source: { page: number } }).source.page).toBe(3);
-    const after = (db.prepare('SELECT theta, attempts FROM concepts WHERE id = ?').get(conceptId) as { theta: number; attempts: number });
+    const after = db.prepare('SELECT theta, attempts FROM concepts WHERE id = ?').get(conceptId) as { theta: number; attempts: number };
     expect(after.theta).toBeGreaterThan(before.theta);
     expect(after.attempts).toBe(before.attempts + 1);
   });

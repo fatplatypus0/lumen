@@ -211,12 +211,7 @@ function covered(item: string, text: string): boolean {
 }
 
 // ---------------------------------------------------------------- question variants per point
-export async function variantsAI(
-  pages: PageText[],
-  points: { n: number; text: string }[],
-  perPoint: number,
-  avoidStems: string[] = [],
-): Promise<(GenQuestion & { point: number })[]> {
+export async function variantsAI(pages: PageText[], points: { n: number; text: string }[], perPoint: number, avoidStems: string[] = []): Promise<(GenQuestion & { point: number })[]> {
   const pageNos = pages.map((p) => p.page_no);
   const user = `SOURCE TEXT:
 ${renderPages(pages, 40000)}
@@ -226,7 +221,14 @@ ${points.map((p) => `${p.n}. ${p.text}`).join('\n')}
 
 For EACH learning point write ${perPoint} different questions that each test that point on its own (so a student who gets all of them right has clearly learned it).
 Vary them: ${perPoint >= 3 ? 'one recall question (short answer or multiple choice, level 1-2), one understanding question (mc or tf, level 2-3), and one apply-it question (scenario mc or multi, level 3-4)' : 'use different question types and angles'}. Never write two questions with the same stem or same answer wording.
-${avoidStems.length ? `Do not repeat or rephrase these existing questions:\n${avoidStems.slice(0, 30).map((x) => `- ${x}`).join('\n')}\n` : ''}
+${
+  avoidStems.length
+    ? `Do not repeat or rephrase these existing questions:\n${avoidStems
+        .slice(0, 30)
+        .map((x) => `- ${x}`)
+        .join('\n')}\n`
+    : ''
+}
 Return JSON: { "questions": [ { "point": 1, ...question fields } ] }
 ${QUESTION_SPEC}
 Additional rule: "point" is the number of the learning point the question tests.`;
@@ -258,7 +260,10 @@ Re-teach this one point in a DIFFERENT way from a textbook explanation:
 4. End with a one-line memory hook.
 Max 140 words, Markdown, use only facts from the source. Respond with Markdown only.`;
   const md = await chat(`You are a patient, precise tutor. Respond with Markdown only.\n${MATH_STYLE}`, user, { maxTokens: 700, temperature: 0.5 });
-  return md.replace(/^```(?:markdown|md)?\s*/i, '').replace(/```\s*$/, '').trim();
+  return md
+    .replace(/^```(?:markdown|md)?\s*/i, '')
+    .replace(/```\s*$/, '')
+    .trim();
 }
 
 export async function explainAI(style: 'simpler' | 'example', title: string, pages: PageText[]): Promise<string> {
@@ -272,7 +277,10 @@ ${renderPages(pages, 9000)}
 
 ${ask} Use only facts from the source. Markdown only.`;
   const md = await chat(`You are a clear, encouraging teacher. Respond with Markdown only.\n${MATH_STYLE}`, user, { maxTokens: 800, temperature: 0.6 });
-  return md.replace(/^```(?:markdown|md)?\s*/i, '').replace(/```\s*$/, '').trim();
+  return md
+    .replace(/^```(?:markdown|md)?\s*/i, '')
+    .replace(/```\s*$/, '')
+    .trim();
 }
 
 // ---------------------------------------------------------------- recall check (find the holes in a brain dump)
