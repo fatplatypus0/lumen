@@ -11,7 +11,7 @@ export const LOOP = [
   { k: 'Learn', d: 'Key terms first, then short sections you go through at your own pace, then a worked example.' },
   { k: 'Recall', d: 'Write down what you remember, then compare it with the summary.' },
   { k: 'Master', d: 'Rounds of questions. Anything you miss comes back as a new question until every point is right.' },
-  { k: 'Keep', d: 'A chapter check, then short reviews after 1, 3 and 7 days so it lasts.' },
+  { k: 'Keep', d: 'A chapter check, then spaced reviews — starting tomorrow, timed to your exam — so it lasts.' },
 ];
 
 export function relTime(iso: string | null) {
@@ -38,7 +38,7 @@ function statusLine(c: SavantCourseSummary) {
       return 'Chapter check';
     case 'done':
       if (c.mode?.startsWith('relearn')) return 'Review session in progress';
-      if (c.relearn_is_due) return `Review ${c.relearn_stage + 1} of 3 is due`;
+      if (c.relearn_is_due) return `Review ${c.relearn_stage + 1} is due`;
       if (c.relearn_due) return `Complete · next review ${relTime(c.relearn_due)}`;
       return 'Complete · all reviews done';
   }

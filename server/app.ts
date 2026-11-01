@@ -46,6 +46,7 @@ import {
   renameTopic,
   resumeStaleSavant,
   savantDue,
+  teachBack,
 } from './savant.ts';
 import { offlineGuide, offlineSummary } from './heuristic.ts';
 import { allCards, createTest, deckStats, dueCards, getTest, listTests, nextQuestion, overrideAttempt, questionHistory, reviewCard, submitAnswer, submitTest } from './study.ts';
@@ -961,6 +962,10 @@ app.post(
 app.post(
   '/api/savant/topics/:id/explain',
   h((req) => explainTopic(idParam(req), req.body?.style === 'example' ? 'example' : 'simpler')),
+);
+app.post(
+  '/api/savant/:id/teachback',
+  h((req) => teachBack(idParam(req), req.body?.text)),
 );
 
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));

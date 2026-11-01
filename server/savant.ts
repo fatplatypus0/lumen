@@ -9,6 +9,7 @@ import { bg, jobClock, STALE_MS } from './bg.ts';
 import { aiEnabled } from './llm.ts';
 import { getPages } from './ingest.ts';
 import { grade, publicQuestion, reveal, type QuestionRow, type Response } from './study.ts';
+import { DEFAULT_RELEARN_GAPS, relearnGapDays } from './memory.ts';
 import { HttpError } from './pdf.ts';
 import * as AI from './savant-ai.ts';
 import { outlineOffline, prepOffline, variantsOffline } from './savant-offline.ts';
@@ -29,6 +30,7 @@ interface Course {
   relearn_due: string | null;
   notes_doc_id: number | null;
   cards_added: number;
+  teachback: string | null;
   created_at: string;
   started_at: string | null;
   completed_at: string | null;
@@ -57,6 +59,7 @@ interface Topic {
   recall_feedback?: string | null;
   started_at: string | null;
   mastered_at: string | null;
+  verified_at: string | null;
 }
 interface Point {
   id: number;
@@ -75,6 +78,8 @@ interface Point {
   reteach_level: number;
   reteach: string | null;
   generating: number;
+  verified: number;
+  hyper: number;
 }
 type Kind = 'pre' | 'quiz' | 'finale' | 'fixup' | 'relearn';
 type RoundKind = 'quiz' | 'fixup' | 'relearn';
@@ -99,7 +104,14 @@ interface Item {
 
 const now = () => new Date().toISOString();
 const DAY = 86_400_000;
-export const RELEARN_GAPS_DAYS = [1, 3, 7]; // successive relearning: 3 spaced sessions
+/** Kept for display/back-compat; actual gaps come from relearnGapDays() (exam-anchored when the deck has an exam date). */
+export const RELEARN_GAPS_DAYS = DEFAULT_RELEARN_GAPS;
+const deckExamDate = (deckId: number) => (db.prepare('SELECT exam_date FROM decks WHERE id = ?').get(deckId) as { exam_date: string | null } | undefined)?.exam_date ?? null;
+/** ISO due date for the next relearning session after `stage` completed sessions, or null when done. */
+function nextRelearnDue(c: Course, stage: number): string | null {
+  const gap = relearnGapDays(deckExamDate(c.deck_id), stage, Date.now());
+  return gap === null ? null : new Date(Date.now() + gap * DAY).toISOString();
+}
 const shuffle = <T>(a: T[]) => {
   const r = [...a];
   for (let i = r.length - 1; i > 0; i--) {
@@ -572,7 +584,9 @@ function startRound(c: Course, kind: RoundKind, t: Topic | null) {
   const session = sessionOf(c, kind);
   let main: Point[] = [];
   let review: Point[] = [];
-  const recog = (p: Point): QType[] | undefined => (p.misses >= 3 ? ['mc', 'tf'] : undefined);
+  // Relearning sessions verify with *recall*, not recognition — short answers whenever possible.
+  // Elsewhere, points missed 3+ times step down to recognition formats to rebuild from.
+  const recog = (p: Point): QType[] | undefined => (kind === 'relearn' ? ['short'] : p.misses >= 3 ? ['mc', 'tf'] : undefined);
 
   if (prevRound === 0) {
     if (kind === 'quiz') {
@@ -588,8 +602,9 @@ function startRound(c: Course, kind: RoundKind, t: Topic | null) {
       main = [...new Set(wrong.map((i) => i.point_id))].map(getPoint);
     } else {
       const pts = coursePoints(c.id);
-      const weak = pts.filter((p) => p.misses > 0 || p.shaky);
-      const rest = shuffle(pts.filter((p) => !(p.misses > 0 || p.shaky)));
+      const isWeak = (p: Point) => p.misses > 0 || p.shaky > 0 || p.hyper > 0; // hyper first: confident errors resurface
+      const weak = [...pts.filter(isWeak)].sort((a, b) => b.hyper - a.hyper || b.misses - a.misses);
+      const rest = shuffle(pts.filter((p) => !isWeak(p)));
       main = [...weak, ...rest].slice(0, Math.max(30, weak.length));
     }
   } else {
@@ -673,6 +688,17 @@ export async function answerItem(itemId: number, body: { response?: Response; co
     if (it.kind !== 'pre') {
       if (g.correct) db.prepare("UPDATE savant_points SET corrects = corrects + 1, state = 'ok', shaky = ? WHERE id = ?").run(confidence === 'unsure' ? 1 : 0, it.point_id);
       else db.prepare("UPDATE savant_points SET misses = misses + 1, state = 'missed' WHERE id = ?").run(it.point_id);
+      // Hypercorrection: an error made while *sure* is the one most likely to resurface —
+      // flag it so it gets an immediate re-teach and a guaranteed recall-format retest.
+      if (!g.correct && confidence === 'sure' && !body.giveUp) db.prepare('UPDATE savant_points SET hyper = 1 WHERE id = ?').run(it.point_id);
+      // Verified mastery: a correct answer in a later-day relearning session is the real signal
+      // that the point stuck (same-day performance ≠ learning).
+      if (g.correct && it.kind === 'relearn') {
+        db.prepare('UPDATE savant_points SET verified = 1, hyper = 0 WHERE id = ?').run(it.point_id);
+        const topicId = (db.prepare('SELECT topic_id FROM savant_points WHERE id = ?').get(it.point_id) as { topic_id: number }).topic_id;
+        const open = db.prepare('SELECT COUNT(*) AS n FROM savant_points WHERE topic_id = ? AND verified = 0').get(topicId) as { n: number };
+        if (!open.n) db.prepare('UPDATE savant_topics SET verified_at = COALESCE(verified_at, ?) WHERE id = ?').run(ts, topicId);
+      }
     }
   })();
   if (!g.correct && it.kind !== 'pre') ensureVariants(it.point_id);
@@ -726,8 +752,9 @@ function evaluateRound(c: Course, kind: RoundKind, t: Topic | null, passed: bool
     if (!passed) db.prepare("UPDATE savant_courses SET mode = 'relearn-review' WHERE id = ?").run(c.id);
     else {
       const stage = c.relearn_stage + 1;
-      const due = stage < RELEARN_GAPS_DAYS.length ? new Date(Date.now() + RELEARN_GAPS_DAYS[stage] * DAY).toISOString() : null;
-      db.prepare('UPDATE savant_courses SET mode = NULL, session_round = 0, relearn_stage = ?, relearn_due = ? WHERE id = ?').run(stage, due, c.id);
+      // Exam-anchored spacing (≈15% of time to exam) that keeps going until the exam;
+      // without an exam date: expanding 1/3/7/14/30/60-day gaps.
+      db.prepare('UPDATE savant_courses SET mode = NULL, session_round = 0, relearn_stage = ?, relearn_due = ? WHERE id = ?').run(stage, nextRelearnDue(c, stage), c.id);
     }
   }
 }
@@ -761,14 +788,55 @@ function beginFinale(c: Course) {
     1,
     order.map((p) => ({ pointId: p.id })),
   );
+  // Transfer: cross-subtopic integration questions, generated in the background and appended
+  // to the finale while the student answers the first items (synchronous AI here would hang the UI).
+  if (aiEnabled() && topicsOf(c.id).length >= 2) void bg(addIntegrationItems(c.id).catch((e) => console.warn('[savant] integration questions failed', e instanceof Error ? e.message : e)));
+}
+
+/** Generate 2–3 questions that each require combining points from two different subtopics. */
+async function addIntegrationItems(courseId: number) {
+  const c = getCourse(courseId);
+  const pts = coursePoints(c.id).filter((p) => p.importance >= 2);
+  const byTopic = new Map<number, Point[]>();
+  for (const p of shuffle(pts)) byTopic.set(p.topic_id, [...(byTopic.get(p.topic_id) ?? []), p]);
+  const topicIds = shuffle([...byTopic.keys()]);
+  if (topicIds.length < 2) return;
+  const pairs: { n: number; a: Point; b: Point }[] = [];
+  for (let i = 0; pairs.length < 3 && i < 6; i++) {
+    const ta = byTopic.get(topicIds[i % topicIds.length])!;
+    const tb = byTopic.get(topicIds[(i + 1) % topicIds.length])!;
+    if (ta.length && tb.length) pairs.push({ n: pairs.length + 1, a: ta[pairs.length % ta.length], b: tb[pairs.length % tb.length] });
+  }
+  if (!pairs.length) return;
+  const qs = await AI.withRetry('integration', () =>
+    AI.integrationAI(
+      c.title,
+      chapterPages(c.id),
+      pairs.map((p) => ({ n: p.n, a: { label: p.a.label, text: p.a.text }, b: { label: p.b.label, text: p.b.text } })),
+    ),
+  );
+  db.transaction(() => {
+    // Guard against the race where the finale finished while we were generating.
+    const cur = getCourse(courseId);
+    if (cur.status !== 'finale' || cur.mode !== 'finale') return;
+    const seq0 = (db.prepare("SELECT COALESCE(MAX(seq),0) AS m FROM savant_items WHERE course_id = ? AND kind = 'finale'").get(courseId) as { m: number }).m;
+    const ins = db.prepare('INSERT INTO savant_items(course_id, topic_id, point_id, question_id, kind, round, seq, session) VALUES (?,NULL,?,?,?,1,?,0)');
+    qs.slice(0, 3).forEach((q, i) => {
+      const pair = pairs.find((p) => p.n === q.pair) ?? pairs[0];
+      const { pair: _pair, ...gen } = q;
+      const qid = insertQuestion(cur, pair.a.id, gen);
+      ins.run(courseId, pair.a.id, qid, 'finale', seq0 + 1 + i);
+    });
+  })();
 }
 
 function finishCourse(courseId: number) {
   const c = getCourse(courseId);
   const ts = topicsOf(c.id);
   const pts = coursePoints(c.id);
-  // flashcards for what you struggled with (they then live on in the FSRS flashcard queue)
-  const weak = pts.filter((p) => (p.misses > 0 || p.shaky) && p.card_front && p.card_back);
+  // Flashcards for EVERY learning point (they live on in the FSRS queue): same-day mastery
+  // decays like anything else. Struggled points come due immediately, solid ones in 3 days.
+  const withCards = pts.filter((p) => p.card_front && p.card_back);
   const existing = new Set((db.prepare('SELECT lower(front) AS f FROM cards WHERE deck_id = ?').all(c.deck_id) as { f: string }[]).map((r) => r.f));
   let added = 0;
   const insC = db.prepare('INSERT INTO cards(deck_id, material_id, front, back, source_page, fsrs, due, state) VALUES (?,?,?,?,?,?,?,0)');
@@ -783,9 +851,10 @@ function finishCourse(courseId: number) {
     if (t.page_from) md += `_Pages ${t.page_from}${t.page_to && t.page_to !== t.page_from ? `–${t.page_to}` : ''}_\n\n`;
   });
   db.transaction(() => {
-    for (const p of weak) {
+    for (const p of withCards) {
       if (existing.has(p.card_front!.toLowerCase())) continue;
-      insC.run(c.deck_id, null, p.card_front, p.card_back, p.page, JSON.stringify(createEmptyCard(new Date())), now());
+      const due = p.misses > 0 || p.shaky ? now() : new Date(Date.now() + 3 * DAY).toISOString();
+      insC.run(c.deck_id, null, p.card_front, p.card_back, p.page, JSON.stringify(createEmptyCard(new Date())), due);
       added++;
     }
     const docId = Number(
@@ -793,9 +862,10 @@ function finishCourse(courseId: number) {
         .prepare("INSERT INTO docs(deck_id, material_id, kind, instructions, content, generator) VALUES (?,?,'summary','Savant Mode chapter notes',?,'savant')")
         .run(c.deck_id, c.material_id, md.trim()).lastInsertRowid,
     );
+    // First relearning session is always the next day: it verifies that same-day mastery stuck.
     db.prepare("UPDATE savant_courses SET status = 'done', mode = NULL, session_round = 0, completed_at = ?, relearn_stage = 0, relearn_due = ?, notes_doc_id = ?, cards_added = ? WHERE id = ?").run(
       now(),
-      new Date(Date.now() + RELEARN_GAPS_DAYS[0] * DAY).toISOString(),
+      new Date(Date.now() + DAY).toISOString(),
       docId,
       added,
       c.id,
@@ -887,6 +957,44 @@ export async function checkRecall(topicId: number, textIn: unknown) {
   return fb;
 }
 
+/**
+ * Teach-back (generative learning): after finishing a chapter, the student explains the whole
+ * chapter from memory; the AI grades it against every learning point. Points explained correctly
+ * count as *verified* — but only when the explanation happens on a later day than mastery
+ * (same-day performance is retrieval strength, not learning).
+ */
+export async function teachBack(courseId: number, textIn: unknown) {
+  const c = getCourse(courseId);
+  if (c.status !== 'done') throw new HttpError(409, 'Finish the chapter first, then teach it back.');
+  const text = String(textIn ?? '')
+    .trim()
+    .slice(0, 12000);
+  if (text.split(/\s+/).filter(Boolean).length < 10) throw new HttpError(400, 'Write a little more — explain the chapter as if to a classmate (a few sentences at least).');
+  if (!aiEnabled()) throw new HttpError(503, 'Teach-back needs an AI provider. Add your Gemini key in Settings → AI, then try again.');
+  const pts = coursePoints(c.id);
+  let fb: AI.RecallFeedback;
+  try {
+    fb = await AI.withRetry('teachback', () =>
+      AI.teachbackAI({ title: c.title, points: pts.map((p) => ({ id: p.id, label: p.label, text: p.text })), summary: [], keyTerms: [] }, chapterPages(c.id), text),
+    );
+  } catch (e) {
+    console.warn('[savant] teach-back failed', e instanceof Error ? e.message : e);
+    throw new HttpError(503, AI.aiFailMessage(e));
+  }
+  const today = now().slice(0, 10);
+  db.transaction(() => {
+    db.prepare('UPDATE savant_courses SET teachback = ? WHERE id = ?').run(JSON.stringify(fb), c.id);
+    const topics = new Map(topicsOf(c.id).map((t) => [t.id, t]));
+    for (const p of fb.points) {
+      if (p.status !== 'correct') continue;
+      const topic = topics.get(pts.find((x) => x.id === p.pointId)?.topic_id ?? -1);
+      // verified only when mastery happened on an earlier day than this explanation
+      if (topic?.mastered_at && topic.mastered_at.slice(0, 10) < today) db.prepare('UPDATE savant_points SET verified = 1 WHERE id = ?').run(p.pointId);
+    }
+  })();
+  return fb;
+}
+
 // ---------------------------------------------------------------- look back at finished steps
 const PHASE_ORDER: Record<Topic['phase'], number> = { pretest: 0, lesson: 1, recall: 2, quiz: 3, review: 3, done: 4 };
 
@@ -965,6 +1073,8 @@ function topicView(t: Topic) {
     round: t.round,
     tested_out: !!t.tested_out,
     lesson_seen: !!t.lesson_seen,
+    verified: !!t.verified_at,
+    pointsVerified: pts.filter((p) => p.verified).length,
   };
 }
 
@@ -1043,7 +1153,9 @@ async function questionStep(c: Course, kind: RoundKind, t: Topic | null): Promis
   }
   const it = open[0];
   const pt = getPoint(it.point_id);
-  if (pt.misses >= 2 && pt.reteach_level < pt.misses) {
+  // Re-teach after repeated misses — or after a single *confident* miss (hypercorrection:
+  // surprising feedback right now is when the correction sticks best).
+  if ((pt.misses >= 2 || pt.hyper) && pt.reteach_level < pt.misses) {
     return { kind: 'reteach', pointId: pt.id, label: pt.label, point: pt.text, misses: pt.misses, markdown: await reteachFor(c, pt), materialId: c.material_id, page: pt.page };
   }
   const pts = t ? pointsOf(t.id) : [];
@@ -1181,6 +1293,7 @@ function doneStep(c: Course) {
   const quiz = db.prepare("SELECT correct, round FROM savant_items WHERE course_id = ? AND kind = 'quiz' AND answered_at IS NOT NULL").all(c.id) as { correct: number; round: number }[];
   const r1 = quiz.filter((q) => q.round === 1);
   const fin = itemsOf(c.id, 'finale', null);
+  const examDate = deckExamDate(c.deck_id);
   return {
     kind: 'done',
     topics: ts.length,
@@ -1195,7 +1308,17 @@ function doneStep(c: Course) {
       .map((p) => ({ label: p.label, misses: p.misses })),
     cardsAdded: c.cards_added,
     notesDocId: c.notes_doc_id,
-    relearn: { stage: c.relearn_stage, total: RELEARN_GAPS_DAYS.length, due: c.relearn_due, isDue: !!c.relearn_due && Date.parse(c.relearn_due) <= Date.now() },
+    relearn: {
+      stage: c.relearn_stage,
+      // open-ended when an exam date drives the schedule; otherwise the fixed expanding ladder
+      total: examDate ? null : RELEARN_GAPS_DAYS.length,
+      openEnded: !!examDate,
+      examDate,
+      due: c.relearn_due,
+      isDue: !!c.relearn_due && Date.parse(c.relearn_due) <= Date.now(),
+    },
+    verified: { points: pts.filter((p) => p.verified).length, total: pts.length, topics: ts.filter((t) => t.verified_at).length },
+    teachback: c.teachback ? (JSON.parse(c.teachback) as unknown) : null,
     completed_at: c.completed_at,
   };
 }
@@ -1227,7 +1350,9 @@ export async function courseView(courseId: number) {
   for (let i = 0; i < 4 && step === null; i++) step = await computeStep(getCourse(courseId));
   const c = getCourse(courseId);
   const m = db.prepare('SELECT id, name, page_from, page_to, page_count, kind FROM materials WHERE id = ?').get(c.material_id);
-  return { course: { ...courseSummary(c), generator: c.generator, material: m }, topics: topicsOf(c.id).map(topicView), step };
+  // session hygiene: the UI suggests a break once today's answer count gets high
+  const answeredToday = (db.prepare("SELECT COUNT(*) AS n FROM savant_items WHERE course_id = ? AND answered_at IS NOT NULL AND date(answered_at) = date('now')").get(courseId) as { n: number }).n;
+  return { course: { ...courseSummary(c), generator: c.generator, material: m }, topics: topicsOf(c.id).map(topicView), step, answeredToday };
 }
 
 // ---------------------------------------------------------------- actions
@@ -1296,7 +1421,7 @@ export async function advance(courseId: number, action: string, body: { text?: s
       break;
     }
     case 'start-relearn':
-      need(c.status === 'done' && !c.mode && c.relearn_stage < RELEARN_GAPS_DAYS.length, 'All review sessions are complete.');
+      need(c.status === 'done' && !c.mode && !!c.relearn_due, 'All review sessions are complete.');
       db.prepare("UPDATE savant_courses SET mode = 'relearn', session_round = 0 WHERE id = ?").run(c.id);
       db.prepare("DELETE FROM savant_items WHERE course_id = ? AND kind = 'relearn' AND session = ?").run(c.id, c.relearn_stage);
       startRound(getCourse(c.id), 'relearn', null);

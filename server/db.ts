@@ -68,7 +68,9 @@ CREATE TABLE IF NOT EXISTS concepts (
   theta REAL NOT NULL DEFAULT 0,
   attempts INTEGER NOT NULL DEFAULT 0,
   correct INTEGER NOT NULL DEFAULT 0,
-  last_seen TEXT
+  last_seen TEXT,
+  stability REAL NOT NULL DEFAULT 0,  -- memory stability in days (see server/memory.ts)
+  last_correct TEXT                   -- last successful retrieval (drives the forgetting curve)
 );
 
 CREATE TABLE IF NOT EXISTS cards (
@@ -173,6 +175,7 @@ CREATE TABLE IF NOT EXISTS savant_courses (
   relearn_due TEXT,
   notes_doc_id INTEGER,
   cards_added INTEGER NOT NULL DEFAULT 0,
+  teachback TEXT,                          -- JSON: AI feedback on the "teach it back" write-up
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   started_at TEXT,
   completed_at TEXT
@@ -199,7 +202,8 @@ CREATE TABLE IF NOT EXISTS savant_topics (
   round INTEGER NOT NULL DEFAULT 0,
   recall_text TEXT,
   started_at TEXT,
-  mastered_at TEXT
+  mastered_at TEXT,
+  verified_at TEXT                     -- every point recalled correctly on a later day
 );
 
 CREATE TABLE IF NOT EXISTS savant_points (
@@ -218,7 +222,9 @@ CREATE TABLE IF NOT EXISTS savant_points (
   shaky INTEGER NOT NULL DEFAULT 0,
   reteach_level INTEGER NOT NULL DEFAULT 0,
   reteach TEXT,
-  generating INTEGER NOT NULL DEFAULT 0
+  generating INTEGER NOT NULL DEFAULT 0,
+  verified INTEGER NOT NULL DEFAULT 0, -- correct recall in a later-day session (real mastery)
+  hyper INTEGER NOT NULL DEFAULT 0     -- missed while sure: hypercorrection target, re-tested next session
 );
 
 CREATE TABLE IF NOT EXISTS savant_items (
@@ -273,6 +279,21 @@ const MIGRATIONS: Array<{ id: number; name: string; up: () => void }> = [
     name: 'persistent sign-in rate limiting',
     up: () => {
       db.exec('CREATE TABLE IF NOT EXISTS login_attempts (ip TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0, since INTEGER NOT NULL)');
+    },
+  },
+  {
+    id: 3,
+    name: 'memory model (forgetting curve), verified mastery, hypercorrection, teach-back',
+    up: () => {
+      addColumn('concepts', 'stability', 'REAL NOT NULL DEFAULT 0'); // memory stability in days (server/memory.ts)
+      addColumn('concepts', 'last_correct', 'TEXT'); // last successful retrieval
+      addColumn('savant_points', 'verified', 'INTEGER NOT NULL DEFAULT 0'); // recalled correctly on a later day
+      addColumn('savant_points', 'hyper', 'INTEGER NOT NULL DEFAULT 0'); // missed while sure (hypercorrection target)
+      addColumn('savant_topics', 'verified_at', 'TEXT');
+      addColumn('savant_courses', 'teachback', 'TEXT'); // JSON: AI feedback on the teach-it-back write-up
+      // Backfill: concepts practiced before the model existed get a conservative stability so
+      // their retention estimate starts sensible instead of at zero.
+      db.exec('UPDATE concepts SET stability = MIN(10, attempts), last_correct = last_seen WHERE attempts > 0 AND stability = 0 AND last_seen IS NOT NULL');
     },
   },
 ];

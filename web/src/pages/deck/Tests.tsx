@@ -60,6 +60,23 @@ export default function Tests() {
         <h2 className="mt-1.5 font-serif text-[28px] leading-tight">Simulate the exam.</h2>
         <p className="mt-2 text-[14px] text-muted">No hints and no feedback until you submit. Questions are spread across every concept.</p>
 
+        <button
+          type="button"
+          className="mt-5 block w-full rounded-xl border border-line bg-surface p-4 text-left transition hover:border-line-strong"
+          onClick={() => {
+            // Cumulative final: everything, every type, every source, timed — chapters you studied weeks ago included.
+            setCount(Math.max(1, Math.min(60, available)));
+            setTypes(['mc', 'tf', 'multi', 'short']);
+            setMaterialId(0);
+            setDifficulty('mixed');
+            setTime(available >= 40 ? 60 : available >= 20 ? 30 : 20);
+          }}
+          disabled={!available}
+        >
+          <div className="text-[14px] font-semibold">Cumulative final</div>
+          <div className="mt-0.5 text-[12.5px] text-muted">One click: every source, all question types, mixed difficulty, timed. The chapters you finished weeks ago are the ones worth testing.</div>
+        </button>
+
         <div className="mt-8 space-y-7">
           <div>
             <div className="flex items-baseline justify-between">

@@ -164,14 +164,25 @@ export interface Concept {
   correct: number;
   material_id: number | null;
   source_page: number | null;
-  mastery: number;
+  mastery: number; // accuracy × predicted retention right now
+  rawMastery: number; // accuracy only (how well it went when last practiced)
+  retention: number; // 0..1 predicted recall right now (forgetting curve)
   label: string;
 }
 
+export interface CalibrationStats {
+  sure: { n: number; accuracy: number | null };
+  unsure: { n: number; accuracy: number | null };
+  gap: number | null;
+  confidentMissRate: number | null;
+  n: number;
+}
 export interface DeckStats {
   mastery: number;
   concepts: Concept[];
-  questions: { total: number; seen: number };
+  readiness: { now: number; at_exam: number | null; exam_date: string | null };
+  calibration: CalibrationStats;
+  questions: { total: number; seen: number; retired: number };
   week: { answered: number; accuracy: number | null };
   today: number;
   cards: { total: number; due: number };
@@ -345,6 +356,8 @@ export interface SavantTopic {
   round: number;
   tested_out: boolean;
   lesson_seen: boolean;
+  verified: boolean;
+  pointsVerified: number;
 }
 export interface SavantItem {
   id: number;
@@ -359,8 +372,8 @@ export interface SavantItem {
 export interface SavantLesson {
   hook: string;
   key_terms: { term: string; meaning: string }[];
-  sections: { heading: string; body: string; why?: string; page?: number }[];
-  example: { title: string; body: string } | null;
+  sections: { heading: string; body: string; why?: string; mnemonic?: string; page?: number }[];
+  example: { title: string; body: string; your_turn?: { prompt: string; answer: string } } | null;
   mistakes: string[];
 }
 export interface SavantMissed {
@@ -414,7 +427,9 @@ export type SavantStep =
       struggled: { label: string; misses: number }[];
       cardsAdded: number;
       notesDocId: number | null;
-      relearn: { stage: number; total: number; due: string | null; isDue: boolean };
+      relearn: { stage: number; total: number | null; openEnded: boolean; examDate: string | null; due: string | null; isDue: boolean };
+      verified: { points: number; total: number; topics: number };
+      teachback: RecallFeedback | null;
       completed_at: string | null;
     };
 export interface SavantView {
@@ -424,6 +439,7 @@ export interface SavantView {
   };
   topics: SavantTopic[];
   step: SavantStep;
+  answeredToday: number;
 }
 export interface SavantAnswer extends Reveal {
   confidence: 'sure' | 'unsure';

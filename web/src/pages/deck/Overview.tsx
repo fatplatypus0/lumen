@@ -80,6 +80,18 @@ export default function Overview() {
             </div>
           </div>
           <Meter value={s.mastery} className="mt-6 max-w-xl" height="h-1.5" />
+          {s.questions.seen > 0 && s.readiness.now > 0 && (
+            <p className="mt-3 max-w-xl text-[12.5px] text-muted">
+              If you stopped studying today, you’d remember about <b className="num text-ink-2">{pct(s.readiness.now)}</b> of it right now
+              {s.readiness.at_exam !== null && (
+                <>
+                  {' '}
+                  and <b className="num text-ink-2">{pct(s.readiness.at_exam)}</b> by exam day
+                </>
+              )}
+              . Reviews below keep that curve up.
+            </p>
+          )}
 
           <div className="mt-7 flex flex-wrap gap-2">
             <Link to={paths.practice(id)} className={btn('primary', 'lg')}>
@@ -142,7 +154,7 @@ export default function Overview() {
         {[
           ['Streak', `${s.streak}`, s.streak === 1 ? 'day' : 'days'],
           ['Accuracy · 7 days', s.week.accuracy === null ? '—' : pct(s.week.accuracy), ''],
-          ['Questions seen', `${s.questions.seen}`, `of ${s.questions.total}`],
+          ['Questions seen', `${s.questions.seen}`, `of ${s.questions.total}${s.questions.retired ? ` · ${s.questions.retired} retired` : ''}`],
           ['Cards due', `${s.cards.due}`, `of ${s.cards.total}`],
         ].map(([label, value, unit], i) => (
           <div key={label} className={`px-5 py-5 ${i % 2 ? 'border-l border-line' : ''} ${i >= 2 ? 'border-t border-line md:border-t-0' : ''} ${i === 2 ? 'md:border-l' : ''}`}>
@@ -190,6 +202,34 @@ export default function Overview() {
         </section>
 
         <div className="space-y-10">
+          {s.calibration.n >= 10 && (
+            <section className="rounded-xl border border-line bg-surface p-5">
+              <h2 className="font-serif text-[22px]">Do you know what you know?</h2>
+              <p className="mt-1 text-[12.5px] leading-relaxed text-muted">From {s.calibration.n} confidence-rated answers in Savant Mode.</p>
+              <dl className="mt-4 space-y-3">
+                <div className="flex items-baseline justify-between text-[13px]">
+                  <dt className="text-muted">When you felt sure</dt>
+                  <dd className="num font-semibold">{s.calibration.sure.accuracy === null ? '—' : pct(s.calibration.sure.accuracy)} right</dd>
+                </div>
+                <div className="flex items-baseline justify-between text-[13px]">
+                  <dt className="text-muted">When you felt unsure</dt>
+                  <dd className="num font-semibold">{s.calibration.unsure.accuracy === null ? '—' : pct(s.calibration.unsure.accuracy)} right</dd>
+                </div>
+              </dl>
+              <p className="mt-3 border-t border-line pt-3 text-[12.5px] leading-relaxed text-ink-2">
+                {s.calibration.gap === null
+                  ? 'Rate a few more answers to see how well-calibrated you are.'
+                  : s.calibration.gap >= 0.25
+                    ? 'Well calibrated: your confidence is a reliable signal. Trust it when deciding what to review.'
+                    : s.calibration.gap >= 0.1
+                      ? 'Fairly calibrated, but “sure” still misses sometimes — double-check the ideas you feel only mostly sure about.'
+                      : 'Your confidence barely predicts your accuracy — feeling sure isn’t evidence here. Let the questions, not the feeling, decide what you review.'}
+                {s.calibration.confidentMissRate !== null && s.calibration.confidentMissRate >= 0.4 && (
+                  <> {pct(s.calibration.confidentMissRate)} of your misses felt sure — those get re-taught immediately and re-tested the next day.</>
+                )}
+              </p>
+            </section>
+          )}
           <section>
             <h2 className="font-serif text-[22px]">Recent answers</h2>
             {history.length === 0 ? (

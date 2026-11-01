@@ -5,6 +5,7 @@ import { gradeShortAI } from './ai.ts';
 import { topUpQuestions } from './ingest.ts';
 import { HttpError } from './pdf.ts';
 import { gradeLocal, masteryLabel, masteryOf, minutesSince, scoreCandidate, sigmoid, type Response } from './grading.ts';
+import { calibration, conceptRetention, deckReadiness, effectiveMastery, nextStability, parseUtc, shouldRetire } from './memory.ts';
 import type { QuestionPayload, QType } from './types.ts';
 
 export { masteryLabel, masteryOf, type Response };
@@ -24,6 +25,7 @@ export interface QuestionRow {
   times_correct: number;
   last_seen: string | null;
   last_result: number | null;
+  status: string;
 }
 interface ConceptRow {
   id: number;
@@ -32,6 +34,8 @@ interface ConceptRow {
   attempts: number;
   correct: number;
   importance: number;
+  stability: number;
+  last_correct: string | null;
 }
 
 /** `conceptName` skips the per-question lookup when the caller already knows it (pass null for "no concept"). */
@@ -78,10 +82,10 @@ export function nextQuestion(deckId: number, o: DrillOptions) {
   if (o.mode === 'new') where.push('q.times_seen = 0');
   const all = db
     .prepare(
-      `SELECT q.*, c.theta AS c_theta, c.attempts AS c_attempts, c.importance AS c_importance
+      `SELECT q.*, c.theta AS c_theta, c.attempts AS c_attempts, c.importance AS c_importance, c.stability AS c_stability, c.last_correct AS c_last_correct
        FROM questions q LEFT JOIN concepts c ON c.id = q.concept_id WHERE ${where.join(' AND ')}`,
     )
-    .all(...args) as (QuestionRow & { c_theta: number | null; c_attempts: number | null; c_importance: number | null })[];
+    .all(...args) as (QuestionRow & { c_theta: number | null; c_attempts: number | null; c_importance: number | null; c_stability: number | null; c_last_correct: string | null })[];
 
   const levelOk = (l: number) => (o.difficulty === 'easy' ? l <= 2 : o.difficulty === 'medium' ? l >= 2 && l <= 4 : o.difficulty === 'hard' ? l >= 3 : true);
   let pool = all.filter((q) => levelOk(q.level));
@@ -100,8 +104,10 @@ export function nextQuestion(deckId: number, o: DrillOptions) {
 
   let best: (typeof pool)[number] | null = null;
   let bestScore = -Infinity;
+  const nowMs = Date.now();
   for (const q of pool) {
-    const s = scoreCandidate(q, minutesSince(q.last_seen), o.lastConceptId);
+    const retention = (q.c_attempts ?? 0) > 0 ? conceptRetention(q.c_last_correct, q.c_stability ?? 0, nowMs) : undefined;
+    const s = scoreCandidate(q, minutesSince(q.last_seen), o.lastConceptId, Math.random, retention);
     if (s > bestScore) {
       bestScore = s;
       best = q;
@@ -148,6 +154,9 @@ export async function submitAnswer(questionId: number, body: { action: 'answer' 
   const outcome = g.score;
   const kUser = (concept && concept.attempts < 5 ? 0.6 : 0.4) * (body.action === 'giveup' ? 1.2 : 1);
   const delta = kUser * (outcome - prob);
+  // Memory model: how retrievable was this concept just now, and how stable is it after this attempt?
+  const retentionNow = concept ? conceptRetention(concept.last_correct, concept.stability, Date.now()) : 0;
+  const newStability = concept ? nextStability(concept.stability, retentionNow, g.correct) : 0;
 
   const attemptId = db.transaction(() => {
     db.prepare('UPDATE questions SET times_seen = times_seen + 1, times_correct = times_correct + ?, last_seen = ?, last_result = ?, difficulty = difficulty - ? WHERE id = ?').run(
@@ -157,7 +166,20 @@ export async function submitAnswer(questionId: number, body: { action: 'answer' 
       0.15 * (outcome - prob),
       q.id,
     );
-    if (concept) db.prepare('UPDATE concepts SET theta = theta + ?, attempts = attempts + 1, correct = correct + ?, last_seen = ? WHERE id = ?').run(delta, g.correct ? 1 : 0, now, concept.id);
+    if (concept)
+      db.prepare('UPDATE concepts SET theta = theta + ?, attempts = attempts + 1, correct = correct + ?, last_seen = ?, stability = ?, last_correct = COALESCE(?, last_correct) WHERE id = ?').run(
+        delta,
+        g.correct ? 1 : 0,
+        now,
+        newStability,
+        g.correct ? now : null,
+        concept.id,
+      );
+    // Item quality: a question that keeps failing for someone who knows the concept is a bad
+    // item, not hard material — pull it from rotation so it stops corrupting learning and stats.
+    if (q.status === 'active' && concept && !g.correct && shouldRetire(q.times_seen + 1, q.times_correct, masteryOf(concept.theta, concept.attempts + 1))) {
+      db.prepare("UPDATE questions SET status = 'retired' WHERE id = ?").run(q.id);
+    }
     return Number(
       db
         .prepare('INSERT INTO attempts(question_id, deck_id, context, action, correct, score, response, time_ms, delta) VALUES (?,?,?,?,?,?,?,?,?)')
@@ -393,16 +415,31 @@ export function listTests(deckId: number) {
 }
 
 // ---------------------------------------------------------------- stats
+/** Confidence calibration from Savant answers (the only flow that records sure/unsure). */
+function deckCalibration(deckId: number) {
+  const rows = db
+    .prepare(
+      `SELECT i.correct, i.confidence FROM savant_items i
+       JOIN savant_courses sc ON sc.id = i.course_id
+       WHERE sc.deck_id = ? AND i.kind != 'pre' AND i.answered_at IS NOT NULL AND i.confidence IN ('sure','unsure')`,
+    )
+    .all(deckId) as { correct: number; confidence: 'sure' | 'unsure' }[];
+  return calibration(rows.map((r) => ({ correct: !!r.correct, confidence: r.confidence })));
+}
+
 export function deckStats(deckId: number) {
+  const deck = db.prepare('SELECT exam_date FROM decks WHERE id = ?').get(deckId) as { exam_date: string | null } | undefined;
   const concepts = db
-    .prepare('SELECT id, name, summary, importance, theta, attempts, correct, material_id, source_page FROM concepts WHERE deck_id = ? ORDER BY importance DESC, id')
+    .prepare('SELECT id, name, summary, importance, theta, attempts, correct, material_id, source_page, stability, last_correct FROM concepts WHERE deck_id = ? ORDER BY importance DESC, id')
     .all(deckId) as (ConceptRow & {
     summary: string | null;
     material_id: number | null;
     source_page: number | null;
   })[];
+  const nowMs = Date.now();
   const conceptOut = concepts.map((c) => {
     const m = masteryOf(c.theta, c.attempts);
+    const retention = c.attempts > 0 ? conceptRetention(c.last_correct, c.stability, nowMs) : 0;
     return {
       id: c.id,
       name: c.name,
@@ -412,13 +449,19 @@ export function deckStats(deckId: number) {
       correct: c.correct,
       material_id: c.material_id,
       source_page: c.source_page,
-      mastery: m,
+      mastery: effectiveMastery(c, nowMs), // accuracy × predicted retention right now
+      rawMastery: m,
+      retention,
       label: masteryLabel(m, c.attempts),
     };
   });
   const weight = conceptOut.reduce((n, c) => n + c.importance, 0) || 1;
   const overall = conceptOut.reduce((n, c) => n + c.mastery * c.importance, 0) / weight;
+  const examMs = deck?.exam_date ? parseUtc(deck.exam_date.includes('T') ? deck.exam_date : `${deck.exam_date}T23:59:59`) : null;
+  const readiness = { ...deckReadiness(concepts, nowMs, examMs), exam_date: deck?.exam_date ?? null };
+  const calib = deckCalibration(deckId);
   const q = db.prepare("SELECT COUNT(*) AS total, SUM(times_seen > 0) AS seen FROM questions WHERE deck_id = ? AND status='active'").get(deckId) as { total: number; seen: number | null };
+  const retired = db.prepare("SELECT COUNT(*) AS n FROM questions WHERE deck_id = ? AND status='retired'").get(deckId) as { n: number };
   const a = db.prepare("SELECT COUNT(*) AS n, SUM(correct) AS c FROM attempts WHERE deck_id = ? AND action != 'skip' AND created_at >= datetime('now','-7 days')").get(deckId) as {
     n: number;
     c: number | null;
@@ -444,7 +487,9 @@ export function deckStats(deckId: number) {
   return {
     mastery: overall,
     concepts: conceptOut,
-    questions: { total: q.total, seen: q.seen ?? 0 },
+    readiness,
+    calibration: calib,
+    questions: { total: q.total, seen: q.seen ?? 0, retired: retired.n },
     week: { answered: a.n, accuracy: a.n ? (a.c ?? 0) / a.n : null },
     today: today.n,
     cards: { total: cards.total, due: cards.due ?? 0 },
