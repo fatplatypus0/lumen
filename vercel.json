@@ -8,7 +8,6 @@
   "functions": {
     "api/index.ts": {
       "maxDuration": 300,
-      "memory": 2048,
       "includeFiles": "{samples/sample-cell-biology.pdf,node_modules/@libsql/linux-x64-gnu/**,node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs,node_modules/pdfjs-dist/standard_fonts/**}"
     }
   },
