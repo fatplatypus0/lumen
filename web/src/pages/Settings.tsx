@@ -272,7 +272,7 @@ export default function SettingsPage() {
                         className="input font-mono text-[12.5px]"
                         value={d.light_model}
                         onChange={(e) => update(d.key, { light_model: e.target.value })}
-                        placeholder="e.g. gemini-2.5-flash-lite"
+                        placeholder="e.g. gemini-3.5-flash-lite"
                         aria-label={`Provider ${i + 1} light model`}
                       />
                     </Field>
