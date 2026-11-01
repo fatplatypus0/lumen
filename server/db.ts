@@ -313,6 +313,105 @@ const MIGRATIONS: Array<{ id: number; name: string; up: () => void }> = [
       addColumn('cards', 'undo', 'TEXT');
     },
   },
+  {
+    id: 5,
+    name: 'full-text search (FTS5) across pages, cards, questions, concepts and guides',
+    up: () => {
+      // Standalone FTS5 table kept in sync by triggers, so every write path (ingest, card
+      // edits, question generation, Savant) is indexed without touching application code.
+      // Works identically on local SQLite and Turso/libSQL — both ship FTS5.
+      db.exec(`
+CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
+  title, body, kind UNINDEXED, ref UNINDEXED, deck_id UNINDEXED,
+  tokenize = 'unicode61 remove_diacritics 2'
+);
+
+DROP TRIGGER IF EXISTS fts_pages_ai;
+CREATE TRIGGER fts_pages_ai AFTER INSERT ON pages BEGIN
+  INSERT INTO search(title, body, kind, ref, deck_id)
+  SELECT m.name || ' — page ' || new.page_no, new.text, 'page', new.material_id || ':' || new.page_no, m.deck_id
+  FROM materials m WHERE m.id = new.material_id;
+END;
+DROP TRIGGER IF EXISTS fts_pages_ad;
+CREATE TRIGGER fts_pages_ad AFTER DELETE ON pages BEGIN
+  DELETE FROM search WHERE kind = 'page' AND ref = old.material_id || ':' || old.page_no;
+END;
+
+DROP TRIGGER IF EXISTS fts_cards_ai;
+CREATE TRIGGER fts_cards_ai AFTER INSERT ON cards BEGIN
+  INSERT INTO search(title, body, kind, ref, deck_id) VALUES (new.front, new.back, 'card', CAST(new.id AS TEXT), new.deck_id);
+END;
+DROP TRIGGER IF EXISTS fts_cards_au;
+CREATE TRIGGER fts_cards_au AFTER UPDATE OF front, back ON cards BEGIN
+  DELETE FROM search WHERE kind = 'card' AND ref = CAST(old.id AS TEXT);
+  INSERT INTO search(title, body, kind, ref, deck_id) VALUES (new.front, new.back, 'card', CAST(new.id AS TEXT), new.deck_id);
+END;
+DROP TRIGGER IF EXISTS fts_cards_ad;
+CREATE TRIGGER fts_cards_ad AFTER DELETE ON cards BEGIN
+  DELETE FROM search WHERE kind = 'card' AND ref = CAST(old.id AS TEXT);
+END;
+
+DROP TRIGGER IF EXISTS fts_questions_ai;
+CREATE TRIGGER fts_questions_ai AFTER INSERT ON questions BEGIN
+  INSERT INTO search(title, body, kind, ref, deck_id)
+  VALUES (COALESCE(json_extract(new.payload, '$.stem'), ''), COALESCE(json_extract(new.payload, '$.explanation'), ''), 'question', CAST(new.id AS TEXT), new.deck_id);
+END;
+DROP TRIGGER IF EXISTS fts_questions_au;
+CREATE TRIGGER fts_questions_au AFTER UPDATE OF payload ON questions BEGIN
+  DELETE FROM search WHERE kind = 'question' AND ref = CAST(old.id AS TEXT);
+  INSERT INTO search(title, body, kind, ref, deck_id)
+  VALUES (COALESCE(json_extract(new.payload, '$.stem'), ''), COALESCE(json_extract(new.payload, '$.explanation'), ''), 'question', CAST(new.id AS TEXT), new.deck_id);
+END;
+DROP TRIGGER IF EXISTS fts_questions_ad;
+CREATE TRIGGER fts_questions_ad AFTER DELETE ON questions BEGIN
+  DELETE FROM search WHERE kind = 'question' AND ref = CAST(old.id AS TEXT);
+END;
+
+DROP TRIGGER IF EXISTS fts_concepts_ai;
+CREATE TRIGGER fts_concepts_ai AFTER INSERT ON concepts BEGIN
+  INSERT INTO search(title, body, kind, ref, deck_id) VALUES (new.name, COALESCE(new.summary, ''), 'concept', CAST(new.id AS TEXT), new.deck_id);
+END;
+DROP TRIGGER IF EXISTS fts_concepts_au;
+CREATE TRIGGER fts_concepts_au AFTER UPDATE OF name, summary ON concepts BEGIN
+  DELETE FROM search WHERE kind = 'concept' AND ref = CAST(old.id AS TEXT);
+  INSERT INTO search(title, body, kind, ref, deck_id) VALUES (new.name, COALESCE(new.summary, ''), 'concept', CAST(new.id AS TEXT), new.deck_id);
+END;
+DROP TRIGGER IF EXISTS fts_concepts_ad;
+CREATE TRIGGER fts_concepts_ad AFTER DELETE ON concepts BEGIN
+  DELETE FROM search WHERE kind = 'concept' AND ref = CAST(old.id AS TEXT);
+END;
+
+DROP TRIGGER IF EXISTS fts_docs_ai;
+CREATE TRIGGER fts_docs_ai AFTER INSERT ON docs BEGIN
+  INSERT INTO search(title, body, kind, ref, deck_id)
+  VALUES (CASE new.kind WHEN 'guide' THEN 'Study guide' ELSE 'Summary' END, new.content, 'guide', CAST(new.id AS TEXT), new.deck_id);
+END;
+DROP TRIGGER IF EXISTS fts_docs_au;
+CREATE TRIGGER fts_docs_au AFTER UPDATE OF content ON docs BEGIN
+  DELETE FROM search WHERE kind = 'guide' AND ref = CAST(old.id AS TEXT);
+  INSERT INTO search(title, body, kind, ref, deck_id)
+  VALUES (CASE new.kind WHEN 'guide' THEN 'Study guide' ELSE 'Summary' END, new.content, 'guide', CAST(new.id AS TEXT), new.deck_id);
+END;
+DROP TRIGGER IF EXISTS fts_docs_ad;
+CREATE TRIGGER fts_docs_ad AFTER DELETE ON docs BEGIN
+  DELETE FROM search WHERE kind = 'guide' AND ref = CAST(old.id AS TEXT);
+END;
+
+-- Backfill everything that existed before the index did.
+DELETE FROM search;
+INSERT INTO search(title, body, kind, ref, deck_id)
+  SELECT m.name || ' — page ' || p.page_no, p.text, 'page', p.material_id || ':' || p.page_no, m.deck_id FROM pages p JOIN materials m ON m.id = p.material_id;
+INSERT INTO search(title, body, kind, ref, deck_id)
+  SELECT front, back, 'card', CAST(id AS TEXT), deck_id FROM cards;
+INSERT INTO search(title, body, kind, ref, deck_id)
+  SELECT COALESCE(json_extract(payload, '$.stem'), ''), COALESCE(json_extract(payload, '$.explanation'), ''), 'question', CAST(id AS TEXT), deck_id FROM questions;
+INSERT INTO search(title, body, kind, ref, deck_id)
+  SELECT name, COALESCE(summary, ''), 'concept', CAST(id AS TEXT), deck_id FROM concepts;
+INSERT INTO search(title, body, kind, ref, deck_id)
+  SELECT CASE kind WHEN 'guide' THEN 'Study guide' ELSE 'Summary' END, content, 'guide', CAST(id AS TEXT), deck_id FROM docs;
+`);
+    },
+  },
 ];
 
 export function runMigrations() {
