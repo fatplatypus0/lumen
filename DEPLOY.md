@@ -121,4 +121,5 @@ Vercel rebuilds and deploys automatically in about a minute. Your decks and file
 | Red **Setup problem** banner | It names the missing piece: Turso URL/token or Blob store. Add it in Vercel, then **Redeploy**. |
 | **"Lumen is locked"** screen | `LUMEN_PASSWORD` isn't set in Vercel. Add it and redeploy. |
 | Banner says **"Lumen can't write to your Vercel Blob store: …"** | The store is connected, but Vercel's login for it isn't reaching Lumen. In the Blob store's **Projects** tab, use **⋯ → Update Project Connection** and include Production. Then redeploy. |
+| **"Deployment Blocked … commit email could not be matched to a GitHub account"** | On the Hobby plan Vercel only deploys commits whose **author email** belongs to your GitHub account. Commit with the email from your GitHub settings (or your `ID+username@users.noreply.github.com` address): `git config user.email "you@example.com"`. Already-pushed commits can be fixed with a new, correctly-authored commit on top. |
 | Anything else | Vercel project → **Logs**. Lumen prefixes its messages with `[ingest]`, `[savant]` or `[llm]`. |
