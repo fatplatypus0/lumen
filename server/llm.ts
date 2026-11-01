@@ -21,6 +21,8 @@ export interface Provider {
   name: string;
   baseUrl: string;
   model: string;
+  /** Optional cheaper model for mechanical tasks (grading, re-teach, explain) — saves the main model's quota. */
+  lightModel?: string;
   apiKey: string;
   enabled: boolean;
   source?: 'env';
@@ -126,7 +128,16 @@ function envProvider(): Provider | null {
   const apiKey = process.env.LUMEN_LLM_API_KEY || '';
   if (!apiKey) return null;
   const baseUrl = clean(process.env.LUMEN_LLM_BASE_URL || 'https://api.openai.com/v1');
-  return { id: 'env', name: `${guessName(baseUrl)} (env)`, baseUrl, model: process.env.LUMEN_LLM_MODEL || 'gpt-4o-mini', apiKey, enabled: true, source: 'env' };
+  return {
+    id: 'env',
+    name: `${guessName(baseUrl)} (env)`,
+    baseUrl,
+    model: process.env.LUMEN_LLM_MODEL || 'gpt-4o-mini',
+    lightModel: process.env.LUMEN_LLM_LIGHT_MODEL || undefined,
+    apiKey,
+    enabled: true,
+    source: 'env',
+  };
 }
 
 export const usable = (p: Provider) => p.enabled && !!p.baseUrl && !!p.model && (!!p.apiKey || isLocal(p.baseUrl));
@@ -201,18 +212,25 @@ export class AllProvidersFailedError extends Error {
 
 // ------------------------------------------------------------------ requests
 
-interface ChatOpts {
+export interface ChatOpts {
   temperature?: number;
   maxTokens?: number;
   json?: boolean;
   timeoutMs?: number;
+  /** 'light' routes to the provider's cheaper lightModel (when set) for mechanical tasks. */
+  tier?: 'light';
 }
+
+// Light models that a provider rejected (bad name): remembered so we stop trying them and
+// quietly use the main model instead — a typo must never park the whole provider.
+const badLightModels = new Set<string>();
+export const modelFor = (p: Provider, opts: ChatOpts): string => (opts.tier === 'light' && p.lightModel && !badLightModels.has(`${p.baseUrl}|${p.lightModel}`) ? p.lightModel : p.model);
 
 const noJsonMode = new Set<string>(); // providers that rejected response_format
 
 async function callOnce(p: Provider, system: string, user: string, opts: ChatOpts): Promise<string> {
   const body: Record<string, unknown> = {
-    model: p.model,
+    model: modelFor(p, opts),
     temperature: opts.temperature ?? 0.4,
     max_tokens: opts.maxTokens ?? 4000,
     messages: [
@@ -305,9 +323,17 @@ async function tryProvider(p: Provider, system: string, user: string, opts: Chat
   try {
     return await callOnce(p, system, user, opts);
   } catch (e) {
-    if (e instanceof ProviderError && (e.kind === 'server' || e.kind === 'network')) {
-      await new Promise((r) => setTimeout(r, 800));
-      return await callOnce(p, system, user, opts);
+    if (e instanceof ProviderError) {
+      // A rejected light model must not park the provider: remember it and retry on the main model.
+      if (opts.tier === 'light' && p.lightModel && modelFor(p, opts) === p.lightModel && (e.kind === 'not_found' || e.kind === 'bad_request')) {
+        badLightModels.add(`${p.baseUrl}|${p.lightModel}`);
+        console.warn(`[llm] light model "${p.lightModel}" rejected by ${p.name} — using "${p.model}" for light tasks instead`);
+        return await callOnce(p, system, user, opts);
+      }
+      if (e.kind === 'server' || e.kind === 'network') {
+        await new Promise((r) => setTimeout(r, 800));
+        return await callOnce(p, system, user, opts);
+      }
     }
     throw e;
   }
@@ -472,8 +498,85 @@ export function fixLatexEscapes(json: string): string {
   return out;
 }
 
+/**
+ * Repair JSON that was cut off mid-stream (max_tokens hit, connection dropped). Walks the text
+ * tracking string/escape state and the stack of open brackets, remembers the last position where
+ * a value was COMPLETE, then truncates there and closes every open bracket. A response holding
+ * 24 of 25 questions yields 24 questions instead of a thrown-away reply and a full-price retry.
+ * Complete values always survive byte-identical; the element being written when the cut happened
+ * may remain as a PARTIAL object (a strict subset of its fields; half-written strings and possibly-
+ * truncated numbers are always removed) — downstream normalizers reject such fragments anyway.
+ * Returns null when nothing parseable can be rescued.
+ */
+export function salvageTruncatedJson(s: string): string | null {
+  const start = s.indexOf('{');
+  if (start < 0) return null;
+  const text = s.slice(start);
+
+  // Candidate cut points: end of text, then every comma outside a string, longest first.
+  const commas: number[] = [];
+  {
+    let inStr = false;
+    let esc = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (c === '\\') esc = true;
+        else if (c === '"') inStr = false;
+      } else if (c === '"') inStr = true;
+      else if (c === ',') commas.push(i);
+    }
+  }
+
+  /** Close every open bracket of a fragment and parse; null unless the result is valid JSON. */
+  const tryClose = (fragment: string): string | null => {
+    const stack: string[] = [];
+    let inStr = false;
+    let esc = false;
+    for (let i = 0; i < fragment.length; i++) {
+      const c = fragment[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (c === '\\') esc = true;
+        else if (c === '"') inStr = false;
+      } else if (c === '"') inStr = true;
+      else if (c === '{' || c === '[') stack.push(c);
+      else if (c === '}' || c === ']') {
+        if (stack.pop() !== (c === '}' ? '{' : '[')) return null; // mismatched: not salvageable
+      }
+    }
+    if (inStr) return null; // never rescue a half-written string
+    let frag = fragment.replace(/[\s,]+$/, '');
+    if (!/["}\]]$/.test(frag)) {
+      // Trailing bare literal (number / true / false / null) may itself be truncated — drop it.
+      frag = frag.replace(/[-+.\dEea-z]+$/i, '').replace(/[\s,]+$/, '');
+    }
+    frag = frag
+      .replace(/:\s*$/, '') // a key whose value never arrived…
+      .replace(/([,{[])\s*"(?:[^"\\]|\\.)*"\s*$/, '$1') // …drop the dangling key too
+      .replace(/[\s,]+$/, '');
+    const closers = stack
+      .reverse()
+      .map((b) => (b === '{' ? '}' : ']'))
+      .join('');
+    try {
+      const parsed = JSON.parse(frag + closers) as unknown;
+      return parsed && typeof parsed === 'object' ? frag + closers : null;
+    } catch {
+      return null;
+    }
+  };
+
+  for (const cut of [text.length, ...commas.reverse().slice(0, 60)]) {
+    const rescued = tryClose(text.slice(0, cut));
+    if (rescued) return rescued;
+  }
+  return null;
+}
+
 export function parseJsonLoose<T>(raw: string): T {
-  let s = fixLatexEscapes(
+  const s = fixLatexEscapes(
     raw
       .trim()
       .replace(/^```(?:json)?\s*/i, '')
@@ -485,8 +588,16 @@ export function parseJsonLoose<T>(raw: string): T {
     const start = s.indexOf('{');
     const end = s.lastIndexOf('}');
     if (start >= 0 && end > start) {
-      s = s.slice(start, end + 1);
-      return JSON.parse(s) as T;
+      try {
+        return JSON.parse(s.slice(start, end + 1)) as T;
+      } catch {
+        /* fall through to salvage */
+      }
+    }
+    const rescued = salvageTruncatedJson(s);
+    if (rescued) {
+      console.warn('[llm] response was truncated — salvaged the complete part instead of retrying');
+      return JSON.parse(rescued) as T;
     }
     throw new Error('Could not parse AI JSON response');
   }

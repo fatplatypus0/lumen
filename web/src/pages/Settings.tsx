@@ -22,6 +22,7 @@ interface Draft {
   name: string;
   base_url: string;
   model: string;
+  light_model: string; // optional cheaper model for light tasks (grading, re-teach, explain)
   api_key: string; // blank = keep saved key
   key_hint: string | null;
   clear_key: boolean;
@@ -29,8 +30,19 @@ interface Draft {
 }
 type TestState = { busy: boolean; ok?: boolean; text?: string };
 
-const toDraft = (p: ProviderView): Draft => ({ key: p.id, id: p.id, name: p.name, base_url: p.base_url, model: p.model, api_key: '', key_hint: p.key_hint, clear_key: false, enabled: p.enabled });
-const payload = (d: Draft[]) => d.map(({ id, name, base_url, model, api_key, clear_key, enabled }) => ({ id, name, base_url, model, api_key, clear_key, enabled }));
+const toDraft = (p: ProviderView): Draft => ({
+  key: p.id,
+  id: p.id,
+  name: p.name,
+  base_url: p.base_url,
+  model: p.model,
+  light_model: p.light_model ?? '',
+  api_key: '',
+  key_hint: p.key_hint,
+  clear_key: false,
+  enabled: p.enabled,
+});
+const payload = (d: Draft[]) => d.map(({ id, name, base_url, model, light_model, api_key, clear_key, enabled }) => ({ id, name, base_url, model, light_model, api_key, clear_key, enabled }));
 const ago = (t: number) => {
   const s = Math.round((Date.now() - t) / 1000);
   return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
@@ -84,7 +96,7 @@ export default function SettingsPage() {
     const used = new Set(drafts.map((d) => d.base_url));
     const preset = PRESETS.find((p) => !used.has(p.url)) ?? PRESETS[0];
     const key = `new-${Date.now()}`;
-    setDrafts((all) => [...all, { key, name: preset.name, base_url: preset.url, model: preset.model, api_key: '', key_hint: null, clear_key: false, enabled: true }]);
+    setDrafts((all) => [...all, { key, name: preset.name, base_url: preset.url, model: preset.model, light_model: '', api_key: '', key_hint: null, clear_key: false, enabled: true }]);
     setOpen((o) => new Set(o).add(key));
   };
 
@@ -253,6 +265,15 @@ export default function SettingsPage() {
                         onChange={(e) => update(d.key, { base_url: e.target.value })}
                         placeholder="https://api.openai.com/v1"
                         aria-label={`Provider ${i + 1} base URL`}
+                      />
+                    </Field>
+                    <Field label="Light model (optional)" hint="A cheaper model for quick tasks — answer grading, re-teach, explanations — so they don't spend the main model's quota.">
+                      <input
+                        className="input font-mono text-[12.5px]"
+                        value={d.light_model}
+                        onChange={(e) => update(d.key, { light_model: e.target.value })}
+                        placeholder="e.g. gemini-2.5-flash-lite"
+                        aria-label={`Provider ${i + 1} light model`}
                       />
                     </Field>
                     <Field label="API key">
@@ -427,11 +448,12 @@ function AttemptList({ attempts }: { attempts: Attempt[] }) {
   );
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="block">
       <span className="mb-1.5 block text-[12px] text-muted">{label}</span>
       {children}
+      {hint && <span className="mt-1 block text-[11.5px] text-faint">{hint}</span>}
     </label>
   );
 }

@@ -9,6 +9,7 @@ import type { GenQuestion, PageText } from './types.ts';
 const SYSTEM = `You are an expert teacher and learning designer.
 You teach ONLY from the source text the user provides, accurately and clearly, for a student meeting the topic for the first time.
 You always respond with a single valid JSON object and nothing else.
+Output minified JSON on a single line — no indentation, no unnecessary whitespace.
 ${MATH_STYLE_JSON}`;
 
 /**
@@ -298,7 +299,7 @@ Re-teach this one point in a DIFFERENT way from a textbook explanation:
 3. Name the likely confusion behind their wrong answer(s) and contrast it with the correct idea.
 4. End with a one-line memory hook.
 Max 140 words, Markdown, use only facts from the source. Respond with Markdown only.`;
-  const md = await chat(`You are a patient, precise tutor. Respond with Markdown only.\n${MATH_STYLE}`, user, { maxTokens: 700, temperature: 0.5 });
+  const md = await chat(`You are a patient, precise tutor. Respond with Markdown only.\n${MATH_STYLE}`, user, { maxTokens: 700, temperature: 0.5, tier: 'light' });
   return md
     .replace(/^```(?:markdown|md)?\s*/i, '')
     .replace(/```\s*$/, '')
@@ -315,7 +316,7 @@ SOURCE TEXT:
 ${renderPages(pages, 9000)}
 
 ${ask} Use only facts from the source. Markdown only.`;
-  const md = await chat(`You are a clear, encouraging teacher. Respond with Markdown only.\n${MATH_STYLE}`, user, { maxTokens: 800, temperature: 0.6 });
+  const md = await chat(`You are a clear, encouraging teacher. Respond with Markdown only.\n${MATH_STYLE}`, user, { maxTokens: 800, temperature: 0.6, tier: 'light' });
   return md
     .replace(/^```(?:markdown|md)?\s*/i, '')
     .replace(/```\s*$/, '')
