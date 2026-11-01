@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { Check, X } from 'lucide-react';
 import { api, isBusy, pct } from '../../api';
 import { paths } from '../../paths';
-import { Info, Meter, Status, btn } from '../../components/ui';
+import { Info, Meter, Status, btn, stageTone } from '../../components/ui';
 import { useCountUp } from '../../motion';
 import { useDeck } from './DeckLayout';
 
@@ -223,7 +223,7 @@ export default function Overview() {
                   </div>
                   <Status label={c.label} className="hidden sm:inline-flex" />
                   <div className="hidden items-center gap-2 sm:flex">
-                    <Meter value={c.mastery} />
+                    <Meter value={c.mastery} tone={stageTone(c.label)} />
                     <span className="num w-8 text-right text-[11.5px] text-muted">{pct(c.mastery)}</span>
                   </div>
                   <Link to={paths.practice(id, { concept: c.id })} className="justify-self-end text-[12.5px] font-medium text-muted transition hover:text-ink sm:opacity-0 sm:group-hover:opacity-100">

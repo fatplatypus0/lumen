@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { ArrowRight } from 'lucide-react';
 import { api, type QType, type Test } from '../../api';
 import { paths } from '../../paths';
 import { Button, Select, useToast } from '../../components/ui';
@@ -62,7 +63,7 @@ export default function Tests() {
 
         <button
           type="button"
-          className="mt-5 block w-full rounded-xl border border-line bg-surface p-4 text-left shadow-xs transition hover:border-line-strong"
+          className="group mt-5 block w-full overflow-hidden rounded-xl border border-line bg-surface text-left shadow-xs transition hover:border-line-strong hover:shadow-sm disabled:opacity-60"
           onClick={() => {
             // Cumulative final: everything, every type, every source, timed — chapters you studied weeks ago included.
             setCount(Math.max(1, Math.min(60, available)));
@@ -73,8 +74,23 @@ export default function Tests() {
           }}
           disabled={!available}
         >
-          <div className="text-[14px] font-semibold">Cumulative final</div>
-          <div className="mt-0.5 text-[12.5px] text-muted">One click: every source, all question types, mixed difficulty, timed. The chapters you finished weeks ago are the ones worth testing.</div>
+          <span aria-hidden className="block h-[2.5px] bg-mark-strong" />
+          <span className="block p-5">
+            <span className="flex items-center justify-between gap-4">
+              <span className="font-serif text-[20px] font-[450] tracking-[-0.01em]">
+                The <span className="hl">cumulative final</span>
+              </span>
+              <ArrowRight className="size-4 shrink-0 text-faint transition group-hover:translate-x-0.5 group-hover:text-ink" />
+            </span>
+            <span className="mt-1.5 block text-[12.5px] leading-relaxed text-muted">The chapters you finished weeks ago are the ones worth testing. One click sets everything up:</span>
+            <span className="mt-3 flex flex-wrap gap-1.5">
+              {['Every source', 'All question types', 'Mixed difficulty', `Timed · ${available >= 40 ? 60 : available >= 20 ? 30 : 20} min`].map((c) => (
+                <span key={c} className="rounded-full border border-line bg-paper px-2.5 py-0.5 text-[11.5px] text-ink-2">
+                  {c}
+                </span>
+              ))}
+            </span>
+          </span>
         </button>
 
         <div className="mt-8 space-y-7">

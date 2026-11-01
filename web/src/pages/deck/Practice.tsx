@@ -1,7 +1,7 @@
 import { Rich } from '../../components/Rich';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { X, CircleCheck, FileQuestion } from 'lucide-react';
+import { X, CircleCheck, FileQuestion, SlidersHorizontal } from 'lucide-react';
 import { api, isBusy, pct, type Question, type Response, type Reveal } from '../../api';
 import { paths } from '../../paths';
 import { Button, Empty, Indeterminate, Loading, Segmented, Select, btn, useToast, askText } from '../../components/ui';
@@ -26,6 +26,7 @@ export default function Practice() {
     return m === 'mistakes' || m === 'new' ? m : 'all';
   });
   const [difficulty, setDifficulty] = useState<Difficulty>('mixed');
+  const [showFilters, setShowFilters] = useState(() => Number(params.get('file')) > 0);
 
   const [q, setQ] = useState<Question | null>(null);
   const [pool, setPool] = useState<Pool | null>(null);
@@ -175,10 +176,11 @@ export default function Practice() {
 
   const concept = conceptId ? deck.stats.concepts.find((c) => c.id === conceptId) : null;
   const seen = pool ? pool.total - pool.unseen : 0;
+  const filtersActive = materialId !== 0 || difficulty !== 'mixed';
 
   return (
     <div>
-      {/* controls */}
+      {/* controls: mode + session stats up front; source/difficulty filters fold away */}
       <div className="border-b border-line bg-surface/60">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2.5 px-5 py-3 md:px-8">
           <Segmented
@@ -191,19 +193,16 @@ export default function Practice() {
               { value: 'mistakes', label: 'Mistakes' },
             ]}
           />
-          <Select aria-label="Source" className="w-48 [&_select]:h-8 [&_select]:text-[12.5px]" value={materialId} onChange={(v) => setParam('file', v)} options={scope} />
-          <Select
-            aria-label="Difficulty"
-            className="w-36 [&_select]:h-8 [&_select]:text-[12.5px]"
-            value={difficulty}
-            onChange={setDifficulty}
-            options={[
-              { value: 'mixed', label: 'Any difficulty' },
-              { value: 'easy', label: 'Easier' },
-              { value: 'medium', label: 'Medium' },
-              { value: 'hard', label: 'Harder' },
-            ]}
-          />
+          <button
+            type="button"
+            onClick={() => setShowFilters((f) => !f)}
+            aria-expanded={showFilters}
+            className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium transition ${showFilters || filtersActive ? 'bg-sunk text-ink' : 'text-muted hover:bg-sunk hover:text-ink'}`}
+          >
+            <SlidersHorizontal className="size-3.5" strokeWidth={1.75} />
+            Filters
+            {filtersActive && <span aria-hidden className="size-1.5 rounded-full bg-mark-strong" />}
+          </button>
           {concept && (
             <span className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-mark pl-2.5 pr-1.5 text-[12.5px] font-medium">
               Focus: <Rich text={concept.name} />
@@ -231,6 +230,35 @@ export default function Practice() {
             )}
           </div>
         </div>
+        {showFilters && (
+          <div className="rise mx-auto flex max-w-6xl flex-wrap items-center gap-2.5 px-5 pb-3 md:px-8">
+            <Select aria-label="Source" className="w-48 [&_select]:h-8 [&_select]:text-[12.5px]" value={materialId} onChange={(v) => setParam('file', v)} options={scope} />
+            <Select
+              aria-label="Difficulty"
+              className="w-36 [&_select]:h-8 [&_select]:text-[12.5px]"
+              value={difficulty}
+              onChange={setDifficulty}
+              options={[
+                { value: 'mixed', label: 'Any difficulty' },
+                { value: 'easy', label: 'Easier' },
+                { value: 'medium', label: 'Medium' },
+                { value: 'hard', label: 'Harder' },
+              ]}
+            />
+            {filtersActive && (
+              <button
+                type="button"
+                onClick={() => {
+                  setParam('file', 0);
+                  setDifficulty('mixed');
+                }}
+                className="text-[12.5px] font-medium text-muted underline decoration-line underline-offset-2 hover:text-ink"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+        )}
         {pool && pool.total > 0 && (
           <div className="h-0.5 w-full bg-sunk" title={`${seen} of ${pool.total} questions seen`}>
             <div className="h-full bg-mark-strong transition-[width] duration-500" style={{ width: `${(seen / pool.total) * 100}%` }} />
