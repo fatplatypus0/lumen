@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { db, FILE_DIR, getSetting, setSetting } from './db.ts';
-import { cutPdf, HttpError, pdfPageCount } from './pdf.ts';
+import { cutPdf, HttpError, safePdfPageCount } from './pdf.ts';
 import { enqueueMaterial, getPages, resumeStaleMaterials, type MaterialRow } from './ingest.ts';
 import { blobAccess, CLOUD_KEY, deleteFile, newFileKey, readFileBytes, saveFile, sendStoredFile } from './files.ts';
 import { authMissing, authRequired, isAuthed, login, logout, requireAuth } from './auth.ts';
@@ -444,19 +444,15 @@ async function addMaterials(deckId: number, req: Request) {
     const ext = path.extname(f.name).toLowerCase();
     if (ext === '.pdf' || f.bytes.subarray(0, 5).toString() === '%PDF-') {
       let bytes: Uint8Array = new Uint8Array(f.bytes);
-      let total: number;
-      try {
-        total = await pdfPageCount(bytes);
-      } catch {
-        await discard();
-        throw new HttpError(400, `“${f.name}” is not a readable PDF.`);
-      }
+      // Never reject an upload because the PDF resists pre-parsing — extraction during
+      // ingest tries harder (repair pass), and page_count is backfilled from it.
+      let total: number | null = await safePdfPageCount(bytes);
       let name = f.name;
       let from: number | null = null;
       let to: number | null = null;
       let key = f.key;
       const r = ranges[i];
-      if (r && (r.from || r.to)) {
+      if (r && (r.from || r.to) && total != null) {
         from = Math.max(1, int(r.from ?? 1) || 1);
         to = Math.min(total, int(r.to ?? total) || total);
         if (from > to) {
@@ -464,11 +460,15 @@ async function addMaterials(deckId: number, req: Request) {
           throw new HttpError(400, `Invalid page range for “${f.name}”.`);
         }
         if (!(from === 1 && to === total)) {
-          const cut = await cutPdf(bytes, from, to);
-          bytes = cut.bytes;
-          total = cut.pageCount;
-          name = `${f.name.replace(/\.pdf$/i, '')} (pp. ${from}–${to}).pdf`;
-          key = null; // store only the cut pages
+          try {
+            const cut = await cutPdf(bytes, from, to);
+            bytes = cut.bytes;
+            total = cut.pageCount;
+            name = `${f.name.replace(/\.pdf$/i, '')} (pp. ${from}–${to}).pdf`;
+            key = null; // store only the cut pages
+          } catch {
+            from = to = null; // too damaged to cut — fall back to the whole file
+          }
         } else {
           from = to = null;
         }
@@ -529,7 +529,7 @@ app.post(
   h(async () => {
     if (!SAMPLE_PDF) throw new HttpError(404, 'Sample file is missing.');
     const bytes = new Uint8Array(fs.readFileSync(SAMPLE_PDF));
-    const total = await pdfPageCount(bytes);
+    const total = await safePdfPageCount(bytes);
     const id = Number(db.prepare('INSERT INTO decks(title, emoji) VALUES (?,?)').run('Cell Biology — Sample', '🧬').lastInsertRowid);
     const fileName = newFileKey('pdf');
     await saveFile(fileName, bytes, 'application/pdf');

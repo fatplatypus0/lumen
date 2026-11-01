@@ -12,7 +12,8 @@ export type PdfSource = string | Uint8Array;
 /** Load a PDF from a URL or bytes. Bytes are copied because pdf.js transfers the buffer. */
 export function loadPdf(src: PdfSource): Promise<PdfDoc> {
   const params = typeof src === 'string' ? { url: src } : { data: src.slice() };
-  return pdfjsLib.getDocument({ ...params, isEvalSupported: false }).promise as Promise<PdfDoc>;
+  // password '' opens owner-password-only encryption; stopAtErrors false keeps going past broken objects.
+  return pdfjsLib.getDocument({ ...params, isEvalSupported: false, password: '', stopAtErrors: false }).promise as Promise<PdfDoc>;
 }
 
 export function usePdf(src: PdfSource | null) {
@@ -84,9 +85,32 @@ export async function cutPdfBytes(bytes: Uint8Array, from: number, to: number): 
   return out.save();
 }
 
-export async function pdfPageCount(file: File): Promise<number> {
-  const doc = await PDFDocument.load(await file.arrayBuffer(), { ignoreEncryption: true, updateMetadata: false });
-  return doc.getPageCount();
+/**
+ * Count pages, trying every parser we have: pdf-lib (fast), then pdf.js (tolerant —
+ * rebuilds broken xrefs and opens owner-password encryption), then a raw byte scan.
+ * Returns null instead of throwing when all three fail, so a stubborn file can still
+ * be uploaded whole and handled by the server's repair pass.
+ */
+export async function pdfPageCount(file: File): Promise<number | null> {
+  const buf = await file.arrayBuffer();
+  try {
+    const doc = await PDFDocument.load(buf, { ignoreEncryption: true, updateMetadata: false, throwOnInvalidObject: false });
+    return doc.getPageCount();
+  } catch {
+    /* fall through */
+  }
+  try {
+    const doc = await loadPdf(new Uint8Array(buf));
+    const n = doc.numPages;
+    void doc.destroy();
+    return n;
+  } catch {
+    /* fall through */
+  }
+  // Last resort: look for page objects in the raw bytes (misses compressed object streams).
+  const text = new TextDecoder('latin1').decode(buf);
+  const n = (text.match(/\/Type\s*\/Page[^s]/g) ?? []).length;
+  return n > 0 ? n : null;
 }
 
 export function downloadBytes(bytes: Uint8Array | Blob, name: string, type = 'application/pdf') {

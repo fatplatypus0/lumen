@@ -8,7 +8,7 @@ export interface UploadItem {
   id: string;
   file: File;
   isPdf: boolean;
-  pages: number | null; // null while counting
+  pages: number | null; // null while counting; -1 when the count failed (file is still uploadable whole)
   from: string;
   to: string;
   error: string | null;
@@ -22,7 +22,7 @@ let stashed: File[] = [];
 export const stashFiles = (files: File[]) => void (stashed = files);
 
 export function rangeError(it: UploadItem): string | null {
-  if (!it.isPdf || it.pages === null) return it.error;
+  if (!it.isPdf || it.pages === null || it.pages === -1) return it.error;
   if (it.error) return it.error;
   const f = parseInt(it.from, 10);
   const t = parseInt(it.to, 10);
@@ -34,7 +34,7 @@ export function rangeError(it: UploadItem): string | null {
 
 export function appendUploads(form: FormData, items: UploadItem[]) {
   const ranges = items.map((it) => {
-    if (!it.isPdf || !it.pages) return null;
+    if (!it.isPdf || !it.pages || it.pages === -1) return null;
     const f = parseInt(it.from, 10);
     const t = parseInt(it.to, 10);
     return f === 1 && t === it.pages ? null : { from: f, to: t };
@@ -62,9 +62,11 @@ export function useUploads() {
     }));
     next.forEach((it) => {
       if (!it.isPdf) return void (it.pages = 0);
+      // A failed count never blocks the upload: the server has a stronger repair pass,
+      // so the file is simply sent whole (pages = -1 disables range picking).
       pdfPageCount(it.file)
-        .then((n) => setItems((a) => a.map((x) => (x.id === it.id ? { ...x, pages: n, to: String(n) } : x))))
-        .catch(() => setItems((a) => a.map((x) => (x.id === it.id ? { ...x, pages: 0, error: 'Unreadable or encrypted PDF' } : x))));
+        .then((n) => setItems((a) => a.map((x) => (x.id === it.id ? { ...x, pages: n ?? -1, to: n ? String(n) : '' } : x))))
+        .catch(() => setItems((a) => a.map((x) => (x.id === it.id ? { ...x, pages: -1 } : x))));
     });
     setItems((a) => [...a, ...next]);
   };
@@ -136,12 +138,13 @@ export function UploadList({ uploads, compact }: { uploads: ReturnType<typeof us
                   <div className="truncate text-[13.5px] font-medium">{it.file.name}</div>
                   <div className="num text-[12px] text-muted">
                     {fmtSize(it.file.size)}
-                    {it.isPdf && it.pages ? ` · ${it.pages} pages` : ''}
+                    {it.isPdf && it.pages != null && it.pages > 0 ? ` · ${it.pages} pages` : ''}
+                    {it.isPdf && it.pages === -1 && <span> · hard-to-read PDF — the whole file will be used</span>}
                     {err && <span className="text-bad"> · {err}</span>}
                   </div>
                 </div>
                 {it.isPdf && it.pages === null && <Spinner className="size-3.5" />}
-                {it.isPdf && !!it.pages && (
+                {it.isPdf && it.pages != null && it.pages > 0 && (
                   <div className="flex items-center gap-1.5 text-[12.5px] text-muted">
                     <span>Pages</span>
                     <input
