@@ -44,14 +44,6 @@ export default function Library() {
           <h1 className="title">Library</h1>
           <p className="mt-2 text-[14px] text-muted">
             {decks.length} deck{decks.length === 1 ? '' : 's'}
-            {allClear && decks.some((d) => d.questions > 0) && (
-              <>
-                {' · '}
-                <span className="inline-flex items-baseline gap-1 text-ink-2">
-                  <Check className="size-3.5 self-center text-good" strokeWidth={2.5} /> all reviews done for today
-                </span>
-              </>
-            )}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -92,6 +84,22 @@ export default function Library() {
           </Link>
         </div>
       )}
+      {/* the day's reward, promoted to a real moment: the loop closed, say so properly */}
+      {allClear && decks.some((d) => d.questions > 0) && (
+        <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-xl border border-line bg-surface px-5 py-5 shadow-xs">
+          <span className="pop relative flex size-11 shrink-0 items-center justify-center rounded-full bg-ink text-on-ink shadow-md">
+            <span aria-hidden className="halo absolute inset-0 rounded-full border-2 border-mark-strong" />
+            <Check className="draw-check size-5" strokeWidth={2.5} />
+          </span>
+          <div className="rise min-w-0 flex-1" style={{ animationDelay: '0.1s' }}>
+            <div className="font-serif text-[22px] leading-tight text-ink">All clear for today.</div>
+            <p className="mt-0.5 text-[13px] text-muted">Every card and review is done. Spaced repetition does the rest — come back tomorrow, or get ahead now.</p>
+          </div>
+          <Link to={paths.practice(busiest.id)} className={btn('secondary', 'sm')}>
+            Practice anyway
+          </Link>
+        </div>
+      )}
       {session.backups && decks.length === 1 && decks[0].title.endsWith('— Sample') && (
         <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-surface px-5 py-4 shadow-xs">
           <p className="min-w-0 flex-1 text-[13.5px] leading-relaxed text-ink-2">
@@ -101,63 +109,62 @@ export default function Library() {
         </div>
       )}
 
-      <div className="mt-8 overflow-hidden rounded-xl border border-line bg-surface shadow-xs">
-        <div className="hidden grid-cols-[1fr_180px_120px_24px] gap-6 border-b border-line px-5 py-2.5 md:grid">
-          <span className="eyebrow">Deck</span>
-          <span className="eyebrow">Readiness</span>
-          <span className="eyebrow">Due</span>
-          <span />
-        </div>
-        {decks.map((d) => (
-          <Link
-            key={d.id}
-            to={paths.deck(d.id)}
-            className="group grid grid-cols-[1fr_24px] items-center gap-6 border-b border-line px-5 py-4 transition last:border-b-0 hover:bg-paper md:grid-cols-[1fr_180px_120px_24px]"
-          >
-            <div className="flex min-w-0 items-center gap-4">
-              <Cover id={d.id} title={d.title} />
-              <div className="min-w-0">
-                <div className="truncate text-[15px] font-medium text-ink">{d.title}</div>
-                <div className="mt-0.5 flex items-center gap-1.5 text-[12.5px] text-muted">
-                  {d.processing ? (
-                    <>
-                      <Spinner className="size-3" /> Preparing questions…
-                    </>
+      <div className="mt-8 grid gap-4 sm:grid-cols-2">
+        {decks.map((d) => {
+          const days = daysToExam(d.exam_date);
+          const waiting = d.cardsDue + d.savantDue;
+          return (
+            <Link key={d.id} to={paths.deck(d.id)} className="group flex flex-col rounded-xl border border-line bg-surface p-5 shadow-xs transition hover:border-line-strong hover:shadow-sm">
+              <div className="flex items-start gap-4">
+                <Cover id={d.id} title={d.title} size="lg" />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-serif text-[19px] font-[470] leading-snug tracking-[-0.01em] text-ink">{d.title}</div>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12.5px] text-muted">
+                    {d.processing ? (
+                      <>
+                        <Spinner className="size-3" /> Preparing questions…
+                      </>
+                    ) : (
+                      <>
+                        <span>
+                          {d.files} source{d.files === 1 ? '' : 's'} · {d.questions} questions
+                        </span>
+                        {d.streak > 0 && <span>· {d.streak}-day streak</span>}
+                        {days !== null &&
+                          (days >= 0 && days <= 7 ? (
+                            <span className="rounded-[4px] bg-mark px-1.5 py-px text-[11.5px] font-medium text-ink">{examLabel(days)}</span>
+                          ) : (
+                            <span>· {examLabel(days)}</span>
+                          ))}
+                      </>
+                    )}
+                  </div>
+                </div>
+                <ChevronRight className="mt-1 size-4 shrink-0 text-faint transition group-hover:translate-x-0.5 group-hover:text-ink" />
+              </div>
+              <div className="mt-5">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="eyebrow">Readiness</span>
+                  <span className="num font-serif text-[24px] leading-none tracking-[-0.01em] text-ink">{pct(d.mastery)}</span>
+                </div>
+                <Meter value={d.mastery} className="mt-2" height="h-1.5" />
+                <div className="num mt-2.5 text-[12.5px]">
+                  {waiting > 0 ? (
+                    <span className="font-medium text-ink">
+                      {d.cardsDue > 0 && `${d.cardsDue} card${d.cardsDue === 1 ? '' : 's'}`}
+                      {d.cardsDue > 0 && d.savantDue > 0 && ' · '}
+                      {d.savantDue > 0 && `${d.savantDue} review${d.savantDue === 1 ? '' : 's'}`} due
+                    </span>
                   ) : (
-                    <>
-                      {d.files} source{d.files === 1 ? '' : 's'} · {d.questions} questions
-                      {/* on phones the Due column is hidden, so the one number that matters moves here */}
-                      {d.cardsDue + d.savantDue > 0 && <span className="font-medium text-ink md:hidden"> · {d.cardsDue + d.savantDue} due</span>}
-                      {d.streak > 0 && <> · {d.streak}-day streak</>}
-                      {daysToExam(d.exam_date) !== null && (
-                        <>
-                          {' · '}
-                          <span className={daysToExam(d.exam_date)! <= 7 ? 'font-medium text-ink' : ''}>{examLabel(daysToExam(d.exam_date)!)}</span>
-                        </>
-                      )}
-                    </>
+                    <span className="inline-flex items-center gap-1 text-faint">
+                      <Check className="size-3" strokeWidth={2.5} /> all clear
+                    </span>
                   )}
                 </div>
               </div>
-            </div>
-            <div className="hidden items-center gap-3 md:flex">
-              <Meter value={d.mastery} />
-              <span className="num w-9 text-right text-[12.5px] text-ink-2">{pct(d.mastery)}</span>
-            </div>
-            <div className="hidden text-[13px] md:block">
-              {d.cardsDue > 0 || d.savantDue > 0 ? (
-                <span className="num text-ink">
-                  {d.cardsDue > 0 && `${d.cardsDue} cards`}
-                  {d.cardsDue > 0 && d.savantDue > 0 && ' · '}
-                  {d.savantDue > 0 && `${d.savantDue} review${d.savantDue === 1 ? '' : 's'}`}
-                </span>
-              ) : (
-                <span className="text-faint">—</span>
-              )}
-            </div>
-            <ChevronRight className="size-4 text-faint transition group-hover:translate-x-0.5 group-hover:text-ink" />
-          </Link>
-        ))}
+            </Link>
+          );
+        })}
       </div>
     </div>
   );
@@ -169,19 +176,19 @@ function LibrarySkeleton() {
     <div className="mx-auto max-w-5xl px-5 pb-20 pt-10 md:px-8">
       <h1 className="title">Library</h1>
       <Skeleton className="mt-3 h-4 w-56" />
-      <div className="mt-8 overflow-hidden rounded-xl border border-line bg-surface shadow-xs">
-        <div className="hidden grid-cols-[1fr_180px_120px_24px] gap-6 border-b border-line px-5 py-2.5 md:grid">
-          <span className="eyebrow">Deck</span>
-          <span className="eyebrow">Readiness</span>
-          <span className="eyebrow">Due</span>
-          <span />
-        </div>
-        {[0, 1, 2].map((i) => (
-          <div key={i} className="flex items-center gap-4 border-b border-line px-5 py-4 last:border-b-0">
-            <Skeleton className="h-12 w-9 rounded-[3px]" />
-            <div className="min-w-0 flex-1">
-              <Skeleton className="h-4 w-48 max-w-full" />
-              <Skeleton className="mt-2 h-3 w-32" />
+      <div className="mt-8 grid gap-4 sm:grid-cols-2">
+        {[0, 1].map((i) => (
+          <div key={i} className="rounded-xl border border-line bg-surface p-5 shadow-xs">
+            <div className="flex items-start gap-4">
+              <Skeleton className="h-16 w-12 rounded-[3px]" />
+              <div className="min-w-0 flex-1">
+                <Skeleton className="h-5 w-48 max-w-full" />
+                <Skeleton className="mt-2 h-3 w-32" />
+              </div>
+            </div>
+            <div className="mt-5">
+              <Skeleton className="h-3 w-full" />
+              <Skeleton className="mt-3 h-3 w-24" />
             </div>
           </div>
         ))}
