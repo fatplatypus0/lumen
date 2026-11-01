@@ -17,6 +17,7 @@ export const paths = {
   tests: (id: number) => `/deck/${id}/tests`,
   test: (id: number, testId: number) => `/deck/${id}/tests/${testId}`,
   guide: (id: number) => `/deck/${id}/guide`,
+  insights: (id: number) => `/deck/${id}/insights`,
   sources: (id: number) => `/deck/${id}/sources`,
   savant: (id: number) => `/deck/${id}/savant`,
   savantCourse: (id: number, courseId: number) => `/deck/${id}/savant/${courseId}`,

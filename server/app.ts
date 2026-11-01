@@ -50,6 +50,7 @@ import {
 } from './savant.ts';
 import { offlineGuide, offlineSummary } from './heuristic.ts';
 import { allCards, createTest, deckStats, dueCards, getTest, listTests, nextQuestion, overrideAttempt, questionHistory, reviewCard, submitAnswer, submitTest, undoReview } from './study.ts';
+import { deckInsights } from './insights.ts';
 import { createEmptyCard } from 'ts-fsrs';
 import type { PageText } from './types.ts';
 import { BackupError, backupStatus, restoreBackup, sendBackup, trackChanges } from './backup.ts';
@@ -735,6 +736,10 @@ app.post(
 app.get(
   '/api/decks/:id/history',
   h((req) => questionHistory(getDeck(idParam(req)).id)),
+);
+app.get(
+  '/api/decks/:id/insights',
+  h((req) => deckInsights(getDeck(idParam(req)).id)),
 );
 
 // ------------------------------------------------------------------ flashcards

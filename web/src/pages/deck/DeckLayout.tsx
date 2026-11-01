@@ -11,6 +11,7 @@ const SECTIONS: Record<string, string> = {
   practice: 'Practice',
   cards: 'Flashcards',
   tests: 'Tests',
+  insights: 'Insights',
   guide: 'Guide',
   sources: 'Sources',
 };
@@ -57,7 +58,7 @@ export default function DeckLayout() {
   const navRef = useRef<HTMLElement>(null);
   const [bar, setBar] = useState<{ left: number; width: number } | null>(null);
   const seg = loc.pathname.split('/')[3] ?? '';
-  const activeIdx = Math.max(0, ['', 'savant', 'practice', 'cards', 'tests', 'guide', 'sources'].indexOf(seg));
+  const activeIdx = Math.max(0, ['', 'savant', 'practice', 'cards', 'tests', 'insights', 'guide', 'sources'].indexOf(seg));
   useLayoutEffect(() => {
     const measure = () => {
       const el = navRef.current?.querySelectorAll('a')[activeIdx];
@@ -107,6 +108,7 @@ export default function DeckLayout() {
     { to: paths.practice(id), label: 'Practice' },
     { to: paths.cards(id), label: 'Flashcards', count: deck.stats.cards.due },
     { to: paths.tests(id), label: 'Tests' },
+    { to: paths.insights(id), label: 'Insights' },
     { to: paths.guide(id), label: 'Guide' },
     { to: paths.sources(id), label: 'Sources', count: deck.materials.length, quiet: true },
   ];
