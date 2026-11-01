@@ -45,34 +45,34 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ToastProvider>
       <AuthGate>
-      <BrowserRouter>
-        <Routes>
-          <Route element={<Layout />}>
-            <Route index element={<Library />} />
-            <Route path="new" element={<NewDeck />} />
-            <Route path="cutter" element={<CutterTool />} />
-            <Route path="settings" element={<SettingsPage />} />
-            <Route path="deck/:deckId" element={<DeckLayout />}>
-              <Route index element={<Overview />} />
-              <Route path="savant" element={<Savant />} />
-              <Route path="savant/:courseId" element={<SavantCourse />} />
-              <Route path="practice" element={<Practice />} />
-              <Route path="cards" element={<Flashcards />} />
-              <Route path="tests" element={<Tests />} />
-              <Route path="tests/:testId" element={<TestTake />} />
-              <Route path="guide" element={<Guide />} />
-              <Route path="sources" element={<Sources />} />
-              <Route path="sources/:materialId" element={<FileView />} />
-              <Route path="drill" element={<Legacy to={(id) => `/deck/${id}/practice`} />} />
-              <Route path="test/*" element={<Legacy to={(id, r) => `/deck/${id}/tests${r ? `/${r}` : ''}`} />} />
-              <Route path="files" element={<Legacy to={(id) => `/deck/${id}/sources`} />} />
-              <Route path="file/*" element={<Legacy to={(id, r) => `/deck/${id}/sources/${r ?? ''}`} />} />
+        <BrowserRouter>
+          <Routes>
+            <Route element={<Layout />}>
+              <Route index element={<Library />} />
+              <Route path="new" element={<NewDeck />} />
+              <Route path="cutter" element={<CutterTool />} />
+              <Route path="settings" element={<SettingsPage />} />
+              <Route path="deck/:deckId" element={<DeckLayout />}>
+                <Route index element={<Overview />} />
+                <Route path="savant" element={<Savant />} />
+                <Route path="savant/:courseId" element={<SavantCourse />} />
+                <Route path="practice" element={<Practice />} />
+                <Route path="cards" element={<Flashcards />} />
+                <Route path="tests" element={<Tests />} />
+                <Route path="tests/:testId" element={<TestTake />} />
+                <Route path="guide" element={<Guide />} />
+                <Route path="sources" element={<Sources />} />
+                <Route path="sources/:materialId" element={<FileView />} />
+                <Route path="drill" element={<Legacy to={(id) => `/deck/${id}/practice`} />} />
+                <Route path="test/*" element={<Legacy to={(id, r) => `/deck/${id}/tests${r ? `/${r}` : ''}`} />} />
+                <Route path="files" element={<Legacy to={(id) => `/deck/${id}/sources`} />} />
+                <Route path="file/*" element={<Legacy to={(id, r) => `/deck/${id}/sources/${r ?? ''}`} />} />
+              </Route>
+              <Route path="drill" element={<Navigate to="/" replace />} />
+              <Route path="*" element={<NotFound />} />
             </Route>
-            <Route path="drill" element={<Navigate to="/" replace />} />
-            <Route path="*" element={<NotFound />} />
-          </Route>
-        </Routes>
-      </BrowserRouter>
+          </Routes>
+        </BrowserRouter>
       </AuthGate>
     </ToastProvider>
   </StrictMode>,

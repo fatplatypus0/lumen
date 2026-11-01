@@ -12,6 +12,15 @@ npm start            # serves UI + API on http://localhost:3000
 
 Development with hot reload: `npm run dev:server` + `npm run dev:web` (Vite on :5173 proxies `/api` to :3000).
 
+Checks (all run automatically in CI on every push, see `.github/workflows/ci.yml`):
+
+```bash
+npm test             # unit + integration tests (Vitest, see server/__tests__)
+npm run typecheck    # strict TypeScript
+npm run lint         # oxlint
+npm run format       # prettier --write
+```
+
 Data lives in `data/` (SQLite `lumen.db` plus uploaded files). Override it with `LUMEN_DATA_DIR`. A sample PDF is in `samples/`.
 
 ## Put it online
@@ -23,7 +32,11 @@ Lumen can run as a private, password-protected website on **Vercel**, with decks
 | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Cloud database. When unset, Lumen uses `data/lumen.db` locally. |
 | `BLOB_STORE_ID` (or the older `BLOB_READ_WRITE_TOKEN`) | Added automatically when a Blob store is connected; Public and Private stores both work. When unset, files go to `data/files/`. |
 | `LUMEN_PASSWORD` | Turns on the sign-in screen (required on Vercel). |
+| `LUMEN_SECRET` | Optional but recommended online: any long random string used to encrypt saved AI keys at rest. Without it the password (or a local key file) is used — so changing the password means re-entering AI keys. |
+| `CRON_SECRET` | Optional. Any long random string; enables the daily `/api/cron/sweep` job (see `vercel.json`) that resumes interrupted background work even when nobody visits. |
 | `LUMEN_JOB_BUDGET_MS` | Optional. How long one background run may work before handing off (default 230000). |
+
+API keys for AI providers are **encrypted (AES-256-GCM) before they are stored**, so the database alone doesn't reveal them. Login attempts are rate-limited in the database (8 wrong tries per 10 minutes), which also holds across serverless restarts.
 
 ## AI (optional)
 

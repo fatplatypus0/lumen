@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { db, FILE_DIR, getSetting, setSetting } from './db.ts';
 import { cutPdf, HttpError, pdfPageCount } from './pdf.ts';
 import { enqueueMaterial, getPages, resumeStaleMaterials, type MaterialRow } from './ingest.ts';
-import { blobAccess, CLOUD_KEY, deleteFile, fileExists, newFileKey, readFileBytes, saveFile, sendStoredFile } from './files.ts';
+import { blobAccess, CLOUD_KEY, deleteFile, newFileKey, readFileBytes, saveFile, sendStoredFile } from './files.ts';
 import { authMissing, authRequired, isAuthed, login, logout, requireAuth } from './auth.ts';
 import { CLOUD_DB, CLOUD_FILES, LOCAL_STORAGE, ON_VERCEL, setupProblems } from './env.ts';
 import { handleUploadPresigned, type HandleUploadPresignedBody } from '@vercel/blob/client';
@@ -31,22 +31,24 @@ import {
   type Provider,
 } from './llm.ts';
 import { generateDocAI } from './ai.ts';
-import { advance, answerItem, checkRecall, topicReview, courseView, createCourse, deleteCourse, explainTopic, listCourses, mergeTopicWithNext, removeTopic, renameTopic, resumeStaleSavant, savantDue } from './savant.ts';
-import { offlineGuide, offlineSummary } from './heuristic.ts';
 import {
-  allCards,
-  createTest,
-  deckStats,
-  dueCards,
-  getTest,
-  listTests,
-  nextQuestion,
-  overrideAttempt,
-  questionHistory,
-  reviewCard,
-  submitAnswer,
-  submitTest,
-} from './study.ts';
+  advance,
+  answerItem,
+  checkRecall,
+  topicReview,
+  courseView,
+  createCourse,
+  deleteCourse,
+  explainTopic,
+  listCourses,
+  mergeTopicWithNext,
+  removeTopic,
+  renameTopic,
+  resumeStaleSavant,
+  savantDue,
+} from './savant.ts';
+import { offlineGuide, offlineSummary } from './heuristic.ts';
+import { allCards, createTest, deckStats, dueCards, getTest, listTests, nextQuestion, overrideAttempt, questionHistory, reviewCard, submitAnswer, submitTest } from './study.ts';
 import { createEmptyCard } from 'ts-fsrs';
 import type { PageText } from './types.ts';
 import { BackupError, backupStatus, restoreBackup, sendBackup, trackChanges } from './backup.ts';
@@ -117,6 +119,30 @@ const idParam = (req: Request) => {
 };
 // ---------------------------------------------------------------- session (sign-in) & cloud uploads
 app.get('/api/health', (_req, res) => res.json({ ok: true }));
+
+/**
+ * Scheduled sweep (Vercel Cron, see vercel.json): picks up background work that a stopped function
+ * left unfinished even when nobody is browsing — without it, an interrupted upload only resumes on
+ * the next visit. Vercel sends `Authorization: Bearer $CRON_SECRET` automatically when the env
+ * variable is set; the same URL works from any other scheduler (or curl) with that header.
+ */
+app.get('/api/cron/sweep', (req, res) => {
+  const secret = process.env.CRON_SECRET ?? '';
+  if (!secret) return res.status(503).json({ error: 'Set a CRON_SECRET environment variable (any long random string) to enable the scheduled sweep.' });
+  const given = String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+  const a = crypto.createHash('sha256').update(given).digest();
+  const b = crypto.createHash('sha256').update(secret).digest();
+  if (!given || !crypto.timingSafeEqual(a, b)) return res.status(401).json({ error: 'Bad or missing CRON_SECRET.' });
+  try {
+    resumeStaleMaterials();
+    resumeStaleSavant();
+    lastSweep = Date.now();
+    res.json({ ok: true });
+  } catch (e) {
+    console.warn('[cron] sweep failed', e instanceof Error ? e.message : e);
+    res.status(500).json({ error: 'Sweep failed — see the server log.' });
+  }
+});
 app.get(
   '/api/session',
   h(async (req) => {
@@ -176,7 +202,10 @@ function getDeck(id: number) {
 }
 
 // ------------------------------------------------------------------ settings
-app.get('/api/health', h(() => ({ ok: true })));
+app.get(
+  '/api/health',
+  h(() => ({ ok: true })),
+);
 
 const keyHint = (k: string) => (k ? (k.length > 10 ? `${k.slice(0, 3)}…${k.slice(-4)}` : '••••') : null);
 
@@ -211,12 +240,18 @@ function settingsView() {
   };
 }
 
-app.get('/api/settings', h(() => settingsView()));
+app.get(
+  '/api/settings',
+  h(() => settingsView()),
+);
 
 // ---------------------------------------------------------------- backup & restore (one .lumen file)
 // Only where the data lives on a resettable local disk; the cloud database keeps everything itself.
 app.use('/api/backup', (_req, _res, next) => (LOCAL_STORAGE ? next() : next(new HttpError(404, 'Backups are not needed here: your data is saved in the cloud database.'))));
-app.get('/api/backup/status', h(() => backupStatus()));
+app.get(
+  '/api/backup/status',
+  h(() => backupStatus()),
+);
 app.get('/api/backup', async (_req, res) => {
   try {
     await sendBackup(res);
@@ -254,7 +289,10 @@ function readAppearance(): Record<string, string> | null {
     return null;
   }
 }
-app.get('/api/appearance', h(() => readAppearance() ?? {}));
+app.get(
+  '/api/appearance',
+  h(() => readAppearance() ?? {}),
+);
 app.put(
   '/api/appearance',
   h((req) => {
@@ -279,7 +317,9 @@ app.put(
     if (list.length > MAX_PROVIDERS) throw new HttpError(400, `You can add up to ${MAX_PROVIDERS} providers.`);
     const old = new Map(savedProviders().map((p) => [p.id, p]));
     const next: Provider[] = list.map((raw: Record<string, unknown>, i: number) => {
-      const baseUrl = String(raw.base_url ?? '').trim().replace(/\/+$/, '');
+      const baseUrl = String(raw.base_url ?? '')
+        .trim()
+        .replace(/\/+$/, '');
       const model = String(raw.model ?? '').trim();
       if (!/^https?:\/\/[^\s]+$/i.test(baseUrl)) throw new HttpError(400, `Provider ${i + 1}: enter a valid base URL (https://…).`);
       if (!model) throw new HttpError(400, `Provider ${i + 1}: enter a model name.`);
@@ -287,7 +327,10 @@ app.put(
       const typed = typeof raw.api_key === 'string' ? raw.api_key.trim() : '';
       return {
         id: prev?.id ?? randomUUID(),
-        name: String(raw.name ?? '').trim().slice(0, 40) || guessName(baseUrl),
+        name:
+          String(raw.name ?? '')
+            .trim()
+            .slice(0, 40) || guessName(baseUrl),
         baseUrl,
         model,
         apiKey: raw.clear_key ? '' : typed || prev?.apiKey || '',
@@ -307,8 +350,17 @@ app.post(
     const saved = savedProviders().find((p) => p.id === b.id);
     let p: Provider | undefined = saved;
     if (b.base_url || b.model || b.api_key) {
-      const baseUrl = String(b.base_url ?? saved?.baseUrl ?? '').trim().replace(/\/+$/, '');
-      p = { id: saved?.id ?? 'draft', name: b.name?.trim() || saved?.name || guessName(baseUrl), baseUrl, model: String(b.model ?? saved?.model ?? '').trim(), apiKey: b.api_key?.trim() || saved?.apiKey || '', enabled: true };
+      const baseUrl = String(b.base_url ?? saved?.baseUrl ?? '')
+        .trim()
+        .replace(/\/+$/, '');
+      p = {
+        id: saved?.id ?? 'draft',
+        name: b.name?.trim() || saved?.name || guessName(baseUrl),
+        baseUrl,
+        model: String(b.model ?? saved?.model ?? '').trim(),
+        apiKey: b.api_key?.trim() || saved?.apiKey || '',
+        enabled: true,
+      };
     }
     if (!p && !b.id && !savedProviders().length && envProviderInfo()) p = providerChain()[0];
     if (!p) throw new HttpError(400, 'Nothing to test — add a provider first.');
@@ -338,14 +390,17 @@ app.post(
 // ------------------------------------------------------------------ decks
 function deckSummary(d: { id: number; title: string; emoji: string; exam_date: string | null; created_at: string }) {
   const s = deckStats(d.id);
-  const mats = db.prepare('SELECT COUNT(*) AS n, SUM(status IN (\'pending\',\'extracting\',\'generating\')) AS busy FROM materials WHERE deck_id = ?').get(d.id) as {
+  const mats = db.prepare("SELECT COUNT(*) AS n, SUM(status IN ('pending','extracting','generating')) AS busy FROM materials WHERE deck_id = ?").get(d.id) as {
     n: number;
     busy: number | null;
   };
   return { ...d, files: mats.n, processing: (mats.busy ?? 0) > 0, mastery: s.mastery, cardsDue: s.cards.due, questions: s.questions.total, streak: s.streak };
 }
 
-app.get('/api/decks', h(() => (db.prepare('SELECT * FROM decks ORDER BY id DESC').all() as Parameters<typeof deckSummary>[0][]).map(deckSummary)));
+app.get(
+  '/api/decks',
+  h(() => (db.prepare('SELECT * FROM decks ORDER BY id DESC').all() as Parameters<typeof deckSummary>[0][]).map(deckSummary)),
+);
 
 /** Files of a request: uploaded directly (local) or already stored in Vercel Blob by the browser (cloud). */
 async function incomingFiles(req: Request): Promise<{ name: string; bytes: Buffer; key: string | null }[]> {
@@ -380,9 +435,7 @@ async function addMaterials(deckId: number, req: Request) {
   }
   const study = req.body.study === undefined ? 1 : req.body.study === '0' || req.body.study === 'false' ? 0 : 1;
   const created: number[] = [];
-  const ins = db.prepare(
-    'INSERT INTO materials(deck_id, kind, name, file_name, page_count, page_from, page_to, study, status) VALUES (?,?,?,?,?,?,?,?,?)',
-  );
+  const ins = db.prepare('INSERT INTO materials(deck_id, kind, name, file_name, page_count, page_from, page_to, study, status) VALUES (?,?,?,?,?,?,?,?,?)');
   const discard = () => Promise.all(files.map((f) => deleteFile(f.key)));
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
@@ -465,7 +518,10 @@ app.post(
 );
 
 /** One-click sample deck so new users can try everything immediately. */
-const SAMPLE_PDF = [path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'samples', 'sample-cell-biology.pdf'), path.join(process.cwd(), 'samples', 'sample-cell-biology.pdf')].find((p) => fs.existsSync(p)) ?? '';
+const SAMPLE_PDF =
+  [path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'samples', 'sample-cell-biology.pdf'), path.join(process.cwd(), 'samples', 'sample-cell-biology.pdf')].find((p) =>
+    fs.existsSync(p),
+  ) ?? '';
 app.post(
   '/api/sample',
   h(async () => {
@@ -543,7 +599,10 @@ app.post(
 );
 
 // ------------------------------------------------------------------ materials & PDF cutting
-app.get('/api/materials/:id', h((req) => getMaterial(idParam(req))));
+app.get(
+  '/api/materials/:id',
+  h((req) => getMaterial(idParam(req))),
+);
 
 app.get(
   '/api/materials/:id/file',
@@ -659,7 +718,10 @@ app.post(
   }),
 );
 
-app.post('/api/attempts/:id/override', h((req) => overrideAttempt(idParam(req))));
+app.post(
+  '/api/attempts/:id/override',
+  h((req) => overrideAttempt(idParam(req))),
+);
 
 app.post(
   '/api/questions/:id/report',
@@ -669,7 +731,10 @@ app.post(
   }),
 );
 
-app.get('/api/decks/:id/history', h((req) => questionHistory(getDeck(idParam(req)).id)));
+app.get(
+  '/api/decks/:id/history',
+  h((req) => questionHistory(getDeck(idParam(req)).id)),
+);
 
 // ------------------------------------------------------------------ flashcards
 app.get(
@@ -692,7 +757,10 @@ app.post(
     return { id };
   }),
 );
-app.post('/api/cards/:id/review', h((req) => reviewCard(idParam(req), int(req.body?.rating))));
+app.post(
+  '/api/cards/:id/review',
+  h((req) => reviewCard(idParam(req), int(req.body?.rating))),
+);
 app.patch(
   '/api/cards/:id',
   h((req) => {
@@ -716,9 +784,13 @@ app.get(
   h((req) => {
     const d = getDeck(idParam(req));
     const materialId = req.query.materialId ? int(req.query.materialId) : null;
-    const rows = (materialId
-      ? db.prepare('SELECT id, front, back FROM cards WHERE deck_id = ? AND material_id = ? AND enabled = 1 AND length(front) < 120 AND length(back) < 200 ORDER BY random() LIMIT 6').all(d.id, materialId)
-      : db.prepare('SELECT id, front, back FROM cards WHERE deck_id = ? AND enabled = 1 AND length(front) < 120 AND length(back) < 200 ORDER BY random() LIMIT 6').all(d.id)) as unknown[];
+    const rows = (
+      materialId
+        ? db
+            .prepare('SELECT id, front, back FROM cards WHERE deck_id = ? AND material_id = ? AND enabled = 1 AND length(front) < 120 AND length(back) < 200 ORDER BY random() LIMIT 6')
+            .all(d.id, materialId)
+        : db.prepare('SELECT id, front, back FROM cards WHERE deck_id = ? AND enabled = 1 AND length(front) < 120 AND length(back) < 200 ORDER BY random() LIMIT 6').all(d.id)
+    ) as unknown[];
     return rows;
   }),
 );
@@ -735,9 +807,11 @@ app.post(
     const kind = req.body?.kind === 'summary' ? 'summary' : 'guide';
     const materialId = req.body?.materialId ? int(req.body.materialId) : null;
     const instructions = typeof req.body?.instructions === 'string' ? req.body.instructions.trim().slice(0, 1000) : '';
-    const mats = (materialId
-      ? db.prepare('SELECT * FROM materials WHERE id = ? AND deck_id = ?').all(materialId, d.id)
-      : db.prepare("SELECT * FROM materials WHERE deck_id = ? AND study = 1 AND status IN ('ready','error')").all(d.id)) as MaterialRow[];
+    const mats = (
+      materialId
+        ? db.prepare('SELECT * FROM materials WHERE id = ? AND deck_id = ?').all(materialId, d.id)
+        : db.prepare("SELECT * FROM materials WHERE deck_id = ? AND study = 1 AND status IN ('ready','error')").all(d.id)
+    ) as MaterialRow[];
     if (!mats.length) throw new HttpError(400, 'No processed files yet. Wait for your files to finish processing.');
     let pages: PageText[] = [];
     if (mats.length === 1) pages = getPages(mats[0].id);
@@ -753,7 +827,9 @@ app.post(
       content = await generateDocAI(kind, title, pages, instructions || undefined, 0);
       generator = 'ai';
     } else content = kind === 'guide' ? offlineGuide(title, pages) : offlineSummary(title, pages);
-    const id = db.prepare('INSERT INTO docs(deck_id, material_id, kind, instructions, content, generator) VALUES (?,?,?,?,?,?)').run(d.id, materialId, kind, instructions || null, content, generator).lastInsertRowid;
+    const id = db
+      .prepare('INSERT INTO docs(deck_id, material_id, kind, instructions, content, generator) VALUES (?,?,?,?,?,?)')
+      .run(d.id, materialId, kind, instructions || null, content, generator).lastInsertRowid;
     return db.prepare('SELECT * FROM docs WHERE id = ?').get(id);
   }),
 );
@@ -775,7 +851,10 @@ app.delete(
 );
 
 // ------------------------------------------------------------------ tests
-app.get('/api/decks/:id/tests', h((req) => listTests(getDeck(idParam(req)).id)));
+app.get(
+  '/api/decks/:id/tests',
+  h((req) => listTests(getDeck(idParam(req)).id)),
+);
 app.post(
   '/api/decks/:id/tests',
   h((req) => {
@@ -790,12 +869,21 @@ app.post(
     });
   }),
 );
-app.get('/api/tests/:id', h((req) => getTest(idParam(req))));
-app.post('/api/tests/:id/submit', h((req) => submitTest(idParam(req), req.body?.responses ?? {})));
+app.get(
+  '/api/tests/:id',
+  h((req) => getTest(idParam(req))),
+);
+app.post(
+  '/api/tests/:id/submit',
+  h((req) => submitTest(idParam(req), req.body?.responses ?? {})),
+);
 
 // ------------------------------------------------------------------ errors & static
 // ------------------------------------------------------------------ Savant Mode
-app.get('/api/decks/:id/savant', h((req) => listCourses(getDeck(idParam(req)).id)));
+app.get(
+  '/api/decks/:id/savant',
+  h((req) => listCourses(getDeck(idParam(req)).id)),
+);
 app.post(
   '/api/decks/:id/savant',
   h(async (req) => {
@@ -813,15 +901,19 @@ app.post(
       const rootName = src.name.replace(/\s*\(pp\. [^)]*\)/, '').replace(/\.pdf$/i, '');
       mat = await cutMaterial(src, from, to, 0, `${rootName} (pp. ${base + from - 1}–${base + to - 1}).pdf`);
     }
-    const title =
-      (typeof req.body?.title === 'string' && req.body.title.trim().slice(0, 120)) ||
-      mat.name.replace(/\.pdf$/i, '');
+    const title = (typeof req.body?.title === 'string' && req.body.title.trim().slice(0, 120)) || mat.name.replace(/\.pdf$/i, '');
     return courseSummaryById(createCourse(d.id, mat.id, title).id);
   }),
 );
 const courseSummaryById = (id: number) => listCourses((db.prepare('SELECT deck_id FROM savant_courses WHERE id = ?').get(id) as { deck_id: number }).deck_id).find((c) => c.id === id);
-app.get('/api/savant/:id', h((req) => courseView(idParam(req))));
-app.delete('/api/savant/:id', h((req) => deleteCourse(idParam(req))));
+app.get(
+  '/api/savant/:id',
+  h((req) => courseView(idParam(req))),
+);
+app.delete(
+  '/api/savant/:id',
+  h((req) => deleteCourse(idParam(req))),
+);
 app.post(
   '/api/savant/:id/advance',
   h((req) => advance(idParam(req), String(req.body?.action ?? ''), { text: typeof req.body?.text === 'string' ? req.body.text : undefined, pointId: int(req.body?.pointId) })),
@@ -858,13 +950,22 @@ app.delete(
     return { ok: true };
   }),
 );
-app.get('/api/savant/topics/:id/review', h((req) => topicReview(idParam(req))));
-app.post('/api/savant/topics/:id/recall-check', h((req) => checkRecall(idParam(req), req.body?.text)));
-app.post('/api/savant/topics/:id/explain', h((req) => explainTopic(idParam(req), req.body?.style === 'example' ? 'example' : 'simpler')));
+app.get(
+  '/api/savant/topics/:id/review',
+  h((req) => topicReview(idParam(req))),
+);
+app.post(
+  '/api/savant/topics/:id/recall-check',
+  h((req) => checkRecall(idParam(req), req.body?.text)),
+);
+app.post(
+  '/api/savant/topics/:id/explain',
+  h((req) => explainTopic(idParam(req), req.body?.style === 'example' ? 'example' : 'simpler')),
+);
 
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-  const status = err instanceof HttpError ? err.status : (err as { status?: number })?.status ?? 500;
+  const status = err instanceof HttpError ? err.status : ((err as { status?: number })?.status ?? 500);
   const message = err instanceof Error ? err.message : 'Server error';
   if (status >= 500) console.error(err);
   res.status(status).json({ error: status === 413 ? 'File too large (max 200 MB).' : message });
@@ -886,7 +987,10 @@ if (fs.existsSync(dist)) {
   app.get('/{*splat}', (_req, res) => {
     const saved = readAppearance();
     const inject = saved ? `<script>window.__LUMEN_THEME__=${JSON.stringify(saved).replace(/</g, '\\u003c')}</script>` : '';
-    res.set('Cache-Control', 'no-cache').type('html').send(indexHtml().replace('<head>', `<head>${inject}`));
+    res
+      .set('Cache-Control', 'no-cache')
+      .type('html')
+      .send(indexHtml().replace('<head>', `<head>${inject}`));
   });
 }
 

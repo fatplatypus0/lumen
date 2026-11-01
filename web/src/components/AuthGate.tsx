@@ -115,7 +115,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
               placeholder="Password"
               aria-invalid={!!error}
               className="input h-11 w-full text-[15px]"
-              style={{ paddingLeft: "2.25rem" }}
+              style={{ paddingLeft: '2.25rem' }}
             />
           </div>
         </label>

@@ -20,15 +20,7 @@ export function outlineOffline(title: string, pages: PageText[]): { title: strin
       const l = raw.trim();
       if (!l || l.length > 90) continue;
       if (/^(\d+(?:\.\d+)+)\.?\s+[A-Z][^.!?]{2,80}$/.test(l)) numbered.push({ title: l, first_words: l, page_from: p.page_no, page_to: p.page_no });
-      else if (
-        l.length >= 4 &&
-        l.length <= 70 &&
-        !/[.,;:!?)"”]$/.test(l) &&
-        /^[A-Z]/.test(l) &&
-        l.split(/\s+/).length <= 8 &&
-        !/^(page|figure|fig\.?|table|chapter)\b/i.test(l) &&
-        !/^\d+$/.test(l)
-      ) {
+      else if (l.length >= 4 && l.length <= 70 && !/[.,;:!?)"”]$/.test(l) && /^[A-Z]/.test(l) && l.split(/\s+/).length <= 8 && !/^(page|figure|fig\.?|table|chapter)\b/i.test(l) && !/^\d+$/.test(l)) {
         const ws = l.split(/\s+/).filter((w) => w.length > 3);
         const capd = ws.filter((w) => /^[A-Z]/.test(w)).length;
         if (ws.length && capd / ws.length >= 0.6) plain.push({ title: l, first_words: l, page_from: p.page_no, page_to: p.page_no });

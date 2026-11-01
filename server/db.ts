@@ -243,20 +243,53 @@ CREATE TABLE IF NOT EXISTS savant_items (
 CREATE INDEX IF NOT EXISTS idx_savant_items ON savant_items(course_id, kind, topic_id, round);
 CREATE INDEX IF NOT EXISTS idx_savant_points ON savant_points(topic_id);
 `);
-if (!(db.prepare('PRAGMA table_info(questions)').all() as { name: string }[]).some((c) => c.name === 'savant_point_id')) {
-  db.exec('ALTER TABLE questions ADD COLUMN savant_point_id INTEGER REFERENCES savant_points(id) ON DELETE CASCADE');
-}
-db.exec('CREATE INDEX IF NOT EXISTS idx_questions_savant ON questions(savant_point_id)');
+// ------------------------------------------------------------------ migrations
+// The CREATE TABLE IF NOT EXISTS blocks above describe a *fresh* database. Changes to an existing
+// database go here as numbered migrations; the number already applied is stored in the settings
+// table (works identically on local SQLite and remote Turso). Each step must be idempotent, because
+// databases created before versioning existed start at 0 and re-run everything.
 function addColumn(table: string, column: string, def: string) {
   if (!(db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
 }
-addColumn('savant_topics', 'model', 'TEXT'); // which provider/model wrote the lesson
-// background-job bookkeeping, so work cut off by a serverless time limit resumes instead of restarting
-addColumn('materials', 'beat', 'INTEGER'); // ms timestamp of the last sign of life from the job working on it
-addColumn('materials', 'chunks_done', 'TEXT'); // JSON array of chunk indexes already turned into questions
-addColumn('savant_topics', 'prep_started', 'INTEGER');
-addColumn('savant_topics', 'recall_feedback', 'TEXT'); // JSON: AI check of the recall brain dump
-addColumn('savant_courses', 'outline_started', 'INTEGER');
+
+const MIGRATIONS: Array<{ id: number; name: string; up: () => void }> = [
+  {
+    id: 1,
+    name: 'savant columns + background-job bookkeeping',
+    up: () => {
+      addColumn('questions', 'savant_point_id', 'INTEGER REFERENCES savant_points(id) ON DELETE CASCADE');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_questions_savant ON questions(savant_point_id)');
+      addColumn('savant_topics', 'model', 'TEXT'); // which provider/model wrote the lesson
+      // background-job bookkeeping, so work cut off by a serverless time limit resumes instead of restarting
+      addColumn('materials', 'beat', 'INTEGER'); // ms timestamp of the last sign of life from the job working on it
+      addColumn('materials', 'chunks_done', 'TEXT'); // JSON array of chunk indexes already turned into questions
+      addColumn('savant_topics', 'prep_started', 'INTEGER');
+      addColumn('savant_topics', 'recall_feedback', 'TEXT'); // JSON: AI check of the recall brain dump
+      addColumn('savant_courses', 'outline_started', 'INTEGER');
+    },
+  },
+  {
+    id: 2,
+    name: 'persistent sign-in rate limiting',
+    up: () => {
+      db.exec('CREATE TABLE IF NOT EXISTS login_attempts (ip TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0, since INTEGER NOT NULL)');
+    },
+  },
+];
+
+export function runMigrations() {
+  const current = Number(getSetting('schema_version') ?? '0');
+  for (const m of MIGRATIONS) {
+    if (m.id <= current) continue;
+    try {
+      m.up();
+    } catch (e) {
+      throw new Error(`Database migration ${m.id} (${m.name}) failed: ${e instanceof Error ? e.message : e}`);
+    }
+    setSetting('schema_version', String(m.id));
+  }
+}
+runMigrations();
 
 export function getSetting(key: string): string | undefined {
   const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined;

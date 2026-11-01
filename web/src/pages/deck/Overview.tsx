@@ -20,7 +20,9 @@ export default function Overview() {
   const id = deck.id;
   const [history, setHistory] = useState<HistoryItem[]>([]);
   useEffect(() => {
-    api<HistoryItem[]>(`/decks/${id}/history`).then((h) => setHistory(h.slice(0, 6))).catch(() => {});
+    api<HistoryItem[]>(`/decks/${id}/history`)
+      .then((h) => setHistory(h.slice(0, 6)))
+      .catch(() => {});
   }, [id, s.questions.seen]);
 
   const errors = deck.materials.filter((m) => m.status === 'error');
@@ -166,8 +168,12 @@ export default function Overview() {
               {concepts.map((c) => (
                 <div key={c.id} className="group grid grid-cols-[1fr_auto] items-center gap-x-6 border-b border-line py-3 sm:grid-cols-[1fr_96px_120px_64px]">
                   <div className="min-w-0">
-                    <div className="truncate text-[14px] font-medium"><Rich text={c.name} /></div>
-                    {c.summary && <div className="truncate text-[12.5px] text-muted">{c.summary.replace(new RegExp(`^${c.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+(is|are)\\s+`, 'i'), '')}</div>}
+                    <div className="truncate text-[14px] font-medium">
+                      <Rich text={c.name} />
+                    </div>
+                    {c.summary && (
+                      <div className="truncate text-[12.5px] text-muted">{c.summary.replace(new RegExp(`^${c.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+(is|are)\\s+`, 'i'), '')}</div>
+                    )}
                   </div>
                   <Status label={c.label} className="hidden sm:inline-flex" />
                   <div className="hidden items-center gap-2 sm:flex">
@@ -193,7 +199,9 @@ export default function Overview() {
                 {history.map((h) => (
                   <li key={h.id} className="flex gap-2.5 text-[13px] leading-snug">
                     {h.correct ? <Check className="mt-0.5 size-3.5 shrink-0 text-good" strokeWidth={2.5} /> : <X className="mt-0.5 size-3.5 shrink-0 text-bad" strokeWidth={2.5} />}
-                    <span className="line-clamp-2 text-ink-2"><Rich text={h.stem} /></span>
+                    <span className="line-clamp-2 text-ink-2">
+                      <Rich text={h.stem} />
+                    </span>
                   </li>
                 ))}
               </ul>

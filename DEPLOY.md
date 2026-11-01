@@ -52,13 +52,15 @@ You don't need to create any tables. Lumen creates them on first start.
 
 1. Go to <https://vercel.com/new> and import your `lumen` GitHub repository. (If it isn't listed, click **Adjust GitHub App Permissions** and give Vercel access to it.)
 2. Leave **Framework Preset**, **Build** and **Output** settings alone. `vercel.json` sets them.
-3. Open **Environment Variables** and add these three:
+3. Open **Environment Variables** and add these:
 
 | Name | Value |
 |---|---|
 | `TURSO_DATABASE_URL` | the `libsql://…` URL from step 2 |
 | `TURSO_AUTH_TOKEN` | the token from step 2 |
 | `LUMEN_PASSWORD` | the password you'll sign in with. Make it long, e.g. a sentence |
+| `LUMEN_SECRET` | recommended: any long random string (e.g. from a password generator). It encrypts your saved AI keys, and means changing the password later won't make you re-enter them |
+| `CRON_SECRET` | recommended: another long random string. It lets the daily scheduled sweep (already configured in `vercel.json`) resume interrupted uploads/lessons even while you're away |
 
 4. Click **Deploy** and wait about 1–2 minutes.
 
@@ -106,7 +108,7 @@ Vercel rebuilds and deploys automatically in about a minute. Your decks and file
   - If you close the tab, the job pauses and resumes the next time you open Lumen. Nothing is redone from the start.
 - **Big PDFs.** Files go straight from your browser to Blob storage, so the size isn't limited by Vercel's 4.5 MB request cap. Files over 8 MB upload in parts.
 - **Sign out** is in Settings → Account. You stay signed in for about 6 months per browser.
-- **Changing the password.** Edit `LUMEN_PASSWORD` in Vercel → Settings → Environment Variables, then redeploy. All existing sessions are signed out.
+- **Changing the password.** Edit `LUMEN_PASSWORD` in Vercel → Settings → Environment Variables, then redeploy. All existing sessions are signed out. (Saved AI keys stay readable as long as `LUMEN_SECRET` is set; without it, enter them again in Settings after a password change.)
 - **Backup/restore buttons** are hidden online. Your data is already in Turso and Blob, and Turso keeps point‑in‑time history.
 - **Running locally** still works the old way: `npm ci && npm run build && npm start`, then open <http://localhost:3000>.
   - Locally Lumen uses the `data/` folder, has no password and keeps the backup buttons.

@@ -76,7 +76,12 @@ export function openRemoteDb(url: string, authToken: string | undefined): Better
       return {
         run: (...a: unknown[]) => withRetry(() => stmt(sql).run(...a)),
         get: (...a: unknown[]) => withRetry(() => strip(stmt(sql).get(...a))),
-        all: (...a: unknown[]) => withRetry(() => stmt(sql).all(...a).map(strip)),
+        all: (...a: unknown[]) =>
+          withRetry(() =>
+            stmt(sql)
+              .all(...a)
+              .map(strip),
+          ),
       };
     },
     exec(sql: string) {

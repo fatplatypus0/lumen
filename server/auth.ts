@@ -6,6 +6,7 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { ON_VERCEL, PASSWORD } from './env.ts';
+import { db } from './db.ts';
 
 const COOKIE = 'lumen_session';
 const MAX_AGE_S = 180 * 24 * 3600; // stay signed in for ~6 months
@@ -44,8 +45,8 @@ function setCookie(req: Request, res: Response, value: string, maxAge: number) {
 
 export const isAuthed = (req: Request) => !authRequired || validToken(readCookie(req, COOKIE));
 
-/** Paths that work without signing in. */
-const OPEN = new Set(['/api/session', '/api/login', '/api/logout', '/api/health']);
+/** Paths that work without signing in. (/api/cron/sweep checks its own CRON_SECRET instead of a session.) */
+const OPEN = new Set(['/api/session', '/api/login', '/api/logout', '/api/health', '/api/cron/sweep']);
 
 export function requireAuth(req: Request, res: Response, next: NextFunction) {
   if (!req.path.startsWith('/api/') || OPEN.has(req.path)) return next();
@@ -56,8 +57,19 @@ export function requireAuth(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
-// simple brute-force brake: 8 wrong tries per 10 minutes per address (per server instance)
-const tries = new Map<string, { n: number; since: number }>();
+// Brute-force brake: 8 wrong tries per 10 minutes per address. Kept in the database so it
+// survives serverless cold starts and restarts (an in-memory map resets with every new instance).
+const WINDOW_MS = 10 * 60_000;
+const MAX_TRIES = 8;
+const getTries = (ip: string) => db.prepare('SELECT n, since FROM login_attempts WHERE ip = ?').get(ip) as { n: number; since: number } | undefined;
+function recordFailure(ip: string, cur: { n: number; since: number } | undefined) {
+  try {
+    db.prepare('INSERT INTO login_attempts(ip, n, since) VALUES (?,?,?) ON CONFLICT(ip) DO UPDATE SET n = excluded.n, since = excluded.since').run(ip, (cur?.n ?? 0) + 1, cur?.since ?? Date.now());
+    db.prepare('DELETE FROM login_attempts WHERE since < ?').run(Date.now() - WINDOW_MS); // keep the table tiny
+  } catch (e) {
+    console.warn('[auth] could not record failed attempt', e instanceof Error ? e.message : e);
+  }
+}
 const timingSafeEqualStr = (a: string, b: string) => {
   const ha = crypto.createHash('sha256').update(a).digest();
   const hb = crypto.createHash('sha256').update(b).digest();
@@ -67,18 +79,22 @@ const timingSafeEqualStr = (a: string, b: string) => {
 export async function login(req: Request, res: Response) {
   if (authMissing) return res.status(503).json({ error: 'No password is set yet. Add LUMEN_PASSWORD in Vercel, then redeploy.', code: 'NO_PASSWORD' });
   if (!authRequired) return res.json({ ok: true });
-  const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '?').split(',')[0].trim();
-  const t = tries.get(ip);
-  if (t && Date.now() - t.since > 10 * 60_000) tries.delete(ip);
-  const cur = tries.get(ip);
-  if (cur && cur.n >= 8) return res.status(429).json({ error: 'Too many wrong attempts. Wait 10 minutes and try again.' });
+  const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '?')
+    .split(',')[0]
+    .trim();
+  let cur = getTries(ip);
+  if (cur && Date.now() - cur.since > WINDOW_MS) {
+    db.prepare('DELETE FROM login_attempts WHERE ip = ?').run(ip);
+    cur = undefined;
+  }
+  if (cur && cur.n >= MAX_TRIES) return res.status(429).json({ error: 'Too many wrong attempts. Wait 10 minutes and try again.' });
   const pw = typeof req.body?.password === 'string' ? req.body.password : '';
   if (!pw || !timingSafeEqualStr(pw, PASSWORD)) {
-    tries.set(ip, { n: (cur?.n ?? 0) + 1, since: cur?.since ?? Date.now() });
+    recordFailure(ip, cur);
     await new Promise((r) => setTimeout(r, 600));
     return res.status(401).json({ error: 'That password isn’t right.' });
   }
-  tries.delete(ip);
+  db.prepare('DELETE FROM login_attempts WHERE ip = ?').run(ip);
   setCookie(req, res, makeToken(), MAX_AGE_S);
   return res.json({ ok: true });
 }

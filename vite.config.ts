@@ -7,9 +7,7 @@ const testBlobApi = process.env.TEST_BLOB_API;
 
 export default defineConfig({
   root: 'web',
-  define: testBlobApi
-    ? { 'process.env.VERCEL_BLOB_API_URL': JSON.stringify(testBlobApi), 'process.env.NEXT_PUBLIC_VERCEL_BLOB_API_URL': JSON.stringify(testBlobApi) }
-    : {},
+  define: testBlobApi ? { 'process.env.VERCEL_BLOB_API_URL': JSON.stringify(testBlobApi), 'process.env.NEXT_PUBLIC_VERCEL_BLOB_API_URL': JSON.stringify(testBlobApi) } : {},
   plugins: [react(), tailwindcss()],
   build: { outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 2000 },
   server: {

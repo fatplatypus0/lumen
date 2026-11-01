@@ -123,7 +123,8 @@ export default function DeckLayout() {
                       label: 'Delete deck',
                       danger: true,
                       onClick: async () => {
-                        if (!(await ask(`Delete “${deck.title}”?`, { body: 'All its sources, questions, cards and progress are removed. This can’t be undone.', ok: 'Delete deck', danger: true }))) return;
+                        if (!(await ask(`Delete “${deck.title}”?`, { body: 'All its sources, questions, cards and progress are removed. This can’t be undone.', ok: 'Delete deck', danger: true })))
+                          return;
                         await api(`/decks/${id}`, { method: 'DELETE' });
                         toast('Deck deleted');
                         nav(paths.library());
@@ -157,7 +158,9 @@ export default function DeckLayout() {
             <div className="mx-auto flex max-w-6xl items-center gap-3 px-5 py-2.5 text-[12.5px] text-ink-2 md:px-8">
               <span className="font-medium">Preparing your deck</span>
               <span className="truncate text-muted">
-                {busy.map((m) => `${m.name} — ${m.status === 'generating' ? `writing questions ${Math.round(m.progress * 100)}%` : m.status === 'extracting' ? 'reading pages' : 'queued'}`).join(' · ')}
+                {busy
+                  .map((m) => `${m.name} — ${m.status === 'generating' ? `writing questions ${Math.round(m.progress * 100)}%` : m.status === 'extracting' ? 'reading pages' : 'queued'}`)
+                  .join(' · ')}
               </span>
             </div>
             <Indeterminate />

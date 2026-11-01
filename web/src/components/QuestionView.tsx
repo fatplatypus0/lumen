@@ -112,7 +112,9 @@ export function QuestionView({
         )}
       </div>
 
-      <h2 className={`mt-3 font-serif font-[430] leading-[1.3] tracking-[-0.01em] text-ink ${size === 'lg' ? 'text-[25px] md:text-[27px]' : 'text-[20px]'}`}><Rich text={q.stem} /></h2>
+      <h2 className={`mt-3 font-serif font-[430] leading-[1.3] tracking-[-0.01em] text-ink ${size === 'lg' ? 'text-[25px] md:text-[27px]' : 'text-[20px]'}`}>
+        <Rich text={q.stem} />
+      </h2>
       {q.type === 'multi' && !locked && <p className="mt-2 text-[13px] text-muted">Select {q.selectCount ? `${q.selectCount}` : 'all that apply'}.</p>}
 
       {q.type === 'short' ? (
@@ -129,11 +131,17 @@ export function QuestionView({
           {reveal && (
             <div className="mt-3 text-[14px]">
               <span className="text-muted">Expected: </span>
-              <span className="font-medium text-ink"><Rich text={String(reveal.answer)} /></span>
+              <span className="font-medium text-ink">
+                <Rich text={String(reveal.answer)} />
+              </span>
               {reveal.accept && reveal.accept.length > 1 && (
                 <span className="text-muted">
                   {' '}
-                  · also accepted: {reveal.accept.filter((a) => a !== reveal.answer).slice(0, 3).join(', ')}
+                  · also accepted:{' '}
+                  {reveal.accept
+                    .filter((a) => a !== reveal.answer)
+                    .slice(0, 3)
+                    .join(', ')}
                 </span>
               )}
             </div>
@@ -142,20 +150,21 @@ export function QuestionView({
       ) : (
         <div className={`mt-6 ${q.type === 'tf' ? 'grid grid-cols-2 gap-2.5' : 'space-y-2'}`}>
           {options.map((o) => (
-            <button
-              key={o.key}
-              disabled={locked}
-              onClick={o.pick}
-              className={`flex w-full items-start gap-3.5 rounded-lg border px-4 py-3 text-left transition disabled:cursor-default ${ROW[o.st]}`}
-            >
+            <button key={o.key} disabled={locked} onClick={o.pick} className={`flex w-full items-start gap-3.5 rounded-lg border px-4 py-3 text-left transition disabled:cursor-default ${ROW[o.st]}`}>
               <span
                 className={`mt-px flex size-[22px] shrink-0 items-center justify-center border font-mono text-[11px] font-medium ${q.type === 'multi' ? 'rounded-[5px]' : 'rounded-full'} ${KEY[o.st]}`}
               >
                 {o.st === 'correct' || o.st === 'missed' ? <Check className="size-3" strokeWidth={3} /> : o.st === 'wrong' ? <X className="size-3" strokeWidth={3} /> : o.key}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-[15px] leading-snug text-ink"><Rich text={o.label} /></span>
-                {o.why && <span className={`mt-1 block text-[13px] leading-snug ${o.st === 'correct' || o.st === 'missed' ? 'text-good' : 'text-muted'}`}><Rich text={o.why} /></span>}
+                <span className="block text-[15px] leading-snug text-ink">
+                  <Rich text={o.label} />
+                </span>
+                {o.why && (
+                  <span className={`mt-1 block text-[13px] leading-snug ${o.st === 'correct' || o.st === 'missed' ? 'text-good' : 'text-muted'}`}>
+                    <Rich text={o.why} />
+                  </span>
+                )}
               </span>
             </button>
           ))}
@@ -176,18 +185,30 @@ export function Feedback({ reveal, deckId, onOverride }: { reveal: Reveal; deckI
         <span className={`font-serif text-[22px] ${reveal.correct ? 'text-good' : 'text-bad'}`}>
           {reveal.correct ? (reveal.score < 1 ? 'Partly right.' : 'Correct.') : unanswered ? 'Not answered.' : 'Not quite.'}
         </span>
-        {reveal.feedback && !unanswered && <span className="text-[13.5px] text-ink-2"><Rich text={reveal.feedback} /></span>}
+        {reveal.feedback && !unanswered && (
+          <span className="text-[13.5px] text-ink-2">
+            <Rich text={reveal.feedback} />
+          </span>
+        )}
         {!reveal.correct && onOverride && (
           <button onClick={onOverride} className="ml-auto text-[12.5px] font-medium text-muted underline decoration-line-strong underline-offset-2 hover:text-ink">
             I was right
           </button>
         )}
       </div>
-      {reveal.explanation && <p className="mt-2 max-w-[62ch] text-[15px] leading-relaxed text-ink-2"><Rich text={reveal.explanation} /></p>}
+      {reveal.explanation && (
+        <p className="mt-2 max-w-[62ch] text-[15px] leading-relaxed text-ink-2">
+          <Rich text={reveal.explanation} />
+        </p>
+      )}
 
       {src.material && (src.quote || src.page) && (
         <figure className="mt-5 rounded-lg bg-paper px-4 py-3.5">
-          {src.quote && <blockquote className="font-serif text-[15.5px] italic leading-relaxed text-ink-2">“<span className="hl not-italic">{src.quote}</span>”</blockquote>}
+          {src.quote && (
+            <blockquote className="font-serif text-[15.5px] italic leading-relaxed text-ink-2">
+              “<span className="hl not-italic">{src.quote}</span>”
+            </blockquote>
+          )}
           <figcaption className="mt-2 flex flex-wrap items-center gap-x-2 text-[12px] text-muted">
             <span className="truncate">{src.material.name}</span>
             {src.page && (
@@ -205,7 +226,9 @@ export function Feedback({ reveal, deckId, onOverride }: { reveal: Reveal; deckI
 
       {reveal.concept && (
         <div className="mt-4 flex items-center gap-3 text-[12.5px] text-muted">
-          <span className="text-ink-2"><Rich text={reveal.concept.name} /></span>
+          <span className="text-ink-2">
+            <Rich text={reveal.concept.name} />
+          </span>
           <Status label={reveal.concept.label} />
           <span className="num">{pct(reveal.concept.mastery)}</span>
         </div>

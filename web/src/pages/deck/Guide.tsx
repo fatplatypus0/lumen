@@ -6,7 +6,11 @@ import { downloadBytes } from '../../pdf';
 import { useDeck, useScopeOptions } from './DeckLayout';
 import { MoreHorizontal } from 'lucide-react';
 
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+const slug = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '');
 const text = (n: ReactNode): string => (typeof n === 'string' || typeof n === 'number' ? String(n) : Array.isArray(n) ? n.map(text).join('') : '');
 const date = (s: string) => new Date(s.replace(' ', 'T') + 'Z').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
@@ -197,7 +201,17 @@ export default function Guide() {
               <textarea className="h-[72vh] w-full resize-none bg-transparent p-8 font-mono text-[13px] leading-relaxed outline-none" value={editing} onChange={(e) => setEditing(e.target.value)} />
             ) : (
               <div className="prose-doc mx-auto max-w-[68ch] px-6 py-10 md:px-12">
-                <Md components={{ h2: ({ children }) => <h2 id={slug(text(children))} className="scroll-mt-6">{children}</h2> }}>{active.content}</Md>
+                <Md
+                  components={{
+                    h2: ({ children }) => (
+                      <h2 id={slug(text(children))} className="scroll-mt-6">
+                        {children}
+                      </h2>
+                    ),
+                  }}
+                >
+                  {active.content}
+                </Md>
               </div>
             )}
           </article>

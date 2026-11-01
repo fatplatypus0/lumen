@@ -18,9 +18,7 @@ another way ways thing things however therefore although though since because wh
 );
 
 const BAD_TERM_START = new Set(
-  'it this that these those there he she they we you i one each such which what here its our his her their all some most many another other both any every if when while because although'.split(
-    ' ',
-  ),
+  'it this that these those there he she they we you i one each such which what here its our his her their all some most many another other both any every if when while because although'.split(' '),
 );
 
 export interface Sentence {
@@ -36,7 +34,7 @@ interface Definition {
   quote: string;
 }
 
-const rand = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
+const rand = <T>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
 function shuffle<T>(arr: T[]): T[] {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) {
@@ -53,11 +51,13 @@ const words = (s: string) => s.toLowerCase().match(/[a-z][a-z'-]+/g) ?? [];
 export function splitSentences(pages: PageText[]): Sentence[] {
   const out: Sentence[] = [];
   for (const p of pages) {
-    const lines = p.text.split('\n').map((l) => l.trim()).filter(Boolean);
+    const lines = p.text
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
     const paras: string[] = [];
     let cur = '';
-    const isHeading = (l: string) =>
-      l.length < 70 && !/[.!?,;:]$/.test(l) && /^(\d+(\.\d+)*\s+)?[A-Z]/.test(l) && l.split(/\s+/).length <= 9 && !/^[a-z]/.test(l);
+    const isHeading = (l: string) => l.length < 70 && !/[.!?,;:]$/.test(l) && /^(\d+(\.\d+)*\s+)?[A-Z]/.test(l) && l.split(/\s+/).length <= 9 && !/^[a-z]/.test(l);
     for (let li = 0; li < lines.length; li++) {
       const line = lines[li];
       const next = lines[li + 1];
@@ -77,7 +77,10 @@ export function splitSentences(pages: PageText[]): Sentence[] {
     for (const para of paras) {
       const parts = para.split(/(?<=[.!?]["”')\]]?)\s+(?=["“(]?[A-Z0-9])/);
       for (let s of parts) {
-        s = s.replace(/^[•\-–*\d.)\s]+(?=[A-Za-z])/, '').replace(/\s+/g, ' ').trim();
+        s = s
+          .replace(/^[•\-–*\d.)\s]+(?=[A-Za-z])/, '')
+          .replace(/\s+/g, ' ')
+          .trim();
         if (isGoodSentence(s)) out.push({ text: s, page: p.page_no });
       }
     }
@@ -135,8 +138,7 @@ export function keyPhrases(sentences: Sentence[], limit = 30): { phrase: string;
 
 export function findDefinitions(sentences: Sentence[]): Definition[] {
   const defs = new Map<string, Definition>();
-  const forward =
-    /^(?:(?:An?|The)\s+)?([A-Za-z][A-Za-z0-9'’\- ]{1,60}?)(?:\s*\([^)]{1,40}\))?\s+(is defined as|are defined as|refers to|refer to|is known as|is called|means|is|are)\s+(.{12,260})$/;
+  const forward = /^(?:(?:An?|The)\s+)?([A-Za-z][A-Za-z0-9'’\- ]{1,60}?)(?:\s*\([^)]{1,40}\))?\s+(is defined as|are defined as|refers to|refer to|is known as|is called|means|is|are)\s+(.{12,260})$/;
   const reverse = /^(.{15,220}?)\s+(?:is|are)\s+(?:called|known as|termed|referred to as)\s+(?:an?\s+|the\s+)?["“]?([A-Za-z][A-Za-z0-9\- ]{2,40}?)["”]?\.?$/;
   const glossary = /^([A-Z][A-Za-z0-9\- ]{1,40})\s*[:–—]\s+(.{12,240})$/;
 
@@ -157,7 +159,12 @@ export function findDefinitions(sentences: Sentence[]): Definition[] {
     const text = s.text.replace(/[.!?]["”')\]]?$/, '');
     let m = text.match(reverse);
     if (m) {
-      add(m[2], m[1].replace(/^(the|a|an)\s+/i, (x) => x.toLowerCase()), 'is', s);
+      add(
+        m[2],
+        m[1].replace(/^(the|a|an)\s+/i, (x) => x.toLowerCase()),
+        'is',
+        s,
+      );
       continue;
     }
     m = text.match(forward);
@@ -284,9 +291,7 @@ export function generateOffline(pages: PageText[]): GenResult {
           concept: d.term,
           stem: `True or false: ${d.term} ${d.verb} ${other ? other.def : d.def}.`,
           answer: !other,
-          explanation: other
-            ? `False. That describes ${other.term}. ${d.term} ${d.verb} ${d.def}.`
-            : `True. ${d.term} ${d.verb} ${d.def}.`,
+          explanation: other ? `False. That describes ${other.term}. ${d.term} ${d.verb} ${d.def}.` : `True. ${d.term} ${d.verb} ${d.def}.`,
           page: d.page,
           quote: d.quote,
         });
@@ -301,9 +306,7 @@ export function generateOffline(pages: PageText[]): GenResult {
   const falseStatements: { text: string; s: Sentence; from: string; to: string }[] = [];
 
   for (const { phrase } of phrases) {
-    const cands = sentences
-      .filter((s) => !usedSentences.has(s.text) && new RegExp(`\\b${phrase}\\b`, 'i').test(s.text))
-      .sort((a, b) => Math.abs(a.text.length - 140) - Math.abs(b.text.length - 140));
+    const cands = sentences.filter((s) => !usedSentences.has(s.text) && new RegExp(`\\b${phrase}\\b`, 'i').test(s.text)).sort((a, b) => Math.abs(a.text.length - 140) - Math.abs(b.text.length - 140));
     const s = cands[0];
     if (!s) continue;
     usedSentences.add(s.text);
@@ -403,7 +406,12 @@ export function offlineSummary(title: string, pages: PageText[], pageOffset = 0)
   if (!sentences.length) return `# Summary: ${title}\n\n_Not enough readable text to summarize._`;
   const scored = sentenceScores(sentences);
   const n = Math.min(24, Math.max(6, Math.round(sentences.length * 0.12)));
-  const top = new Set([...scored].sort((a, b) => b.score - a.score).slice(0, n).map((x) => x.s));
+  const top = new Set(
+    [...scored]
+      .sort((a, b) => b.score - a.score)
+      .slice(0, n)
+      .map((x) => x.s),
+  );
   const byPage = new Map<number, string[]>();
   for (const s of sentences) if (top.has(s)) byPage.set(s.page, [...(byPage.get(s.page) ?? []), s.text]);
   let md = `# Summary: ${title}\n\n`;

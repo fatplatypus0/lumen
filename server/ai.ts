@@ -68,19 +68,19 @@ If the text has no real study content (e.g. it is a table of contents), return e
   };
 }
 
-export async function generateMoreAI(
-  pages: PageText[],
-  focusConcepts: string[],
-  existingStems: string[],
-  level?: number,
-): Promise<GenQuestion[]> {
+export async function generateMoreAI(pages: PageText[], focusConcepts: string[], existingStems: string[], level?: number): Promise<GenQuestion[]> {
   const user = `SOURCE TEXT:
 ${renderPages(pages)}
 
 Write 8 NEW questions that focus on these concepts: ${focusConcepts.join('; ') || 'the most important ideas'}.
 ${level ? `Target difficulty level around ${level}.` : 'Spread difficulty levels 1-5.'}
 They must test different facts or angles than these existing questions (do not repeat or rephrase them):
-${existingStems.slice(0, 40).map((s) => `- ${s}`).join('\n') || '- (none)'}
+${
+  existingStems
+    .slice(0, 40)
+    .map((s) => `- ${s}`)
+    .join('\n') || '- (none)'
+}
 
 Return JSON: { "questions": [ ... ] }
 ${QUESTION_SPEC}`;
@@ -89,13 +89,7 @@ ${QUESTION_SPEC}`;
   return (raw.questions ?? []).map((q) => normalizeQuestion(q, pageNos)).filter(Boolean) as GenQuestion[];
 }
 
-export async function generateDocAI(
-  kind: 'guide' | 'summary',
-  title: string,
-  pages: PageText[],
-  instructions: string | undefined,
-  pageOffset: number,
-): Promise<string> {
+export async function generateDocAI(kind: 'guide' | 'summary', title: string, pages: PageText[], instructions: string | undefined, pageOffset: number): Promise<string> {
   const sys = `You are an expert teacher who writes clear, well-structured study material in Markdown. Use only facts from the source text.\n${MATH_STYLE}`;
   const cite = pageOffset
     ? `Cite pages like "(p. N)". IMPORTANT: add ${pageOffset} to the page numbers shown in the source when citing, so citations match the original document.`
@@ -118,15 +112,13 @@ ${task}
 ${instructions ? `\nStudent's extra instructions (follow them): ${instructions}` : ''}
 Respond with Markdown only (no code fences).`;
   const md = await chat(sys, user, { maxTokens: 6000, temperature: 0.4, timeoutMs: 180_000 });
-  return md.replace(/^```(?:markdown|md)?\s*/i, '').replace(/```\s*$/, '').trim();
+  return md
+    .replace(/^```(?:markdown|md)?\s*/i, '')
+    .replace(/```\s*$/, '')
+    .trim();
 }
 
-export async function gradeShortAI(
-  stem: string,
-  reference: string,
-  accept: string[],
-  response: string,
-): Promise<{ correct: boolean; feedback: string }> {
+export async function gradeShortAI(stem: string, reference: string, accept: string[], response: string): Promise<{ correct: boolean; feedback: string }> {
   const user = `Question: ${stem}
 Reference answer: ${reference}
 Also acceptable: ${accept.join('; ') || 'none'}
@@ -134,11 +126,7 @@ Student answer: ${response}
 
 Is the student's answer correct in meaning? Be fair: accept synonyms, minor spelling mistakes, singular/plural and extra correct detail. Reject answers that are vague, wrong or only partially correct on the key idea.
 Return JSON: { "correct": true|false, "feedback": "one short sentence for the student" }`;
-  const r = await chatJSON<{ correct?: unknown; feedback?: unknown }>(
-    'You are a fair, precise grader. Respond with JSON only.',
-    user,
-    { maxTokens: 200, temperature: 0 },
-  );
+  const r = await chatJSON<{ correct?: unknown; feedback?: unknown }>('You are a fair, precise grader. Respond with JSON only.', user, { maxTokens: 200, temperature: 0 });
   return { correct: r.correct === true || r.correct === 'true', feedback: typeof r.feedback === 'string' ? r.feedback : '' };
 }
 

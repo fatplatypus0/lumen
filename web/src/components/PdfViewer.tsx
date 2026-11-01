@@ -4,21 +4,7 @@ import { renderPage, usePdf, type PdfDoc, type PdfSource } from '../pdf';
 import { Spinner } from './ui';
 
 /** Lazily rendered page canvas (renders only near the viewport). */
-export function PdfPage({
-  doc,
-  pageNo,
-  width,
-  aspect,
-  rootMargin = '600px',
-  className = '',
-}: {
-  doc: PdfDoc;
-  pageNo: number;
-  width: number;
-  aspect: number;
-  rootMargin?: string;
-  className?: string;
-}) {
+export function PdfPage({ doc, pageNo, width, aspect, rootMargin = '600px', className = '' }: { doc: PdfDoc; pageNo: number; width: number; aspect: number; rootMargin?: string; className?: string }) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [near, setNear] = useState(false);
@@ -185,7 +171,13 @@ export function PdfViewer({
           <div className="flex flex-col items-center gap-6 px-8 py-8">
             {Array.from({ length: doc.numPages }, (_, i) => (
               <div key={i} ref={(el) => void (refs.current[i] = el)} data-page={i + 1} className="flex scroll-mt-6 flex-col items-center gap-2">
-                <PdfPage doc={doc} pageNo={i + 1} width={pageW} aspect={aspect} className="shadow-[0_1px_2px_rgba(var(--sh),calc(0.08*var(--sh-k))),0_8px_24px_-8px_rgba(var(--sh),calc(0.18*var(--sh-k)))]" />
+                <PdfPage
+                  doc={doc}
+                  pageNo={i + 1}
+                  width={pageW}
+                  aspect={aspect}
+                  className="shadow-[0_1px_2px_rgba(var(--sh),calc(0.08*var(--sh-k))),0_8px_24px_-8px_rgba(var(--sh),calc(0.18*var(--sh-k)))]"
+                />
                 <div className="num font-mono text-[10.5px] text-muted">
                   {i + 1}
                   {pageLabel ? ` · ${pageLabel(i + 1)}` : ''}

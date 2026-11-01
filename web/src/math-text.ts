@@ -107,4 +107,3 @@ export function normalizeMath(src: string): string {
     })
     .join('');
 }
-

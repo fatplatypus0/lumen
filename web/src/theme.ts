@@ -53,20 +53,20 @@ function save() {
 }
 /** Load the theme saved on the server (also called right after signing in on the cloud version). */
 export function syncTheme() {
-    // dev server / cached page / cloud: ask the server; if it has nothing yet, give it this browser's choice
-    void fetch('/api/appearance')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((saved: Partial<ThemePrefs> | null) => {
-        if (saved && saved.mode) {
-          if (JSON.stringify({ ...prefs, ...saved }) !== JSON.stringify(prefs)) {
-            prefs = { ...prefs, ...saved };
-            localStorage.setItem(KEY, JSON.stringify(prefs));
-            apply();
-            listeners.forEach((l) => l());
-          }
-        } else if (saved && localStorage.getItem(KEY)) save(); // empty server copy: seed it (not when signed out / offline)
-      })
-      .catch(() => {});
+  // dev server / cached page / cloud: ask the server; if it has nothing yet, give it this browser's choice
+  void fetch('/api/appearance')
+    .then((r) => (r.ok ? r.json() : null))
+    .then((saved: Partial<ThemePrefs> | null) => {
+      if (saved && saved.mode) {
+        if (JSON.stringify({ ...prefs, ...saved }) !== JSON.stringify(prefs)) {
+          prefs = { ...prefs, ...saved };
+          localStorage.setItem(KEY, JSON.stringify(prefs));
+          apply();
+          listeners.forEach((l) => l());
+        }
+      } else if (saved && localStorage.getItem(KEY)) save(); // empty server copy: seed it (not when signed out / offline)
+    })
+    .catch(() => {});
 }
 if (typeof window !== 'undefined' && !(window as { __LUMEN_THEME__?: Partial<ThemePrefs> }).__LUMEN_THEME__) syncTheme();
 const listeners = new Set<() => void>();

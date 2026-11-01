@@ -116,7 +116,8 @@ export default function Sources() {
               label: 'Delete',
               danger: true,
               onClick: async () => {
-                if (await ask(`Delete “${m.name}”?`, { body: 'Its questions and cards are removed too.', ok: 'Delete', danger: true })) void act(() => api(`/materials/${m.id}`, { method: 'DELETE' }), 'Source deleted');
+                if (await ask(`Delete “${m.name}”?`, { body: 'Its questions and cards are removed too.', ok: 'Delete', danger: true }))
+                  void act(() => api(`/materials/${m.id}`, { method: 'DELETE' }), 'Source deleted');
               },
             },
           ]}
@@ -159,12 +160,7 @@ export default function Sources() {
             <Button variant="ghost" onClick={() => setAdding(false)}>
               Cancel
             </Button>
-            <Button
-              variant="primary"
-              loading={busy}
-              disabled={(uploads.items.length === 0 && text.trim().length < 200) || (uploads.items.length > 0 && !uploads.valid)}
-              onClick={add}
-            >
+            <Button variant="primary" loading={busy} disabled={(uploads.items.length === 0 && text.trim().length < 200) || (uploads.items.length > 0 && !uploads.valid)} onClick={add}>
               Add and process
             </Button>
           </div>

@@ -51,7 +51,9 @@ export default function CutterTool() {
       <div className="mx-auto max-w-2xl px-5 pb-20 pt-16">
         <div className="eyebrow">Tool</div>
         <h1 className="title mt-2">PDF Cutter</h1>
-        <p className="mt-3 max-w-lg text-[15px] leading-relaxed text-muted">Keep only the pages you need — from page __ to page __ — then read or download the result. Your file never leaves this browser unless you save it to a deck.</p>
+        <p className="mt-3 max-w-lg text-[15px] leading-relaxed text-muted">
+          Keep only the pages you need — from page __ to page __ — then read or download the result. Your file never leaves this browser unless you save it to a deck.
+        </p>
         <div
           onDragOver={(e) => {
             e.preventDefault();

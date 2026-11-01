@@ -69,11 +69,5 @@ export const Rich = memo(function Rich({ text }: { text: string | number | null 
   if (text === null || text === undefined) return null;
   const s = String(text);
   if (!HINT.test(s)) return <>{plain(s, 0)}</>;
-  return (
-    <>
-      {segments(s).map((g, i) =>
-        g.kind === 'text' ? <span key={i}>{plain(g.v, i)}</span> : <MathTex key={i} src={g.v} display={g.kind === 'display'} />,
-      )}
-    </>
-  );
+  return <>{segments(s).map((g, i) => (g.kind === 'text' ? <span key={i}>{plain(g.v, i)}</span> : <MathTex key={i} src={g.v} display={g.kind === 'display'} />))}</>;
 });

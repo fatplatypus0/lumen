@@ -100,7 +100,7 @@ interface Item {
 const now = () => new Date().toISOString();
 const DAY = 86_400_000;
 export const RELEARN_GAPS_DAYS = [1, 3, 7]; // successive relearning: 3 spaced sessions
-const shuffle = <T,>(a: T[]) => {
+const shuffle = <T>(a: T[]) => {
   const r = [...a];
   for (let i = r.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -125,8 +125,7 @@ const getTopic = (id: number) => {
 };
 const topicsOf = (courseId: number) => db.prepare('SELECT * FROM savant_topics WHERE course_id = ? ORDER BY idx').all(courseId) as Topic[];
 const pointsOf = (topicId: number) => db.prepare('SELECT * FROM savant_points WHERE topic_id = ? ORDER BY idx').all(topicId) as Point[];
-const coursePoints = (courseId: number) =>
-  db.prepare('SELECT p.* FROM savant_points p JOIN savant_topics t ON t.id = p.topic_id WHERE t.course_id = ? ORDER BY t.idx, p.idx').all(courseId) as Point[];
+const coursePoints = (courseId: number) => db.prepare('SELECT p.* FROM savant_points p JOIN savant_topics t ON t.id = p.topic_id WHERE t.course_id = ? ORDER BY t.idx, p.idx').all(courseId) as Point[];
 const getPoint = (id: number) => db.prepare('SELECT * FROM savant_points WHERE id = ?').get(id) as Point;
 const getQuestion = (id: number) => db.prepare('SELECT * FROM questions WHERE id = ?').get(id) as QuestionRow;
 const pagesOf = (t: Topic) => JSON.parse(t.source) as PageText[];
@@ -150,9 +149,7 @@ const sessionOf = (c: Course, kind: Kind) => (kind === 'relearn' ? c.relearn_sta
 
 // ---------------------------------------------------------------- create + outline
 export function createCourse(deckId: number, materialId: number, title: string): Course {
-  const id = Number(
-    db.prepare('INSERT INTO savant_courses(deck_id, material_id, title, outline_started) VALUES (?,?,?,?)').run(deckId, materialId, title, Date.now()).lastInsertRowid,
-  );
+  const id = Number(db.prepare('INSERT INTO savant_courses(deck_id, material_id, title, outline_started) VALUES (?,?,?,?)').run(deckId, materialId, title, Date.now()).lastInsertRowid);
   void bg(runOutline(id));
   return getCourse(id);
 }
@@ -370,11 +367,18 @@ function insertQuestion(c: Course, pointId: number, q: GenQuestion) {
   const { stem, options, answer, answers, accept, explanation, option_explanations } = q;
   return Number(
     db
-      .prepare(
-        "INSERT INTO questions(deck_id, material_id, concept_id, type, level, payload, source_page, source_quote, difficulty, status, savant_point_id) VALUES (?,?,NULL,?,?,?,?,?,?,'savant',?)",
-      )
-      .run(c.deck_id, c.material_id, q.type, q.level, JSON.stringify({ stem, options, answer, answers, accept, explanation, option_explanations }), q.page ?? null, q.quote ?? null, (q.level - 3) * 0.6, pointId)
-      .lastInsertRowid,
+      .prepare("INSERT INTO questions(deck_id, material_id, concept_id, type, level, payload, source_page, source_quote, difficulty, status, savant_point_id) VALUES (?,?,NULL,?,?,?,?,?,?,'savant',?)")
+      .run(
+        c.deck_id,
+        c.material_id,
+        q.type,
+        q.level,
+        JSON.stringify({ stem, options, answer, answers, accept, explanation, option_explanations }),
+        q.page ?? null,
+        q.quote ?? null,
+        (q.level - 3) * 0.6,
+        pointId,
+      ).lastInsertRowid,
   );
 }
 
@@ -393,7 +397,14 @@ async function doPrepare(topicId: number) {
     try {
       L = await AI.withRetry('lesson', () =>
         AI.lessonAI(
-          { chapter: c.title, title: t.title, index: t.idx, total: all.length, before: all.filter((x) => x.idx < t.idx).map((x) => x.title), after: all.filter((x) => x.idx > t.idx).map((x) => x.title) },
+          {
+            chapter: c.title,
+            title: t.title,
+            index: t.idx,
+            total: all.length,
+            before: all.filter((x) => x.idx < t.idx).map((x) => x.title),
+            after: all.filter((x) => x.idx > t.idx).map((x) => x.title),
+          },
           pages,
           target,
         ),
@@ -466,32 +477,34 @@ function ensureVariants(pointId: number) {
   const pt = getPoint(pointId);
   if (!pt || pt.generating) return;
   const unused = (
-    db
-      .prepare("SELECT COUNT(*) AS n FROM questions q WHERE q.savant_point_id = ? AND q.status = 'savant' AND NOT EXISTS (SELECT 1 FROM savant_items i WHERE i.question_id = q.id)")
-      .get(pointId) as { n: number }
+    db.prepare("SELECT COUNT(*) AS n FROM questions q WHERE q.savant_point_id = ? AND q.status = 'savant' AND NOT EXISTS (SELECT 1 FROM savant_items i WHERE i.question_id = q.id)").get(pointId) as {
+      n: number;
+    }
   ).n;
   if (unused >= 1) return;
   db.prepare('UPDATE savant_points SET generating = 1 WHERE id = ?').run(pointId);
-  void bg((async () => {
-    try {
-      const t = getTopic(pt.topic_id);
-      const c = getCourse(t.course_id);
-      const stems = (db.prepare("SELECT json_extract(payload,'$.stem') AS s FROM questions WHERE savant_point_id = ?").all(pointId) as { s: string }[]).map((r) => r.s);
-      let qs: GenQuestion[] = [];
-      if (aiEnabled()) {
-        try {
-          qs = (await AI.withRetry('top-up', () => AI.variantsAI(pagesOf(t), [{ n: 1, text: pt.text }], 3, stems))).map(({ point: _p, ...q }) => q);
-        } catch (e) {
-          console.warn('[savant] variant top-up failed', e instanceof Error ? e.message : e);
+  void bg(
+    (async () => {
+      try {
+        const t = getTopic(pt.topic_id);
+        const c = getCourse(t.course_id);
+        const stems = (db.prepare("SELECT json_extract(payload,'$.stem') AS s FROM questions WHERE savant_point_id = ?").all(pointId) as { s: string }[]).map((r) => r.s);
+        let qs: GenQuestion[] = [];
+        if (aiEnabled()) {
+          try {
+            qs = (await AI.withRetry('top-up', () => AI.variantsAI(pagesOf(t), [{ n: 1, text: pt.text }], 3, stems))).map(({ point: _p, ...q }) => q);
+          } catch (e) {
+            console.warn('[savant] variant top-up failed', e instanceof Error ? e.message : e);
+          }
         }
+        // with AI configured, an existing question is reused rather than mixing in offline ones
+        if (!qs.length && !aiEnabled()) qs = variantsOffline(chapterPages(c.id), pagesOf(t), pt.label, stems);
+        db.transaction(() => qs.forEach((q) => insertQuestion(c, pointId, q)))();
+      } finally {
+        db.prepare('UPDATE savant_points SET generating = 0 WHERE id = ?').run(pointId);
       }
-      // with AI configured, an existing question is reused rather than mixing in offline ones
-      if (!qs.length && !aiEnabled()) qs = variantsOffline(chapterPages(c.id), pagesOf(t), pt.label, stems);
-      db.transaction(() => qs.forEach((q) => insertQuestion(c, pointId, q)))();
-    } finally {
-      db.prepare('UPDATE savant_points SET generating = 0 WHERE id = ?').run(pointId);
-    }
-  })());
+    })(),
+  );
 }
 
 // ---------------------------------------------------------------- choosing questions & building rounds
@@ -503,13 +516,12 @@ function pickQuestion(pointId: number, exclude: Set<number>, prefer?: QType[]): 
        FROM questions q WHERE q.savant_point_id = ? AND q.status = 'savant'`,
     )
     .all(pointId) as (QuestionRow & { used: number; last_item: number | null })[];
-  const lastType = (db.prepare('SELECT q.type FROM savant_items i JOIN questions q ON q.id = i.question_id WHERE i.point_id = ? ORDER BY i.id DESC LIMIT 1').get(pointId) as
-    | { type: QType }
-    | undefined)?.type;
+  const lastType = (
+    db.prepare('SELECT q.type FROM savant_items i JOIN questions q ON q.id = i.question_id WHERE i.point_id = ? ORDER BY i.id DESC LIMIT 1').get(pointId) as { type: QType } | undefined
+  )?.type;
   const cands = rows.filter((q) => !exclude.has(q.id));
   if (!cands.length) return null;
-  const score = (q: (typeof cands)[number]) =>
-    q.used * 1000 + (q.last_item ?? 0) / 1e6 + (q.type === lastType ? 20 : 0) + (prefer && !prefer.includes(q.type) ? 10 : 0) + Math.random();
+  const score = (q: (typeof cands)[number]) => q.used * 1000 + (q.last_item ?? 0) / 1e6 + (q.type === lastType ? 20 : 0) + (prefer && !prefer.includes(q.type) ? 10 : 0) + Math.random();
   const best = cands.sort((a, b) => score(a) - score(b))[0];
   if (best.used > 0) ensureVariants(pointId);
   return best;
@@ -532,8 +544,17 @@ function createPretest(c: Course, t: Topic) {
   const pts = pointsOf(t.id);
   if (pts.length < 2) return;
   const n = pts.length >= 6 ? 3 : 2;
-  const top = [...pts].sort((a, b) => b.importance - a.importance || a.idx - b.idx).slice(0, n).sort((a, b) => a.idx - b.idx);
-  insertItems(c, 'pre', t.id, 0, top.map((p) => ({ pointId: p.id, prefer: ['mc', 'tf'] as QType[] })));
+  const top = [...pts]
+    .sort((a, b) => b.importance - a.importance || a.idx - b.idx)
+    .slice(0, n)
+    .sort((a, b) => a.idx - b.idx);
+  insertItems(
+    c,
+    'pre',
+    t.id,
+    0,
+    top.map((p) => ({ pointId: p.id, prefer: ['mc', 'tf'] as QType[] })),
+  );
 }
 
 /** Earlier-subtopic retrieval (interleaving + cumulative review): shaky and previously missed points first. */
@@ -581,14 +602,23 @@ function startRound(c: Course, kind: RoundKind, t: Topic | null) {
   const firsts: Point[] = [];
   const repeats: Point[] = [];
   const seen = new Set<number>();
-  for (const p of main) (seen.has(p.id) ? repeats : firsts).push(p), seen.add(p.id);
+  for (const p of main) {
+    (seen.has(p.id) ? repeats : firsts).push(p);
+    seen.add(p.id);
+  }
   let order = kind === 'quiz' && prevRound === 0 ? [...firsts, ...shuffle(repeats)] : shuffle(firsts);
   if (review.length) {
     const out = [...order];
     review.forEach((r, i) => out.splice(Math.min(out.length, Math.round(((i + 1) * out.length) / (review.length + 1)) + i), 0, r));
     order = out;
   }
-  const n = insertItems(c, kind, t?.id ?? null, round, order.map((p) => ({ pointId: p.id, prefer: recog(p) })));
+  const n = insertItems(
+    c,
+    kind,
+    t?.id ?? null,
+    round,
+    order.map((p) => ({ pointId: p.id, prefer: recog(p) })),
+  );
   if (kind === 'quiz') db.prepare('UPDATE savant_topics SET round = ? WHERE id = ?').run(round, t!.id);
   else db.prepare('UPDATE savant_courses SET session_round = ? WHERE id = ?').run(round, c.id);
   return n;
@@ -599,7 +629,11 @@ const fmtResponse = (q: QuestionRow, p: QuestionPayload, r: Response | null) => 
   if (!r) return '';
   if (q.type === 'mc') return typeof r.choice === 'number' ? (p.options?.[r.choice] ?? '') : '';
   if (q.type === 'tf') return typeof r.answer === 'boolean' ? (r.answer ? 'True' : 'False') : '';
-  if (q.type === 'multi') return (r.choices ?? []).map((i) => p.options?.[i]).filter(Boolean).join('; ');
+  if (q.type === 'multi')
+    return (r.choices ?? [])
+      .map((i) => p.options?.[i])
+      .filter(Boolean)
+      .join('; ');
   return typeof r.answer === 'string' ? r.answer : '';
 };
 const fmtAnswer = (q: QuestionRow, p: QuestionPayload) => {
@@ -720,7 +754,13 @@ function beginFinale(c: Course) {
   const gs = shuffle([...groups.values()]);
   while (gs.some((g) => g.length)) for (const g of gs) if (g.length) order.push(g.shift()!);
   db.prepare("UPDATE savant_courses SET status = 'finale', mode = 'finale', session_round = 0 WHERE id = ?").run(c.id);
-  insertItems(getCourse(c.id), 'finale', null, 1, order.map((p) => ({ pointId: p.id })));
+  insertItems(
+    getCourse(c.id),
+    'finale',
+    null,
+    1,
+    order.map((p) => ({ pointId: p.id })),
+  );
 }
 
 function finishCourse(courseId: number) {
@@ -749,12 +789,17 @@ function finishCourse(courseId: number) {
       added++;
     }
     const docId = Number(
-      db.prepare("INSERT INTO docs(deck_id, material_id, kind, instructions, content, generator) VALUES (?,?,'summary','Savant Mode chapter notes',?,'savant')").run(c.deck_id, c.material_id, md.trim())
-        .lastInsertRowid,
+      db
+        .prepare("INSERT INTO docs(deck_id, material_id, kind, instructions, content, generator) VALUES (?,?,'summary','Savant Mode chapter notes',?,'savant')")
+        .run(c.deck_id, c.material_id, md.trim()).lastInsertRowid,
     );
-    db.prepare(
-      "UPDATE savant_courses SET status = 'done', mode = NULL, session_round = 0, completed_at = ?, relearn_stage = 0, relearn_due = ?, notes_doc_id = ?, cards_added = ? WHERE id = ?",
-    ).run(now(), new Date(Date.now() + RELEARN_GAPS_DAYS[0] * DAY).toISOString(), docId, added, c.id);
+    db.prepare("UPDATE savant_courses SET status = 'done', mode = NULL, session_round = 0, completed_at = ?, relearn_stage = 0, relearn_due = ?, notes_doc_id = ?, cards_added = ? WHERE id = ?").run(
+      now(),
+      new Date(Date.now() + RELEARN_GAPS_DAYS[0] * DAY).toISOString(),
+      docId,
+      added,
+      c.id,
+    );
   })();
 }
 
@@ -763,11 +808,7 @@ async function reteachFor(c: Course, pt: Point): Promise<string> {
   const cached = pt.reteach ? (JSON.parse(pt.reteach) as { level: number; md: string }) : null;
   if (cached && cached.level === pt.misses) return cached.md;
   const t = getTopic(pt.topic_id);
-  const wrong = (
-    db
-      .prepare('SELECT * FROM savant_items WHERE point_id = ? AND correct = 0 AND kind != ? ORDER BY id DESC LIMIT 3')
-      .all(pt.id, 'pre') as Item[]
-  ).map((i) => {
+  const wrong = (db.prepare('SELECT * FROM savant_items WHERE point_id = ? AND correct = 0 AND kind != ? ORDER BY id DESC LIMIT 3').all(pt.id, 'pre') as Item[]).map((i) => {
     const q = getQuestion(i.question_id);
     const p = JSON.parse(q.payload) as QuestionPayload;
     return { stem: p.stem, answer: fmtResponse(q, p, i.response ? (JSON.parse(i.response) as Response) : null), correct: fmtAnswer(q, p), explanation: p.explanation, quote: q.source_quote };
@@ -823,7 +864,9 @@ function parseFeedback(raw: string | null | undefined): AI.RecallFeedback | null
 export async function checkRecall(topicId: number, textIn: unknown) {
   const t = getTopic(topicId);
   if (t.phase !== 'recall') throw new HttpError(409, 'This subtopic is past the recall step.');
-  const text = String(textIn ?? '').trim().slice(0, 5000);
+  const text = String(textIn ?? '')
+    .trim()
+    .slice(0, 5000);
   if (text.split(/\s+/).filter(Boolean).length < 3) throw new HttpError(400, 'Write down a little more of what you remember first (a few words at least).');
   if (!aiEnabled()) throw new HttpError(503, 'Checking your recall needs an AI provider. Add your Gemini key in Settings → AI, then try again.');
   const lesson = t.lesson ? (JSON.parse(t.lesson) as AI.Lesson) : null;
@@ -865,7 +908,7 @@ export function topicReview(topicId: number) {
             const p = JSON.parse(q.payload) as QuestionPayload;
             return {
               itemId: i.id,
-              question: { ...publicQuestion(q), concept: null },
+              question: { ...publicQuestion(q, null), concept: null },
               response: i.response ? (JSON.parse(i.response) as Response) : null,
               reveal: { ...reveal(q, p), correct: i.correct === 1, score: i.score ?? 0, feedback: i.feedback ?? undefined, concept: null },
             };
@@ -896,7 +939,7 @@ function itemView(c: Course, it: Item, current: Topic | null) {
     id: it.id,
     kind: it.kind,
     round: it.round,
-    question: { ...publicQuestion(q), concept: null },
+    question: { ...publicQuestion(q, null), concept: null },
     point: { id: pt.id, label: pt.label, misses: pt.misses, page: pt.page },
     fromEarlier: origin ? origin.title : null,
     topicTitle: pointTopic?.title ?? null,
@@ -990,7 +1033,12 @@ async function questionStep(c: Course, kind: RoundKind, t: Topic | null): Promis
       evaluateRound(getCourse(c.id), kind, t, true);
       return null;
     }
-    evaluateRound(getCourse(c.id), kind, t, items.every((i) => i.correct === 1));
+    evaluateRound(
+      getCourse(c.id),
+      kind,
+      t,
+      items.every((i) => i.correct === 1),
+    );
     return null;
   }
   const it = open[0];
@@ -1117,7 +1165,7 @@ function finaleSteps(c: Course) {
     const pt = getPoint(i.point_id);
     return {
       itemId: i.id,
-      question: { ...publicQuestion(q), concept: null },
+      question: { ...publicQuestion(q, null), concept: null },
       response: i.response ? (JSON.parse(i.response) as Response) : null,
       reveal: { ...reveal(q, p), correct: i.correct === 1, score: i.score ?? 0, feedback: i.feedback ?? undefined, concept: null },
       topic: getTopic(pt.topic_id).title,
@@ -1137,7 +1185,7 @@ function doneStep(c: Course) {
     kind: 'done',
     topics: ts.length,
     points: pts.length,
-    answered: (db.prepare("SELECT COUNT(*) AS n FROM savant_items WHERE course_id = ? AND answered_at IS NOT NULL").get(c.id) as { n: number }).n,
+    answered: (db.prepare('SELECT COUNT(*) AS n FROM savant_items WHERE course_id = ? AND answered_at IS NOT NULL').get(c.id) as { n: number }).n,
     firstTry: r1.length ? r1.filter((q) => q.correct === 1).length / r1.length : null,
     finale: fin.length ? { correct: fin.filter((i) => i.correct === 1).length, total: fin.length } : null,
     struggled: pts
@@ -1310,9 +1358,7 @@ let firstSweep = true;
 export function resumeStaleSavant() {
   const stale = Date.now() - STALE_MS;
   const mine = [...preparing.keys()];
-  db.prepare(
-    `UPDATE savant_topics SET prep = 'none' WHERE prep = 'preparing' AND (prep_started IS NULL OR prep_started < ?)${mine.length ? ` AND id NOT IN (${mine.join(',')})` : ''}`,
-  ).run(stale);
+  db.prepare(`UPDATE savant_topics SET prep = 'none' WHERE prep = 'preparing' AND (prep_started IS NULL OR prep_started < ?)${mine.length ? ` AND id NOT IN (${mine.join(',')})` : ''}`).run(stale);
   if (firstSweep) {
     firstSweep = false; // a fresh instance: question top-ups flagged by a stopped one would block forever
     db.prepare('UPDATE savant_points SET generating = 0 WHERE generating = 1').run();

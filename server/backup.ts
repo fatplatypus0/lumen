@@ -40,9 +40,7 @@ export async function sendBackup(res: Response) {
   const snapshot = db.serialize(); // consistent copy of the whole database, including WAL contents
   const files = fs.existsSync(FILE_DIR) ? fs.readdirSync(FILE_DIR).filter((f) => fs.statSync(path.join(FILE_DIR, f)).isFile()) : [];
   const decks = db.prepare('SELECT title FROM decks ORDER BY id').all() as { title: string }[];
-  const manifest = Buffer.from(
-    JSON.stringify({ app: 'lumen', version: 1, created_at: new Date().toISOString(), decks: decks.map((d) => d.title), files: files.length }),
-  );
+  const manifest = Buffer.from(JSON.stringify({ app: 'lumen', version: 1, created_at: new Date().toISOString(), decks: decks.map((d) => d.title), files: files.length }));
   const stamp = new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', '-');
   res.setHeader('Content-Type', 'application/octet-stream');
   res.setHeader('Content-Disposition', `attachment; filename="lumen-backup-${stamp}.lumen"`);

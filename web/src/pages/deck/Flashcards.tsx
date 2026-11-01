@@ -179,21 +179,31 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
         <div className={`flip-inner relative h-[340px] ${flipped ? 'flipped' : ''}`}>
           <div className="flip-face absolute inset-0 flex flex-col rounded-xl border border-line bg-surface p-8 shadow-[0_1px_2px_rgba(var(--sh),calc(0.04*var(--sh-k))),0_12px_32px_-12px_rgba(var(--sh),calc(0.12*var(--sh-k)))]">
             <span className="eyebrow">Term</span>
-            <div className="flex flex-1 items-center justify-center text-center font-serif text-[32px] font-[430] leading-tight tracking-[-0.01em]"><span><Rich text={card.front} /></span></div>
+            <div className="flex flex-1 items-center justify-center text-center font-serif text-[32px] font-[430] leading-tight tracking-[-0.01em]">
+              <span>
+                <Rich text={card.front} />
+              </span>
+            </div>
             <span className="text-center text-[12px] text-faint">
               Click or press <span className="kbd">Space</span> to flip
             </span>
           </div>
           <div className="flip-face flip-back absolute inset-0 flex flex-col rounded-xl border border-line bg-surface p-8 shadow-[0_1px_2px_rgba(var(--sh),calc(0.04*var(--sh-k))),0_12px_32px_-12px_rgba(var(--sh),calc(0.12*var(--sh-k)))]">
             <div className="flex items-center justify-between">
-              <span className="eyebrow"><Rich text={card.front} /></span>
+              <span className="eyebrow">
+                <Rich text={card.front} />
+              </span>
               {card.material_id && card.source_page && (
                 <Link onClick={(e) => e.stopPropagation()} to={paths.file(deckId, card.material_id, { page: card.source_page })} className="num text-[12px] text-muted hover:text-ink">
                   p. {card.source_page} →
                 </Link>
               )}
             </div>
-            <div className="flex flex-1 items-center justify-center overflow-auto text-center font-serif text-[21px] leading-relaxed text-ink-2"><span><Rich text={card.back} /></span></div>
+            <div className="flex flex-1 items-center justify-center overflow-auto text-center font-serif text-[21px] leading-relaxed text-ink-2">
+              <span>
+                <Rich text={card.back} />
+              </span>
+            </div>
           </div>
         </div>
       </div>
@@ -287,8 +297,12 @@ function Browse({ deckId, cards, onChange }: { deckId: number; cards: Flashcard[
               </>
             ) : (
               <>
-                <div className="text-[14px] font-medium"><Rich text={c.front} /></div>
-                <div className="text-[13.5px] leading-relaxed text-ink-2"><Rich text={c.back} /></div>
+                <div className="text-[14px] font-medium">
+                  <Rich text={c.front} />
+                </div>
+                <div className="text-[13.5px] leading-relaxed text-ink-2">
+                  <Rich text={c.back} />
+                </div>
                 <div className="flex items-center gap-3 text-[12px]">
                   <Status label={c.stage} className="w-20" />
                   <span className="flex gap-2 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100">
@@ -406,7 +420,14 @@ function Match({ deckId, materialId, enough }: { deckId: number; materialId: num
         </Button>
       </div>
       {finished ? (
-        <Empty title={`${(elapsed + mistakes).toFixed(1)} seconds`} action={<Button variant="primary" onClick={newGame}>Play again</Button>}>
+        <Empty
+          title={`${(elapsed + mistakes).toFixed(1)} seconds`}
+          action={
+            <Button variant="primary" onClick={newGame}>
+              Play again
+            </Button>
+          }
+        >
           {newBest ? 'A new personal best.' : `Your best is ${best?.toFixed(1)}s.`}
         </Empty>
       ) : (
@@ -419,13 +440,7 @@ function Match({ deckId, materialId, enough }: { deckId: number; materialId: num
                 onClick={() => click(t)}
                 disabled={done}
                 className={`flex min-h-[104px] items-center justify-center rounded-lg border p-3 text-center transition ${
-                  done
-                    ? 'invisible'
-                    : wrong.includes(t.key)
-                      ? 'shake border-bad/50 bg-bad-bg'
-                      : selected?.key === t.key
-                        ? 'border-ink bg-mark/50'
-                        : 'border-line bg-surface hover:border-line-strong'
+                  done ? 'invisible' : wrong.includes(t.key) ? 'shake border-bad/50 bg-bad-bg' : selected?.key === t.key ? 'border-ink bg-mark/50' : 'border-line bg-surface hover:border-line-strong'
                 } ${t.side === 'front' ? 'font-serif text-[17px]' : 'text-[13px] leading-snug text-ink-2'}`}
               >
                 {t.text}
