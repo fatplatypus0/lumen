@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Rich } from '../../../components/Rich';
 import { ArrowRight, Check, Sparkles } from 'lucide-react';
 import { api, pct, type RecallFeedback, type RecallStatus } from '../../../api';
@@ -7,7 +7,24 @@ import { SummaryList, type Ctx, type StepOf } from './shared';
 import { TopicHeader } from './ChapterMap';
 
 export function RecallStep({ step, ctx }: { step: StepOf<'recall'>; ctx: Ctx }) {
-  const [text, setText] = useState(step.draft);
+  // A brain dump is minutes of typing — keep a local draft so a refresh doesn't eat it.
+  // The server copy (step.draft, saved on check) wins over the local one when present.
+  const draftKey = `lumen-recall-${step.topicId}`;
+  const [text, setText] = useState(() => {
+    try {
+      return step.draft || localStorage.getItem(draftKey) || '';
+    } catch {
+      return step.draft;
+    }
+  });
+  useEffect(() => {
+    try {
+      if (text && text !== step.draft) localStorage.setItem(draftKey, text);
+      else localStorage.removeItem(draftKey);
+    } catch {
+      /* storage full/blocked — typing still works */
+    }
+  }, [text, step.draft, draftKey]);
   const saved = step.feedback && step.feedback.text === step.draft ? step.feedback : null;
   const [mode, setMode] = useState<'write' | 'checking' | 'result' | 'summary'>(saved ? 'result' : 'write');
   const [feedback, setFeedback] = useState<RecallFeedback | null>(saved);
@@ -21,6 +38,11 @@ export function RecallStep({ step, ctx }: { step: StepOf<'recall'>; ctx: Ctx }) 
     setMode('checking');
     try {
       const fb = await api<RecallFeedback>(`/savant/topics/${step.topicId}/recall-check`, { body: { text } });
+      try {
+        localStorage.removeItem(draftKey); // the server has it now
+      } catch {
+        /* ignore */
+      }
       setFeedback(fb);
       setMode('result');
     } catch (e) {

@@ -178,7 +178,23 @@ export function Done({ step, ctx, view }: { step: StepOf<'done'>; ctx: Ctx; view
  */
 function TeachBack({ step, view, ctx }: { step: StepOf<'done'>; view: SavantView; ctx: Ctx }) {
   const saved = step.teachback;
-  const [text, setText] = useState(saved?.text ?? '');
+  // Explaining a whole chapter is a long write — keep a local draft across refreshes.
+  const draftKey = `lumen-teachback-${view.course.id}`;
+  const [text, setText] = useState(() => {
+    try {
+      return saved?.text || localStorage.getItem(draftKey) || '';
+    } catch {
+      return saved?.text ?? '';
+    }
+  });
+  useEffect(() => {
+    try {
+      if (text && text !== saved?.text) localStorage.setItem(draftKey, text);
+      else localStorage.removeItem(draftKey);
+    } catch {
+      /* ignore */
+    }
+  }, [text, saved?.text, draftKey]);
   const [mode, setMode] = useState<'write' | 'checking' | 'result'>(saved ? 'result' : 'write');
   const [feedback, setFeedback] = useState<RecallFeedback | null>(saved);
   const [error, setError] = useState<string | null>(null);
@@ -190,6 +206,11 @@ function TeachBack({ step, view, ctx }: { step: StepOf<'done'>; view: SavantView
     setMode('checking');
     try {
       const fb = await api<RecallFeedback>(`/savant/${view.course.id}/teachback`, { body: { text } });
+      try {
+        localStorage.removeItem(draftKey); // the server has it now
+      } catch {
+        /* ignore */
+      }
       setFeedback(fb);
       setMode('result');
       void ctx.load(); // refresh verified counts

@@ -1,28 +1,34 @@
-import { StrictMode } from 'react';
+import { StrictMode, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Link, Navigate, Route, Routes, useParams } from 'react-router-dom';
+import { Link, Navigate, Route, RouterProvider, createBrowserRouter, createRoutesFromElements, useParams } from 'react-router-dom';
 import './index.css';
 import './theme';
 import { ToastProvider, btn } from './components/ui';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
 import { AuthGate } from './components/AuthGate';
-import Library from './pages/Library';
-import NewDeck from './pages/NewDeck';
-import CutterTool from './pages/CutterTool';
-import SettingsPage from './pages/Settings';
-import DeckLayout from './pages/deck/DeckLayout';
-import Overview from './pages/deck/Overview';
-import Practice from './pages/deck/Practice';
-import Flashcards from './pages/deck/Flashcards';
-import Tests from './pages/deck/Tests';
-import TestTake from './pages/deck/TestTake';
-import Guide from './pages/deck/Guide';
-import Sources from './pages/deck/Sources';
-import FileView from './pages/deck/FileView';
-import Savant from './pages/deck/Savant';
-import SavantCourse from './pages/deck/SavantCourse';
+import { useTitle } from './title';
+
+// Every page is lazy-loaded so the first paint only ships the app shell —
+// heavyweights (pdf.js, KaTeX, markdown) download when a page actually needs them.
+const Library = lazy(() => import('./pages/Library'));
+const NewDeck = lazy(() => import('./pages/NewDeck'));
+const CutterTool = lazy(() => import('./pages/CutterTool'));
+const SettingsPage = lazy(() => import('./pages/Settings'));
+const DeckLayout = lazy(() => import('./pages/deck/DeckLayout'));
+const Overview = lazy(() => import('./pages/deck/Overview'));
+const Practice = lazy(() => import('./pages/deck/Practice'));
+const Flashcards = lazy(() => import('./pages/deck/Flashcards'));
+const Tests = lazy(() => import('./pages/deck/Tests'));
+const TestTake = lazy(() => import('./pages/deck/TestTake'));
+const Guide = lazy(() => import('./pages/deck/Guide'));
+const Sources = lazy(() => import('./pages/deck/Sources'));
+const FileView = lazy(() => import('./pages/deck/FileView'));
+const Savant = lazy(() => import('./pages/deck/Savant'));
+const SavantCourse = lazy(() => import('./pages/deck/SavantCourse'));
 
 function NotFound() {
+  useTitle('Not found');
   return (
     <div className="mx-auto max-w-md px-6 py-24 text-center">
       <div className="eyebrow">404</div>
@@ -41,39 +47,43 @@ function Legacy({ to }: { to: (id: string, rest?: string) => string }) {
   return <Navigate to={to(deckId, rest)} replace />;
 }
 
+const router = createBrowserRouter(
+  createRoutesFromElements(
+    <Route element={<Layout />}>
+      <Route index element={<Library />} />
+      <Route path="new" element={<NewDeck />} />
+      <Route path="cutter" element={<CutterTool />} />
+      <Route path="settings" element={<SettingsPage />} />
+      <Route path="deck/:deckId" element={<DeckLayout />}>
+        <Route index element={<Overview />} />
+        <Route path="savant" element={<Savant />} />
+        <Route path="savant/:courseId" element={<SavantCourse />} />
+        <Route path="practice" element={<Practice />} />
+        <Route path="cards" element={<Flashcards />} />
+        <Route path="tests" element={<Tests />} />
+        <Route path="tests/:testId" element={<TestTake />} />
+        <Route path="guide" element={<Guide />} />
+        <Route path="sources" element={<Sources />} />
+        <Route path="sources/:materialId" element={<FileView />} />
+        <Route path="drill" element={<Legacy to={(id) => `/deck/${id}/practice`} />} />
+        <Route path="test/*" element={<Legacy to={(id, r) => `/deck/${id}/tests${r ? `/${r}` : ''}`} />} />
+        <Route path="files" element={<Legacy to={(id) => `/deck/${id}/sources`} />} />
+        <Route path="file/*" element={<Legacy to={(id, r) => `/deck/${id}/sources/${r ?? ''}`} />} />
+      </Route>
+      <Route path="drill" element={<Navigate to="/" replace />} />
+      <Route path="*" element={<NotFound />} />
+    </Route>,
+  ),
+);
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <ToastProvider>
-      <AuthGate>
-        <BrowserRouter>
-          <Routes>
-            <Route element={<Layout />}>
-              <Route index element={<Library />} />
-              <Route path="new" element={<NewDeck />} />
-              <Route path="cutter" element={<CutterTool />} />
-              <Route path="settings" element={<SettingsPage />} />
-              <Route path="deck/:deckId" element={<DeckLayout />}>
-                <Route index element={<Overview />} />
-                <Route path="savant" element={<Savant />} />
-                <Route path="savant/:courseId" element={<SavantCourse />} />
-                <Route path="practice" element={<Practice />} />
-                <Route path="cards" element={<Flashcards />} />
-                <Route path="tests" element={<Tests />} />
-                <Route path="tests/:testId" element={<TestTake />} />
-                <Route path="guide" element={<Guide />} />
-                <Route path="sources" element={<Sources />} />
-                <Route path="sources/:materialId" element={<FileView />} />
-                <Route path="drill" element={<Legacy to={(id) => `/deck/${id}/practice`} />} />
-                <Route path="test/*" element={<Legacy to={(id, r) => `/deck/${id}/tests${r ? `/${r}` : ''}`} />} />
-                <Route path="files" element={<Legacy to={(id) => `/deck/${id}/sources`} />} />
-                <Route path="file/*" element={<Legacy to={(id, r) => `/deck/${id}/sources/${r ?? ''}`} />} />
-              </Route>
-              <Route path="drill" element={<Navigate to="/" replace />} />
-              <Route path="*" element={<NotFound />} />
-            </Route>
-          </Routes>
-        </BrowserRouter>
-      </AuthGate>
-    </ToastProvider>
+    <ErrorBoundary>
+      <ToastProvider>
+        <AuthGate>
+          <RouterProvider router={router} />
+        </AuthGate>
+      </ToastProvider>
+    </ErrorBoundary>
   </StrictMode>,
 );

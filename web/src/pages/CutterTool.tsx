@@ -7,6 +7,7 @@ import { Button, Loading, Modal, Select, Toggle, useToast } from '../components/
 import { PdfCutter } from '../components/PdfCutter';
 import { PdfViewer } from '../components/PdfViewer';
 import { cutPdfBytes, downloadBytes, usePdf } from '../pdf';
+import { useTitle } from '../title';
 
 type Result = { bytes: Uint8Array; from: number; to: number; name: string };
 
@@ -15,6 +16,7 @@ type Result = { bytes: Uint8Array; from: number; to: number; name: string };
  * Choose "from page __ to page __", cut, and see ONLY the resulting file.
  */
 export default function CutterTool() {
+  useTitle('PDF Cutter');
   const toast = useToast();
   const [file, setFile] = useState<{ name: string; bytes: Uint8Array } | null>(null);
   const [result, setResult] = useState<Result | null>(null);

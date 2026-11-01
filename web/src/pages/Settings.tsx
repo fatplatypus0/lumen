@@ -4,6 +4,7 @@ import { api, session, type Attempt, type ProviderView, type Settings } from '..
 import { Button, Loading, Toggle, useToast } from '../components/ui';
 import { AppearanceSettings } from '../components/ThemePicker';
 import { DownloadBackup, RestoreBackup, backupAgo } from '../components/Backup';
+import { useTitle } from '../title';
 
 const PRESETS = [
   { name: 'OpenAI', url: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
@@ -37,6 +38,7 @@ const ago = (t: number) => {
 const isLocal = (u: string) => /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)/i.test(u);
 
 export default function SettingsPage() {
+  useTitle('Settings');
   const toast = useToast();
   const [s, setS] = useState<Settings | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);

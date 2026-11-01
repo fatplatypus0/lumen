@@ -1,9 +1,19 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { Suspense, createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { MoreHorizontal } from 'lucide-react';
 import { api, isBusy, type DeckDetail } from '../../api';
 import { paths } from '../../paths';
 import { Indeterminate, Loading, Menu, btn, useToast, ask } from '../../components/ui';
+import { useTitle } from '../../title';
+
+const SECTIONS: Record<string, string> = {
+  savant: 'Savant',
+  practice: 'Practice',
+  cards: 'Flashcards',
+  tests: 'Tests',
+  guide: 'Guide',
+  sources: 'Sources',
+};
 
 type Ctx = { deck: DeckDetail; reload: () => Promise<void> };
 const DeckCtx = createContext<Ctx | null>(null);
@@ -40,6 +50,8 @@ export default function DeckLayout() {
     void reload();
     return () => clearTimeout(timer.current);
   }, [reload]);
+
+  useTitle(SECTIONS[loc.pathname.split('/')[3] ?? ''], deck?.title);
 
   if (error && !deck)
     return (
@@ -167,7 +179,9 @@ export default function DeckLayout() {
           </div>
         )}
         <div className={viewer ? 'min-h-0 flex-1' : ''}>
-          <Outlet />
+          <Suspense fallback={<Loading />}>
+            <Outlet />
+          </Suspense>
         </div>
       </div>
     </DeckCtx.Provider>

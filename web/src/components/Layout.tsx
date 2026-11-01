@@ -1,11 +1,38 @@
-import { useEffect, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigationType } from 'react-router-dom';
 import { Plus, Settings as Gear } from 'lucide-react';
 import { api, session, type Settings } from '../api';
 import { paths } from '../paths';
-import { btn } from './ui';
+import { Loading, btn } from './ui';
+import { ErrorBoundary } from './ErrorBoundary';
 import { ThemeMenu } from './ThemePicker';
 import { UnsavedBar } from './Backup';
+
+/**
+ * <main> is the app's scroll container, and React Router doesn't touch it. Without this,
+ * scrolling down one page and clicking a link lands you mid-page on the next one.
+ * Forward navigations scroll to the top; Back/Forward restore the position you left.
+ */
+function useScrollRestore(ref: RefObject<HTMLElement | null>) {
+  const loc = useLocation();
+  const navType = useNavigationType();
+  const positions = useRef(new Map<string, number>());
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const save = () => positions.current.set(loc.key, el.scrollTop);
+    el.addEventListener('scroll', save, { passive: true });
+    return () => el.removeEventListener('scroll', save);
+  }, [ref, loc.key]);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.scrollTop = navType === 'POP' ? (positions.current.get(loc.key) ?? 0) : 0;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-run per navigation, not per scroll
+  }, [loc.key]);
+}
 
 /** The column mark (see web/public/logo.svg). Inline + currentColor so it follows every light/dark theme. */
 export function LogoMark({ className = 'h-[24px] w-auto' }: { className?: string }) {
@@ -37,6 +64,8 @@ export function Logo() {
 export function Layout() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const loc = useLocation();
+  const mainRef = useRef<HTMLElement>(null);
+  useScrollRestore(mainRef);
   useEffect(() => {
     const load = () =>
       api<Settings>('/settings')
@@ -61,6 +90,16 @@ export function Layout() {
 
   return (
     <div className="flex h-full flex-col">
+      <a
+        href="#main"
+        className="sr-only z-50 rounded-lg bg-ink px-4 py-2 text-[13px] font-medium text-on-ink focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+        onClick={(e) => {
+          e.preventDefault();
+          mainRef.current?.focus();
+        }}
+      >
+        Skip to content
+      </a>
       <header className="no-print sticky top-0 z-30 shrink-0 border-b border-line bg-paper/90 backdrop-blur">
         <div className="flex h-14 items-center gap-3 px-4 sm:gap-6 md:px-8">
           <Link to={paths.library()} aria-label="Lumen home">
@@ -106,8 +145,12 @@ export function Layout() {
           </div>
         )}
       </header>
-      <main className="min-h-0 flex-1 overflow-auto">
-        <Outlet />
+      <main id="main" ref={mainRef} tabIndex={-1} className="min-h-0 flex-1 overflow-auto outline-none">
+        <ErrorBoundary resetKey={loc.pathname}>
+          <Suspense fallback={<Loading />}>
+            <Outlet />
+          </Suspense>
+        </ErrorBoundary>
       </main>
     </div>
   );
