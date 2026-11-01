@@ -223,6 +223,7 @@ function settingsView() {
       name: p.name,
       base_url: p.baseUrl,
       model: p.model,
+      light_model: p.lightModel ?? '',
       enabled: p.enabled,
       key_hint: keyHint(p.apiKey),
       usable: usable(p),
@@ -335,6 +336,7 @@ app.put(
             .slice(0, 40) || guessName(baseUrl),
         baseUrl,
         model,
+        lightModel: String(raw.light_model ?? '').trim() || undefined,
         apiKey: raw.clear_key ? '' : typed || prev?.apiKey || '',
         enabled: raw.enabled !== false,
       };

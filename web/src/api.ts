@@ -299,6 +299,7 @@ export interface ProviderView {
   name: string;
   base_url: string;
   model: string;
+  light_model?: string;
   enabled: boolean;
   key_hint: string | null;
   usable: boolean;

@@ -4,10 +4,11 @@ import type { GenCard, GenConcept, GenQuestion, GenResult, PageText } from './ty
 const SYSTEM = `You are an expert teacher and assessment writer.
 You create accurate, unambiguous study material grounded ONLY in the source text the user provides.
 You always respond with a single valid JSON object and nothing else.
+Output minified JSON on a single line — no indentation, no unnecessary whitespace.
 ${MATH_STYLE_JSON}`;
 
 /** Bump when generation prompts change in a way that affects output — it invalidates the gen cache. */
-export const GEN_PROMPT_VERSION = 2;
+export const GEN_PROMPT_VERSION = 3;
 
 export function renderPages(pages: PageText[], maxChars = 14000): string {
   let out = '';
@@ -76,7 +77,12 @@ SOURCE TEXT:
 ${renderPages(pages, 20000)}
 
 Deck: "${deckTitle}"
-Already known concepts in this deck (reuse these names when relevant): ${knownConcepts.slice(0, 60).join('; ') || 'none'}
+Already known concepts in this deck (reuse these names when relevant): ${
+    knownConcepts
+      .slice(0, 60)
+      .map((c) => c.slice(0, 60))
+      .join('; ') || 'none'
+  }
 For this chunk write ${t.concepts.lo}-${t.concepts.hi} concepts, ${t.cards.lo}-${t.cards.hi} flashcards and ${t.questions.lo}-${t.questions.hi} questions.`;
 }
 
@@ -84,7 +90,7 @@ export async function generateFromChunkAI(pages: PageText[], deckTitle: string, 
   const { chars } = chunkTargets(pages);
   const raw = await chatJSON<{ concepts?: unknown[]; flashcards?: unknown[]; questions?: unknown[] }>(SYSTEM, buildChunkPrompt(pages, deckTitle, knownConcepts), {
     maxTokens: Math.min(12000, Math.max(6000, 2500 + Math.round(chars / 2))), // larger chunks earn a larger output budget
-    temperature: 0.5,
+    temperature: 0.35, // JSON calls want reliability; the variety lives in the spec
   });
   const pageNos = pages.map((p) => p.page_no);
   return {
@@ -148,6 +154,38 @@ Respond with Markdown only (no code fences).`;
     .trim();
 }
 
+// ---------- post-generation critique (one cheap call per material; raises pool quality) ----------
+
+export interface CritiqueItem {
+  id: number;
+  stem: string;
+  options?: string[];
+  answer: unknown;
+}
+
+export function buildCritiquePrompt(items: CritiqueItem[]): string {
+  return `Review the exam questions below (id | stem | options | correct answer). Flag ONLY questions with a real defect:
+- duplicate: tests the same fact with near-identical wording as another listed question
+- ambiguous: more than one option is defensibly correct, or the stem is unanswerable as written
+- giveaway: the stem reveals the answer, or the correct option is obviously longer/more detailed than the distractors
+Do NOT flag a question for being easy, hard, or stylistically plain. When unsure, keep it.
+Return JSON: { "drop": [ { "id": 12, "reason": "duplicate" | "ambiguous" | "giveaway" } ] }. If nothing is defective return { "drop": [] }.
+
+${items.map((q) => `${q.id} | ${q.stem} | ${q.options?.join(' / ') ?? '-'} | ${String(q.answer)}`).join('\n')}`;
+}
+
+/** Ask the (light) model which freshly generated questions are defective. Returns ids to drop. */
+export async function critiqueAI(items: CritiqueItem[]): Promise<{ id: number; reason: string }[]> {
+  const raw = await chatJSON<{ drop?: unknown[] }>('You are a strict exam-question reviewer. Respond with minified JSON only.', buildCritiquePrompt(items), {
+    maxTokens: 1500,
+    temperature: 0,
+    tier: 'light',
+  });
+  return (Array.isArray(raw.drop) ? raw.drop : [])
+    .map((d) => ({ id: Number((d as Record<string, unknown>)?.id), reason: String((d as Record<string, unknown>)?.reason ?? '') }))
+    .filter((d) => Number.isInteger(d.id));
+}
+
 export async function gradeShortAI(stem: string, reference: string, accept: string[], response: string): Promise<{ correct: boolean; feedback: string }> {
   const user = `Question: ${stem}
 Reference answer: ${reference}
@@ -156,7 +194,7 @@ Student answer: ${response}
 
 Is the student's answer correct in meaning? Be fair: accept synonyms, minor spelling mistakes, singular/plural and extra correct detail. Reject answers that are vague, wrong or only partially correct on the key idea.
 Return JSON: { "correct": true|false, "feedback": "one short sentence for the student" }`;
-  const r = await chatJSON<{ correct?: unknown; feedback?: unknown }>('You are a fair, precise grader. Respond with JSON only.', user, { maxTokens: 200, temperature: 0 });
+  const r = await chatJSON<{ correct?: unknown; feedback?: unknown }>('You are a fair, precise grader. Respond with JSON only.', user, { maxTokens: 200, temperature: 0, tier: 'light' });
   return { correct: r.correct === true || r.correct === 'true', feedback: typeof r.feedback === 'string' ? r.feedback : '' };
 }
 

@@ -4,7 +4,7 @@ import { readFileBytes } from './files.ts';
 import { bg, jobClock, STALE_MS } from './bg.ts';
 import { extractPdfPages } from './pdf.ts';
 import { aiEnabled, AllProvidersFailedError, FatalLlmError } from './llm.ts';
-import { generateFromChunkAI, generateMoreAI } from './ai.ts';
+import { critiqueAI, generateFromChunkAI, generateMoreAI } from './ai.ts';
 import { chunkKey, getCachedGen, putCachedGen } from './gen-cache.ts';
 import { generateOffline } from './heuristic.ts';
 import { storeGenerated } from './store.ts';
@@ -271,6 +271,9 @@ async function processMaterial(id: number) {
     setStatus(id, 'generating', { progress: 0.5, generator: 'offline' });
     const gen = generateOffline(pages);
     storeGenerated(m.deck_id, id, gen);
+  } else if (!clock.expired()) {
+    setStatus(id, 'generating', { progress: 0.97 });
+    await critiqueMaterial(id); // one cheap review call; never fatal
   }
   const count = (db.prepare('SELECT COUNT(*) AS n FROM questions WHERE material_id = ?').get(id) as { n: number }).n;
   db.prepare('UPDATE materials SET chunks_done = NULL WHERE id = ?').run(id);
@@ -280,6 +283,50 @@ async function processMaterial(id: number) {
       error: usedAI ? null : 'Few questions could be generated offline from this text. Add an AI key in Settings for better results.',
     });
   } else setStatus(id, 'ready', { progress: 1 });
+}
+
+// ---------- post-generation critique ----------
+
+/**
+ * Enforce the critique guardrails: only ids we actually submitted, never more than a quarter
+ * of the pool (a model that flags everything is wrong by definition), first-come order.
+ */
+export function pickDrops(flagged: { id: number; reason: string }[], submitted: Set<number>, total: number): number[] {
+  const cap = Math.floor(total * 0.25);
+  const seen = new Set<number>();
+  const out: number[] = [];
+  for (const f of flagged) {
+    if (!submitted.has(f.id) || seen.has(f.id)) continue;
+    seen.add(f.id);
+    if (out.length < cap) out.push(f.id);
+  }
+  return out;
+}
+
+/** One cheap stems-only review call that weeds out duplicates/ambiguous/giveaway questions. */
+async function critiqueMaterial(materialId: number) {
+  try {
+    const rows = db
+      .prepare(
+        `SELECT q.id, q.payload FROM questions q
+         WHERE q.material_id = ? AND q.status != 'savant'
+           AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.question_id = q.id)
+         ORDER BY q.id LIMIT 120`,
+      )
+      .all(materialId) as { id: number; payload: string }[];
+    if (rows.length < 8) return; // too few to be worth a call
+    const items = rows.map((r) => {
+      const p = JSON.parse(r.payload) as { stem?: string; options?: string[]; answer?: unknown };
+      return { id: r.id, stem: String(p.stem ?? '').slice(0, 200), options: p.options?.map((o) => o.slice(0, 80)), answer: p.answer };
+    });
+    const drops = pickDrops(await critiqueAI(items), new Set(items.map((i) => i.id)), items.length);
+    if (!drops.length) return;
+    const del = db.prepare(`DELETE FROM questions WHERE id = ? AND material_id = ? AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.question_id = questions.id)`);
+    db.transaction(() => drops.forEach((qid) => del.run(qid, materialId)))();
+    console.log(`[ingest] critique dropped ${drops.length}/${items.length} defective questions (material ${materialId})`);
+  } catch (e) {
+    console.warn('[ingest] critique pass skipped:', e instanceof Error ? e.message : e); // never fatal
+  }
 }
 
 // ---------- "never run dry": top up questions when a scope runs low ----------
