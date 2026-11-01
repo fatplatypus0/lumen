@@ -1,7 +1,7 @@
 import { Rich } from '../../components/Rich';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Search, Layers, CalendarCheck, CloudOff } from 'lucide-react';
+import { Search, Layers, CalendarCheck, Check, CloudOff } from 'lucide-react';
 import { api, type Flashcard } from '../../api';
 import { paths } from '../../paths';
 import { Button, Empty, Loading, STATUS, Segmented, Select, Status, btn, useToast } from '../../components/ui';
@@ -253,28 +253,43 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
       </Empty>
     );
   if (!queue) return <Loading />;
-  if (!card)
+  if (!card) {
+    const actions = (
+      <>
+        <Button onClick={() => load(true)}>Practice all cards anyway</Button>
+        <Link to={paths.practice(deckId)} className={btn('primary')}>
+          Go to practice
+        </Link>
+        {undoId && (
+          <Button variant="ghost" onClick={() => void undo()}>
+            Undo last rating
+          </Button>
+        )}
+      </>
+    );
+    // Finishing the queue is the payoff of the whole loop — give it a real moment, not a sentence.
+    if (done)
+      return (
+        <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
+          <span className="pop relative flex size-12 items-center justify-center rounded-full bg-ink text-on-ink shadow-md">
+            <span aria-hidden className="halo absolute inset-0 rounded-full border-2 border-mark-strong" />
+            <Check className="draw-check size-6" strokeWidth={2.5} />
+          </span>
+          <div className="rise mt-5 font-serif text-[26px] leading-tight text-ink" style={{ animationDelay: '0.12s' }}>
+            Done — {done} review{done === 1 ? '' : 's'}.
+          </div>
+          <p className="rise mt-2 max-w-sm text-[13.5px] leading-relaxed text-muted" style={{ animationDelay: '0.2s' }}>
+            Each of these comes back right before you’d forget it. That’s today’s session — anything more is a head start.
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-2">{actions}</div>
+        </div>
+      );
     return (
-      <Empty
-        icon={<CalendarCheck />}
-        title={done ? `Done — ${done} review${done === 1 ? '' : 's'}.` : 'Nothing due right now.'}
-        action={
-          <>
-            <Button onClick={() => load(true)}>Practice all cards anyway</Button>
-            <Link to={paths.practice(deckId)} className={btn('primary')}>
-              Go to practice
-            </Link>
-            {undoId && (
-              <Button variant="ghost" onClick={() => void undo()}>
-                Undo last rating
-              </Button>
-            )}
-          </>
-        }
-      >
+      <Empty icon={<CalendarCheck />} title="Nothing due right now." action={actions}>
         Each card comes back right before you would forget it.
       </Empty>
     );
+  }
 
   const ratings: { r: 1 | 2 | 3 | 4; label: string; iv: string; cls: string; hov: string }[] = [
     { r: 1, label: 'Again', iv: card.intervals.again, cls: 'text-bad', hov: 'hover:border-bad/40 hover:bg-bad-bg' },
