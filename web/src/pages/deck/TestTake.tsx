@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useBlocker, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { api, type Response, type Reveal, type Test } from '../../api';
 import { paths } from '../../paths';
@@ -12,6 +12,7 @@ export default function TestTake() {
   const { deck, reload } = useDeck();
   const toast = useToast();
   const [test, setTest] = useState<Test | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [responses, setResponses] = useState<Record<number, Response>>({});
   const [now, setNow] = useState(Date.now());
   const [submitting, setSubmitting] = useState(false);
@@ -20,16 +21,18 @@ export default function TestTake() {
   const key = `lumen-test-${testId}`;
 
   useEffect(() => {
-    api<Test>(`/tests/${testId}`).then((t) => {
-      setTest(t);
-      if (!t.submitted_at) {
-        try {
-          setResponses(JSON.parse(localStorage.getItem(key) ?? '{}'));
-        } catch {
-          /* ignore */
+    api<Test>(`/tests/${testId}`)
+      .then((t) => {
+        setTest(t);
+        if (!t.submitted_at) {
+          try {
+            setResponses(JSON.parse(localStorage.getItem(key) ?? '{}'));
+          } catch {
+            /* ignore */
+          }
         }
-      }
-    });
+      })
+      .catch((e) => setLoadError((e as Error).message));
   }, [testId, key]);
 
   useEffect(() => {
@@ -67,6 +70,35 @@ export default function TestTake() {
     }
   }, [now, deadline, test, submit, toast]);
 
+  // Leaving a timed test is a real decision — the clock keeps running. Guard both
+  // in-app navigation (blocker) and tab close/refresh (beforeunload). Answers are
+  // autosaved either way, so this is a warning, not a lock.
+  const timedInProgress = !!test && !test.submitted_at && !!deadline && !sent.current;
+  const blocker = useBlocker(timedInProgress && !submitting);
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return;
+    void ask('Leave the test?', {
+      body: 'The timer keeps running while you’re away. Your answers so far are saved on this device, so you can come back and finish.',
+      ok: 'Leave anyway',
+    }).then((yes) => (yes ? blocker.proceed() : blocker.reset()));
+  }, [blocker]);
+  useEffect(() => {
+    if (!timedInProgress) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [timedInProgress]);
+
+  if (loadError)
+    return (
+      <div className="mx-auto max-w-md px-6 py-24 text-center">
+        <h1 className="title">Couldn’t open this test.</h1>
+        <p className="mt-3 text-[13.5px] text-muted">{loadError}</p>
+        <Link to={paths.tests(deck.id)} className={btn('primary', 'md', 'mt-6')}>
+          Back to tests
+        </Link>
+      </div>
+    );
   if (!test) return <Loading />;
   const answered = test.questions.filter((q) => isAnswered(q, responses[q.id] ?? null)).length;
 

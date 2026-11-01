@@ -1,5 +1,5 @@
 import type * as React from 'react';
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { X, Loader2 } from 'lucide-react';
 
 // ---------------------------------------------------------------- Button
@@ -49,18 +49,33 @@ export function Loading({ label }: { label?: string }) {
 }
 
 // ---------------------------------------------------------------- Meter
-export function Meter({ value, className = '', tone = 'ink', height = 'h-1' }: { value: number; className?: string; tone?: 'ink' | 'good' | 'mark'; height?: string }) {
+export function Meter({
+  value,
+  className = '',
+  tone = 'ink',
+  height = 'h-1',
+  label,
+}: {
+  value: number;
+  className?: string;
+  tone?: 'ink' | 'good' | 'mark';
+  height?: string;
+  /** Announced to screen readers. Omit when the bar only repeats an adjacent visible number. */
+  label?: string;
+}) {
   const c = tone === 'good' ? 'bg-good' : tone === 'mark' ? 'bg-mark-strong' : 'bg-ink';
+  const pct = Math.max(0, Math.min(1, value || 0)) * 100;
+  const aria = label ? ({ role: 'progressbar', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(pct) } as const) : ({ 'aria-hidden': true } as const);
   return (
-    <div className={`w-full overflow-hidden rounded-full bg-sunk ${height} ${className}`}>
-      <div className={`h-full rounded-full transition-[width] duration-500 ${c}`} style={{ width: `${Math.max(0, Math.min(1, value || 0)) * 100}%` }} />
+    <div {...aria} className={`w-full overflow-hidden rounded-full bg-sunk ${height} ${className}`}>
+      <div className={`h-full rounded-full transition-[width] duration-500 ${c}`} style={{ width: `${pct}%` }} />
     </div>
   );
 }
 
-export function Indeterminate({ className = '' }: { className?: string }) {
+export function Indeterminate({ className = '', label = 'Working…' }: { className?: string; label?: string }) {
   return (
-    <div className={`relative h-0.5 w-full overflow-hidden bg-sunk ${className}`}>
+    <div role="progressbar" aria-label={label} className={`relative h-0.5 w-full overflow-hidden bg-sunk ${className}`}>
       <div className="indet absolute inset-y-0 w-1/3 bg-ink/60" />
     </div>
   );
@@ -108,25 +123,63 @@ export function Cover({ id, title, size = 'md' }: { id: number; title: string; s
 }
 
 // ---------------------------------------------------------------- Modal
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function Modal({ open, onClose, title, children, size = 'md' }: { open: boolean; onClose: () => void; title?: ReactNode; children: ReactNode; size?: 'md' | 'xl' }) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  // Ref so an inline onClose lambda doesn't re-run the focus effect every render.
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+    const prev = document.activeElement as HTMLElement | null;
+    const panel = panelRef.current;
+    // Initial focus: whatever autoFocus already claimed, else the first control, else the panel.
+    if (panel && !panel.contains(document.activeElement)) {
+      const first = panel.querySelector<HTMLElement>('[autofocus]') ?? Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).find((el) => el.getAttribute('aria-label') !== 'Close');
+      (first ?? panel).focus();
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') return closeRef.current();
+      // Trap Tab inside the dialog so keyboard and screen-reader users can't wander behind it.
+      if (e.key === 'Tab' && panel) {
+        const items = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent !== null || el === document.activeElement);
+        if (items.length === 0) return;
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (e.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement))) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && (document.activeElement === last || !panel.contains(document.activeElement))) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      prev?.focus?.();
+    };
+  }, [open]);
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/25 p-4" onMouseDown={onClose}>
       <div
-        className={`rise flex max-h-[92vh] w-full flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-[0_24px_64px_-12px_rgba(var(--sh),calc(0.25*var(--sh-k)))] ${size === 'xl' ? 'max-w-6xl' : 'max-w-lg'}`}
+        ref={panelRef}
+        tabIndex={-1}
+        className={`rise flex max-h-[92vh] w-full flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-[0_24px_64px_-12px_rgba(var(--sh),calc(0.25*var(--sh-k)))] outline-none ${size === 'xl' ? 'max-w-6xl' : 'max-w-lg'}`}
         onMouseDown={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={title ? titleId : undefined}
       >
         <div className="flex h-12 shrink-0 items-center justify-between border-b border-line pl-5 pr-2">
-          <div className="text-[14px] font-semibold">{title}</div>
-          <button className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink" onClick={onClose} aria-label="Close">
+          <div id={titleId} className="text-[14px] font-semibold">
+            {title}
+          </div>
+          <button type="button" className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink" onClick={onClose} aria-label="Close">
             <X className="size-4" />
           </button>
         </div>
@@ -140,22 +193,51 @@ export function Modal({ open, onClose, title, children, size = 'md' }: { open: b
 export function Menu({ trigger, items }: { trigger: ReactNode; items: { label: string; onClick: () => void; danger?: boolean }[] }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const close = useCallback((refocus: boolean) => {
+    setOpen(false);
+    if (refocus) ref.current?.querySelector<HTMLElement>('button, [href], [tabindex]')?.focus();
+  }, []);
   useEffect(() => {
     if (!open) return;
-    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    window.addEventListener('mousedown', close);
-    return () => window.removeEventListener('mousedown', close);
-  }, [open]);
+    listRef.current?.querySelector('button')?.focus();
+    const onMouse = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') return close(true);
+      if (e.key === 'Tab') return setOpen(false);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+        e.preventDefault();
+        const btns = Array.from(listRef.current?.querySelectorAll('button') ?? []);
+        if (btns.length === 0) return;
+        const cur = btns.indexOf(document.activeElement as HTMLButtonElement);
+        const next = e.key === 'Home' ? 0 : e.key === 'End' ? btns.length - 1 : (cur + (e.key === 'ArrowDown' ? 1 : -1) + btns.length) % btns.length;
+        btns[next].focus();
+      }
+    };
+    window.addEventListener('mousedown', onMouse);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onMouse);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open, close]);
+  const triggerNode = isValidElement<Record<string, unknown>>(trigger) ? cloneElement(trigger, { 'aria-haspopup': 'menu', 'aria-expanded': open }) : trigger;
   return (
     <div className="relative" ref={ref}>
-      <div onClick={() => setOpen(!open)}>{trigger}</div>
+      <div onClick={() => setOpen(!open)}>{triggerNode}</div>
       {open && (
-        <div className="rise absolute right-0 z-40 mt-1 min-w-44 rounded-lg border border-line bg-surface p-1 shadow-[0_12px_32px_-8px_rgba(var(--sh),calc(0.2*var(--sh-k)))]">
+        <div
+          ref={listRef}
+          role="menu"
+          className="rise absolute right-0 z-40 mt-1 min-w-44 rounded-lg border border-line bg-surface p-1 shadow-[0_12px_32px_-8px_rgba(var(--sh),calc(0.2*var(--sh-k)))]"
+        >
           {items.map((it) => (
             <button
               key={it.label}
+              type="button"
+              role="menuitem"
               onClick={() => {
-                setOpen(false);
+                close(true);
                 it.onClick();
               }}
               className={`block w-full rounded-md px-2.5 py-1.5 text-left text-[13px] ${it.danger ? 'text-bad hover:bg-bad-bg' : 'text-ink-2 hover:bg-sunk'}`}
@@ -170,26 +252,48 @@ export function Menu({ trigger, items }: { trigger: ReactNode; items: { label: s
 }
 
 // ---------------------------------------------------------------- Toasts
-type Toast = { id: number; text: string; tone: 'ok' | 'err' };
-const ToastCtx = createContext<(text: string, tone?: 'ok' | 'err') => void>(() => {});
+type ToastOpts = { action?: { label: string; onClick: () => void }; duration?: number };
+type Toast = { id: number; text: string; tone: 'ok' | 'err'; action?: ToastOpts['action'] };
+const ToastCtx = createContext<(text: string, tone?: 'ok' | 'err', opts?: ToastOpts) => void>(() => {});
 export const useToast = () => useContext(ToastCtx);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const push = useCallback((text: string, tone: 'ok' | 'err' = 'ok') => {
-    const id = Date.now() + Math.random();
-    setToasts((t) => [...t.slice(-2), { id, text, tone }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), tone === 'err' ? 6000 : 3500);
-  }, []);
+  const dismiss = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
+  const push = useCallback(
+    (text: string, tone: 'ok' | 'err' = 'ok', opts: ToastOpts = {}) => {
+      const id = Date.now() + Math.random();
+      setToasts((t) => [...t.slice(-2), { id, text, tone, action: opts.action }]);
+      // Toasts with an action (e.g. Undo) stay longer; errors longer than successes.
+      setTimeout(() => dismiss(id), opts.duration ?? (opts.action ? 8000 : tone === 'err' ? 6000 : 3500));
+    },
+    [dismiss],
+  );
   return (
     <ToastCtx.Provider value={push}>
       {children}
       <AskHost />
-      <div className="no-print pointer-events-none fixed inset-x-0 bottom-5 z-[60] flex flex-col items-center gap-2 px-4">
+      {/* aria-live so screen readers announce "Deck deleted", "Time's up", etc. */}
+      <div aria-live="polite" className="no-print pointer-events-none fixed inset-x-0 bottom-5 z-[60] flex flex-col items-center gap-2 px-4">
         {toasts.map((t) => (
-          <div key={t.id} className="rise pointer-events-auto flex max-w-md items-center gap-2.5 rounded-lg bg-ink px-4 py-2.5 text-[13px] text-on-ink shadow-lg">
+          <div key={t.id} role="status" className="rise pointer-events-auto flex max-w-md items-center gap-2.5 rounded-lg bg-ink py-2.5 pl-4 pr-2 text-[13px] text-on-ink shadow-lg">
             <span className={`size-1.5 shrink-0 rounded-full ${t.tone === 'ok' ? 'bg-mark' : 'bg-[#ff7a5c]'}`} />
             {t.text}
+            {t.action && (
+              <button
+                type="button"
+                className="shrink-0 rounded-md px-2 py-1 font-semibold text-mark hover:bg-on-ink/10"
+                onClick={() => {
+                  dismiss(t.id);
+                  t.action!.onClick();
+                }}
+              >
+                {t.action.label}
+              </button>
+            )}
+            <button type="button" className="shrink-0 rounded-md p-1 text-on-ink/60 hover:bg-on-ink/10 hover:text-on-ink" onClick={() => dismiss(t.id)} aria-label="Dismiss">
+              <X className="size-3.5" />
+            </button>
           </div>
         ))}
       </div>
@@ -310,12 +414,26 @@ export function Select<T extends string | number>({
   );
 }
 
-export function Segmented<T extends string>({ value, onChange, options, size = 'md' }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[]; size?: 'sm' | 'md' }) {
+export function Segmented<T extends string>({
+  value,
+  onChange,
+  options,
+  size = 'md',
+  label,
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  options: { value: T; label: ReactNode }[];
+  size?: 'sm' | 'md';
+  label?: string;
+}) {
   return (
-    <div className="inline-flex rounded-lg border border-line bg-sunk/70 p-0.5">
+    <div role="group" aria-label={label} className="inline-flex rounded-lg border border-line bg-sunk/70 p-0.5">
       {options.map((o) => (
         <button
           key={o.value}
+          type="button"
+          aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
           className={`rounded-[6px] font-medium transition ${size === 'sm' ? 'px-2.5 py-1 text-[12px]' : 'px-3 py-1.5 text-[13px]'} ${
             value === o.value ? 'bg-surface text-ink shadow-[0_1px_2px_rgba(var(--sh),calc(0.08*var(--sh-k)))] ring-1 ring-line' : 'text-muted hover:text-ink'

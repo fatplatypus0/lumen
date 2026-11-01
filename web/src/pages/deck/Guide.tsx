@@ -27,11 +27,16 @@ export default function Guide() {
   const [editing, setEditing] = useState<string | null>(null);
 
   useEffect(() => {
-    api<Doc[]>(`/decks/${deck.id}/docs`).then((d) => {
-      setDocs(d);
-      setActiveId(d[0]?.id ?? null);
-    });
-  }, [deck.id]);
+    api<Doc[]>(`/decks/${deck.id}/docs`)
+      .then((d) => {
+        setDocs(d);
+        setActiveId(d[0]?.id ?? null);
+      })
+      .catch((e) => {
+        setDocs([]); // show the page instead of an endless spinner
+        toast((e as Error).message, 'err');
+      });
+  }, [deck.id, toast]);
 
   const active = docs?.find((d) => d.id === activeId) ?? null;
   const toc = useMemo(() => (active ? [...active.content.matchAll(/^## (.+)$/gm)].map((m) => m[1].replace(/[*_`]/g, '')) : []), [active]);

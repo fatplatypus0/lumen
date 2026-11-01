@@ -6,8 +6,10 @@ import { paths } from '../paths';
 import { Button, Cover, Loading, Meter, Spinner, btn, useToast } from '../components/ui';
 import { stashFiles } from '../components/UploadList';
 import { DownloadBackup, RestoreBackup } from '../components/Backup';
+import { useTitle } from '../title';
 
 export default function Library() {
+  useTitle('Library');
   const [decks, setDecks] = useState<DeckSummary[] | null>(null);
 
   useEffect(() => {

@@ -5,8 +5,10 @@ import { upload, type DeckSummary } from '../api';
 import { paths } from '../paths';
 import { Button } from '../components/ui';
 import { UploadList, appendUploads, useUploads } from '../components/UploadList';
+import { useTitle } from '../title';
 
 export default function NewDeck() {
+  useTitle('New deck');
   const nav = useNavigate();
   const uploads = useUploads();
   const [title, setTitle] = useState('');

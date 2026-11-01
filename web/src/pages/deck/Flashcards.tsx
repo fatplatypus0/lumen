@@ -13,13 +13,19 @@ const STAGES = ['New', 'Learning', 'Reviewing', 'Known', 'Mastered'] as const;
 export default function Flashcards() {
   const { deck, reload } = useDeck();
   const scope = useScopeOptions();
+  const toast = useToast();
   const [tab, setTab] = useState<Tab>('review');
   const [materialId, setMaterialId] = useState(0);
   const [all, setAll] = useState<Flashcard[] | null>(null);
 
   const loadAll = useCallback(async () => {
-    setAll(await api<Flashcard[]>(`/decks/${deck.id}/cards?mode=all${materialId ? `&materialId=${materialId}` : ''}`));
-  }, [deck.id, materialId]);
+    try {
+      setAll(await api<Flashcard[]>(`/decks/${deck.id}/cards?mode=all${materialId ? `&materialId=${materialId}` : ''}`));
+    } catch (e) {
+      setAll((prev) => prev ?? []); // show the page instead of an endless spinner
+      toast((e as Error).message, 'err');
+    }
+  }, [deck.id, materialId, toast]);
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
