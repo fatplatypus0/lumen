@@ -114,9 +114,12 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
         setQueue((q) => {
           if (!q) return q;
           const rest = q.slice(1);
+          if (updated.suspendedAsLeech) return rest; // pulled from rotation, don't requeue
           const soon = new Date(updated.due).getTime() - Date.now() < 15 * 60 * 1000;
           return soon ? [...rest, updated] : rest;
         });
+        if (updated.suspendedAsLeech)
+          toast(`Suspended as a leech: this card failed ${updated.lapses} reviews. Repetition won’t fix it — rewrite the card (Browse → Edit) or relearn the idea, then resume it.`);
         onReviewed();
       } catch (e) {
         toast((e as Error).message, 'err');
@@ -305,6 +308,11 @@ function Browse({ deckId, cards, onChange }: { deckId: number; cards: Flashcard[
                 </div>
                 <div className="flex items-center gap-3 text-[12px]">
                   <Status label={c.stage} className="w-20" />
+                  {c.leech && (
+                    <span className="rounded-full border border-bad/30 bg-bad-bg px-2 py-0.5 text-[11px] font-medium text-bad" title={`Failed ${c.lapses} reviews — rewrite it or relearn the idea`}>
+                      Leech
+                    </span>
+                  )}
                   <span className="flex gap-2 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100">
                     <button
                       className="text-muted hover:text-ink"

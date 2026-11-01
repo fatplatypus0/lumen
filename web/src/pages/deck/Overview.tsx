@@ -202,6 +202,18 @@ export default function Overview() {
         </section>
 
         <div className="space-y-10">
+          {s.questions.mistakes > 0 && (
+            <section className="rounded-xl border border-line bg-surface p-5">
+              <h2 className="font-serif text-[22px]">Clear your error log</h2>
+              <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
+                <b className="num text-ink">{s.questions.mistakes}</b> question{s.questions.mistakes === 1 ? '' : 's'} you got wrong on the last try. Turning errors into corrects is the highest-value
+                practice there is — most people never go back.
+              </p>
+              <Link to={paths.practice(id, { mode: 'mistakes' })} className={`${btn('secondary', 'sm')} mt-3`}>
+                Fix them now
+              </Link>
+            </section>
+          )}
           {s.calibration.n >= 10 && (
             <section className="rounded-xl border border-line bg-surface p-5">
               <h2 className="font-serif text-[22px]">Do you know what you know?</h2>

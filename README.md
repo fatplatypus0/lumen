@@ -89,10 +89,11 @@ To check the fallback logic yourself: run `npx tsx scripts/mock-llm.ts 4010` (a 
   - Interleaves topics.
   - Offers modes (Smart / New / Mistakes), difficulty, file scope, and concept focus.
   - Supports keyboard input (1–4, Enter), an "I was right" override, and reporting bad questions.
-- **Flashcards.** FSRS spaced repetition with interval previews on the rating buttons, a browse/edit/suspend list, custom cards, and a Match game.
+- **Flashcards.** FSRS spaced repetition with interval previews on the rating buttons, a browse/edit/suspend list, custom cards, and a Match game. Cards that keep failing are auto-suspended as **leeches** with a prompt to rewrite them or relearn the idea (repetition alone won't fix a bad card).
 - **Practice tests.** Choose the question count, types, time limit, difficulty and scope. Answers are autosaved, and results come with full explanations.
 - **Study guide / summary.** Markdown with page citations. Edit, copy, download as .md, or print to PDF.
-- **Overview.** Mastery ring (retention-adjusted), per-concept progress, predicted recall now vs. exam day, confidence calibration ("do you know what you know?"), streaks, 7-day accuracy, and an exam-date planner with a daily target.
+- **Overview.** Mastery ring (retention-adjusted), per-concept progress, predicted recall now vs. exam day, confidence calibration ("do you know what you know?"), an **error log** ("clear your mistakes" one-click practice), streaks, 7-day accuracy, and an exam-date planner with a daily target.
+- **Library daily plan.** The home page totals what's due today across every deck — flashcards and Savant chapter reviews — with per-deck due counts and exam countdowns, so the day starts with retrieval, not re-reading.
 
 ## Stack
 
