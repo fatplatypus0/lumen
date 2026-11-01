@@ -5,6 +5,7 @@ import { Check, X } from 'lucide-react';
 import { api, isBusy, pct } from '../../api';
 import { paths } from '../../paths';
 import { Info, Meter, Status, btn } from '../../components/ui';
+import { useCountUp } from '../../motion';
 import { useDeck } from './DeckLayout';
 
 interface HistoryItem {
@@ -18,6 +19,7 @@ export default function Overview() {
   const { deck, reload } = useDeck();
   const s = deck.stats;
   const id = deck.id;
+  const masteryShown = useCountUp(Math.round(s.mastery * 100));
   const [history, setHistory] = useState<HistoryItem[]>([]);
   useEffect(() => {
     api<HistoryItem[]>(`/decks/${id}/history`)
@@ -81,7 +83,7 @@ export default function Overview() {
           </div>
           <div className="mt-2 flex flex-wrap items-end gap-x-6 gap-y-2">
             <div className="num font-serif text-[76px] font-[400] leading-[0.9] tracking-[-0.03em]">
-              {Math.round(s.mastery * 100)}
+              {masteryShown}
               <span className="text-[40px] text-faint">%</span>
             </div>
             <div className="max-w-md pb-1.5">
@@ -127,7 +129,7 @@ export default function Overview() {
         </section>
 
         {/* exam */}
-        <aside className="rounded-xl border border-line bg-surface p-5">
+        <aside className="rounded-xl border border-line bg-surface p-5 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="eyebrow">Exam date</span>
             {deck.exam_date && (
@@ -174,7 +176,7 @@ export default function Overview() {
           <div key={label} className={`px-5 py-5 ${i % 2 ? 'border-l border-line' : ''} ${i >= 2 ? 'border-t border-line md:border-t-0' : ''} ${i === 2 ? 'md:border-l' : ''}`}>
             <div className="eyebrow">{label}</div>
             <div className="mt-2 flex items-baseline gap-1.5">
-              <span className="num text-[26px] font-semibold tracking-[-0.01em]">{value}</span>
+              <span className="num font-serif text-[28px] font-[500] leading-none tracking-[-0.015em]">{value}</span>
               {unit && <span className="text-[12.5px] text-muted">{unit}</span>}
             </div>
           </div>
@@ -240,7 +242,7 @@ export default function Overview() {
 
         <div className="space-y-10">
           {s.questions.mistakes > 0 && (
-            <section className="rounded-xl border border-line bg-surface p-5">
+            <section className="rounded-xl border border-line bg-surface p-5 shadow-xs">
               <h2 className="font-serif text-[22px]">Clear your error log</h2>
               <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
                 <b className="num text-ink">{s.questions.mistakes}</b> question{s.questions.mistakes === 1 ? '' : 's'} you got wrong on the last try. Turning errors into corrects is the highest-value
@@ -252,7 +254,7 @@ export default function Overview() {
             </section>
           )}
           {s.calibration.n >= 10 && (
-            <section className="rounded-xl border border-line bg-surface p-5">
+            <section className="rounded-xl border border-line bg-surface p-5 shadow-xs">
               <h2 className="font-serif text-[22px]">Do you know what you know?</h2>
               <p className="mt-1 text-[12.5px] leading-relaxed text-muted">From {s.calibration.n} confidence-rated answers in Savant Mode.</p>
               <dl className="mt-4 space-y-3">
@@ -344,7 +346,7 @@ function OnboardCard({ show, deckId }: { show: boolean; deckId: number }) {
     }
   };
   return (
-    <div className="relative mb-8 rounded-xl border border-line bg-surface p-5 md:p-6">
+    <div className="relative mb-8 rounded-xl border border-line bg-surface p-5 shadow-xs md:p-6">
       <button type="button" onClick={dismiss} aria-label="Dismiss" className="absolute right-3 top-3 rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink">
         <X className="size-4" />
       </button>

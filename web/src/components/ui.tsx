@@ -1,17 +1,20 @@
 import type * as React from 'react';
-import { cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { X, Loader2 } from 'lucide-react';
 
 // ---------------------------------------------------------------- Button
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'mark';
 const V: Record<Variant, string> = {
-  primary: 'bg-ink text-on-ink hover:bg-ink-2 disabled:bg-ink/40',
-  secondary: 'bg-surface text-ink border border-line-strong hover:bg-sunk hover:border-faint',
+  primary: 'bg-ink text-on-ink shadow-xs hover:bg-ink-2 disabled:bg-ink/40 disabled:shadow-none',
+  secondary: 'bg-surface text-ink border border-line-strong shadow-xs hover:bg-sunk hover:border-faint disabled:shadow-none',
   ghost: 'text-ink-2 hover:bg-sunk hover:text-ink',
   danger: 'text-bad hover:bg-bad-bg',
-  mark: 'bg-mark text-ink hover:bg-mark-strong',
+  mark: 'bg-mark text-ink shadow-xs hover:bg-mark-strong disabled:shadow-none',
 };
 const S = { sm: 'h-8 px-2.5 text-[12.5px] gap-1.5', md: 'h-9 px-3.5 text-[13px] gap-2', lg: 'h-11 px-5 text-[14px] gap-2' };
+/** Shared button chrome: color transitions + a subtle press (scale) with a quick return. */
+const BTN_BASE =
+  'inline-flex shrink-0 select-none items-center justify-center rounded-lg font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,transform] duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100';
 
 export function Button({
   variant = 'secondary',
@@ -22,11 +25,7 @@ export function Button({
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: keyof typeof S; loading?: boolean }) {
   return (
-    <button
-      {...rest}
-      disabled={rest.disabled || loading}
-      className={`inline-flex shrink-0 select-none items-center justify-center rounded-lg font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${V[variant]} ${S[size]} ${className}`}
-    >
+    <button {...rest} disabled={rest.disabled || loading} className={`${BTN_BASE} ${V[variant]} ${S[size]} ${className}`}>
       {loading && <Loader2 className="size-3.5 animate-spin" />}
       {children}
     </button>
@@ -34,8 +33,7 @@ export function Button({
 }
 
 /** Same look as Button, for router links / anchors. */
-export const btn = (variant: Variant = 'secondary', size: keyof typeof S = 'md', extra = '') =>
-  `inline-flex shrink-0 select-none items-center justify-center rounded-lg font-medium whitespace-nowrap transition-colors ${V[variant]} ${S[size]} ${extra}`;
+export const btn = (variant: Variant = 'secondary', size: keyof typeof S = 'md', extra = '') => `${BTN_BASE} ${V[variant]} ${S[size]} ${extra}`;
 
 export const Spinner = ({ className = 'size-4' }: { className?: string }) => <Loader2 className={`animate-spin text-muted ${className}`} />;
 
@@ -65,10 +63,16 @@ export function Meter({
 }) {
   const c = tone === 'good' ? 'bg-good' : tone === 'mark' ? 'bg-mark-strong' : 'bg-ink';
   const pct = Math.max(0, Math.min(1, value || 0)) * 100;
+  // Render at 0 for one frame so the bar visibly fills to its value on mount.
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => setArmed(true));
+    return () => cancelAnimationFrame(raf);
+  }, []);
   const aria = label ? ({ role: 'progressbar', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(pct) } as const) : ({ 'aria-hidden': true } as const);
   return (
     <div {...aria} className={`w-full overflow-hidden rounded-full bg-sunk ${height} ${className}`}>
-      <div className={`h-full rounded-full transition-[width] duration-500 ${c}`} style={{ width: `${pct}%` }} />
+      <div className={`h-full rounded-full transition-[width] duration-500 ease-out ${c}`} style={{ width: `${armed ? pct : 0}%` }} />
     </div>
   );
 }
@@ -169,7 +173,7 @@ export function Modal({ open, onClose, title, children, size = 'md' }: { open: b
       <div
         ref={panelRef}
         tabIndex={-1}
-        className={`rise flex max-h-[92vh] w-full flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-[0_24px_64px_-12px_rgba(var(--sh),calc(0.25*var(--sh-k)))] outline-none ${size === 'xl' ? 'max-w-6xl' : 'max-w-lg'}`}
+        className={`rise flex max-h-[92vh] w-full flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-lg outline-none ${size === 'xl' ? 'max-w-6xl' : 'max-w-lg'}`}
         onMouseDown={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -226,11 +230,7 @@ export function Menu({ trigger, items }: { trigger: ReactNode; items: { label: s
     <div className="relative" ref={ref}>
       <div onClick={() => setOpen(!open)}>{triggerNode}</div>
       {open && (
-        <div
-          ref={listRef}
-          role="menu"
-          className="rise absolute right-0 z-40 mt-1 min-w-44 rounded-lg border border-line bg-surface p-1 shadow-[0_12px_32px_-8px_rgba(var(--sh),calc(0.2*var(--sh-k)))]"
-        >
+        <div ref={listRef} role="menu" className="rise absolute right-0 z-40 mt-1 min-w-44 rounded-lg border border-line bg-surface p-1 shadow-md">
           {items.map((it) => (
             <button
               key={it.label}
@@ -427,16 +427,36 @@ export function Segmented<T extends string>({
   size?: 'sm' | 'md';
   label?: string;
 }) {
+  // The raised "active" chip is a single thumb that slides between segments.
+  const wrap = useRef<HTMLDivElement>(null);
+  const [thumb, setThumb] = useState<{ left: number; width: number } | null>(null);
+  const idx = options.findIndex((o) => o.value === value);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = wrap.current?.querySelectorAll('button')[idx];
+      setThumb(el ? { left: (el as HTMLElement).offsetLeft, width: (el as HTMLElement).offsetWidth } : null);
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [idx, options.length, size]);
   return (
-    <div role="group" aria-label={label} className="inline-flex rounded-lg border border-line bg-sunk/70 p-0.5">
+    <div ref={wrap} role="group" aria-label={label} className="relative inline-flex rounded-lg border border-line bg-sunk/70 p-0.5">
+      {thumb && (
+        <span
+          aria-hidden
+          className="absolute top-0.5 bottom-0.5 rounded-[6px] bg-surface ring-1 ring-line transition-[left,width] duration-200 ease-out"
+          style={{ left: thumb.left, width: thumb.width, boxShadow: 'var(--shadow-xs)' }}
+        />
+      )}
       {options.map((o) => (
         <button
           key={o.value}
           type="button"
           aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
-          className={`rounded-[6px] font-medium transition ${size === 'sm' ? 'px-2.5 py-1 text-[12px]' : 'px-3 py-1.5 text-[13px]'} ${
-            value === o.value ? 'bg-surface text-ink shadow-[0_1px_2px_rgba(var(--sh),calc(0.08*var(--sh-k)))] ring-1 ring-line' : 'text-muted hover:text-ink'
+          className={`relative z-[1] rounded-[6px] font-medium transition-colors ${size === 'sm' ? 'px-2.5 py-1 text-[12px]' : 'px-3 py-1.5 text-[13px]'} ${
+            value === o.value ? 'text-ink' : 'text-muted hover:text-ink'
           }`}
         >
           {o.label}
@@ -499,7 +519,7 @@ export function Info({ children, label = 'What does this mean?' }: { children: R
       {open && (
         <span
           role="note"
-          className="rise absolute left-1/2 top-[26px] z-40 w-64 -translate-x-1/2 rounded-lg border border-line bg-surface p-3 text-left text-[12.5px] font-normal normal-case leading-relaxed tracking-normal text-ink-2 shadow-[0_12px_32px_-8px_rgba(var(--sh),calc(0.2*var(--sh-k)))]"
+          className="rise absolute left-1/2 top-[26px] z-40 w-64 -translate-x-1/2 rounded-lg border border-line bg-surface p-3 text-left text-[12.5px] font-normal normal-case leading-relaxed tracking-normal text-ink-2 shadow-md"
         >
           {children}
         </span>

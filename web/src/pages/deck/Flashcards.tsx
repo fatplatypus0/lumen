@@ -219,7 +219,7 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
 
       <div className="flip cursor-pointer select-none" onClick={() => setFlipped((f) => !f)}>
         <div className={`flip-inner relative h-[340px] ${flipped ? 'flipped' : ''}`}>
-          <div className="flip-face absolute inset-0 flex flex-col rounded-xl border border-line bg-surface p-8 shadow-[0_1px_2px_rgba(var(--sh),calc(0.04*var(--sh-k))),0_12px_32px_-12px_rgba(var(--sh),calc(0.12*var(--sh-k)))]">
+          <div className="flip-face absolute inset-0 flex flex-col rounded-xl border border-line bg-surface p-8 shadow-md">
             <span className="eyebrow">Term</span>
             <div className="flex flex-1 items-center justify-center text-center font-serif text-[32px] font-[430] leading-tight tracking-[-0.01em]">
               <span>
@@ -230,7 +230,7 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
               Click or press <span className="kbd">Space</span> to flip
             </span>
           </div>
-          <div className="flip-face flip-back absolute inset-0 flex flex-col rounded-xl border border-line bg-surface p-8 shadow-[0_1px_2px_rgba(var(--sh),calc(0.04*var(--sh-k))),0_12px_32px_-12px_rgba(var(--sh),calc(0.12*var(--sh-k)))]">
+          <div className="flip-face flip-back absolute inset-0 flex flex-col rounded-xl border border-line bg-surface p-8 shadow-md">
             <div className="flex items-center justify-between">
               <span className="eyebrow">
                 <Rich text={card.front} />

@@ -6,6 +6,7 @@ import { paths } from '../../paths';
 import { Button, Loading, Segmented, btn, useToast, ask } from '../../components/ui';
 import { QuestionView, isAnswered } from '../../components/QuestionView';
 import { useDeck } from './DeckLayout';
+import { useCountUp, useMainScrolled } from '../../motion';
 
 export default function TestTake() {
   const { testId } = useParams();
@@ -20,6 +21,9 @@ export default function TestTake() {
   const [navOpen, setNavOpen] = useState(false);
   const sent = useRef(false);
   const key = `lumen-test-${testId}`;
+  // Hooks must run unconditionally (before the early returns below).
+  const scoreShown = useCountUp(Math.round(test?.score ?? 0), 900);
+  const scrolled = useMainScrolled();
 
   useEffect(() => {
     api<Test>(`/tests/${testId}`)
@@ -119,7 +123,7 @@ export default function TestTake() {
           <div>
             <div className="eyebrow">Score</div>
             <div className={`num mt-1 font-serif text-[80px] leading-[0.9] tracking-[-0.03em] ${score >= 80 ? 'text-good' : score >= 60 ? 'text-ink' : 'text-bad'}`}>
-              {Math.round(score)}
+              {scoreShown}
               <span className="text-[40px] text-faint">%</span>
             </div>
           </div>
@@ -193,7 +197,7 @@ export default function TestTake() {
   };
   return (
     <div>
-      <div className="sticky top-0 z-20 border-b border-line bg-paper/95 backdrop-blur">
+      <div className={`sticky top-0 z-20 border-b border-line bg-paper/95 backdrop-blur transition-shadow duration-300 ${scrolled ? 'shadow-sm' : ''}`}>
         <div className="mx-auto flex max-w-[760px] items-center gap-3 px-5 py-3 sm:gap-4">
           <span className="num text-[13px] text-ink-2">
             <span className="font-semibold text-ink">{answered}</span> of {test.questions.length} answered

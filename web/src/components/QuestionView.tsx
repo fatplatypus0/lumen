@@ -45,6 +45,7 @@ export function QuestionView({
   onReport,
   number,
   size = 'lg',
+  animate = false,
 }: {
   q: Question;
   deckId: number;
@@ -55,6 +56,9 @@ export function QuestionView({
   onReport?: () => void;
   number?: number;
   size?: 'lg' | 'md';
+  /** Play reveal theater (shake on a wrong pick, checks that draw in). Practice turns this
+   *  on; review surfaces that reveal many questions at once leave it off. */
+  animate?: boolean;
 }) {
   const locked = !!reveal;
 
@@ -150,11 +154,22 @@ export function QuestionView({
       ) : (
         <div className={`mt-6 ${q.type === 'tf' ? 'grid grid-cols-2 gap-2.5' : 'space-y-2'}`}>
           {options.map((o) => (
-            <button key={o.key} disabled={locked} onClick={o.pick} className={`flex w-full items-start gap-3.5 rounded-lg border px-4 py-3 text-left transition disabled:cursor-default ${ROW[o.st]}`}>
+            <button
+              key={o.key}
+              disabled={locked}
+              onClick={o.pick}
+              className={`flex w-full items-start gap-3.5 rounded-lg border px-4 py-3 text-left transition disabled:cursor-default ${ROW[o.st]} ${animate && o.st === 'wrong' ? 'shake' : ''}`}
+            >
               <span
                 className={`mt-px flex size-[22px] shrink-0 items-center justify-center border font-mono text-[11px] font-medium ${q.type === 'multi' ? 'rounded-[5px]' : 'rounded-full'} ${KEY[o.st]}`}
               >
-                {o.st === 'correct' || o.st === 'missed' ? <Check className="size-3" strokeWidth={3} /> : o.st === 'wrong' ? <X className="size-3" strokeWidth={3} /> : o.key}
+                {o.st === 'correct' || o.st === 'missed' ? (
+                  <Check className={`size-3 ${animate ? 'draw-check' : ''}`} strokeWidth={3} />
+                ) : o.st === 'wrong' ? (
+                  <X className="size-3" strokeWidth={3} />
+                ) : (
+                  o.key
+                )}
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-[15px] leading-snug text-ink">
@@ -203,7 +218,7 @@ export function Feedback({ reveal, deckId, onOverride }: { reveal: Reveal; deckI
       )}
 
       {src.material && (src.quote || src.page) && (
-        <figure className="mt-5 rounded-lg bg-paper px-4 py-3.5">
+        <figure className="mt-5 rounded-lg border border-line border-l-2 border-l-mark-strong bg-surface px-4 py-3.5 shadow-xs">
           {src.quote && (
             <blockquote className="font-serif text-[15.5px] italic leading-relaxed text-ink-2">
               “<span className="hl not-italic">{src.quote}</span>”

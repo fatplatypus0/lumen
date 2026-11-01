@@ -117,7 +117,7 @@ export default function Savant() {
             Give Savant a chapter. It breaks the chapter into subtopics, teaches each one, and quizzes you until you’ve got every point right. Then the next one unlocks.
           </p>
 
-          <ol className="mt-7 grid gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-5">
+          <ol className="mt-7 grid gap-px overflow-hidden rounded-xl border border-line bg-line shadow-xs sm:grid-cols-5">
             {LOOP.map((s, i) => (
               <li key={s.k} className="bg-surface p-4">
                 <div className="num font-mono text-[11px] text-faint">0{i + 1}</div>

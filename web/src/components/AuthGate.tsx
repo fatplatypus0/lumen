@@ -70,7 +70,7 @@ function Screen({ title, children }: { title: string; children: ReactNode }) {
           <LogoMark className="h-[44px] w-auto" />
           <div className="mt-3 font-serif text-[30px] font-medium tracking-[-0.015em]">Lumen</div>
         </div>
-        <div className="rounded-xl border border-line bg-surface p-6 shadow-[0_18px_48px_-20px_rgba(var(--sh),calc(0.22*var(--sh-k)))]">
+        <div className="rounded-xl border border-line bg-surface p-6 shadow-md">
           <h1 className="text-[15px] font-semibold">{title}</h1>
           <div className="mt-2">{children}</div>
         </div>

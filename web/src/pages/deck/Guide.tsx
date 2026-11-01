@@ -138,13 +138,13 @@ export default function Guide() {
         {docs === null ? (
           <Loading />
         ) : !active ? (
-          <div className="rounded-xl border border-line bg-surface">
+          <div className="rounded-xl border border-line bg-surface shadow-xs">
             <Empty title="No study guide yet">
               {canGenerate ? 'Generate a guide with key terms, the main concepts and self-test questions — every point cited to its page.' : 'Your sources are still being processed.'}
             </Empty>
           </div>
         ) : (
-          <article className="print-plain rounded-xl border border-line bg-surface">
+          <article className="print-plain rounded-xl border border-line bg-surface shadow-xs">
             <div className="no-print flex h-12 items-center gap-1 border-b border-line px-4">
               {editing === null ? (
                 <>

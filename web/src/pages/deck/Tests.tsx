@@ -62,7 +62,7 @@ export default function Tests() {
 
         <button
           type="button"
-          className="mt-5 block w-full rounded-xl border border-line bg-surface p-4 text-left transition hover:border-line-strong"
+          className="mt-5 block w-full rounded-xl border border-line bg-surface p-4 text-left shadow-xs transition hover:border-line-strong"
           onClick={() => {
             // Cumulative final: everything, every type, every source, timed — chapters you studied weeks ago included.
             setCount(Math.max(1, Math.min(60, available)));

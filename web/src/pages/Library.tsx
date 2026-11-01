@@ -74,7 +74,7 @@ export default function Library() {
         </div>
       </div>
       {session.backups && decks.length === 1 && decks[0].title.endsWith('— Sample') && (
-        <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-surface px-5 py-4">
+        <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-surface px-5 py-4 shadow-xs">
           <p className="min-w-0 flex-1 text-[13.5px] leading-relaxed text-ink-2">
             <b className="text-ink">Missing your decks?</b> The preview resets sometimes. If you downloaded a backup, restore it and everything comes back.
           </p>
@@ -82,7 +82,7 @@ export default function Library() {
         </div>
       )}
 
-      <div className="mt-8 overflow-hidden rounded-xl border border-line bg-surface">
+      <div className="mt-8 overflow-hidden rounded-xl border border-line bg-surface shadow-xs">
         <div className="hidden grid-cols-[1fr_180px_120px_24px] gap-6 border-b border-line px-5 py-2.5 md:grid">
           <span className="eyebrow">Deck</span>
           <span className="eyebrow">Readiness</span>
@@ -150,7 +150,7 @@ function LibrarySkeleton() {
     <div className="mx-auto max-w-5xl px-5 pb-20 pt-10 md:px-8">
       <h1 className="title">Library</h1>
       <Skeleton className="mt-3 h-4 w-56" />
-      <div className="mt-8 overflow-hidden rounded-xl border border-line bg-surface">
+      <div className="mt-8 overflow-hidden rounded-xl border border-line bg-surface shadow-xs">
         <div className="hidden grid-cols-[1fr_180px_120px_24px] gap-6 border-b border-line px-5 py-2.5 md:grid">
           <span className="eyebrow">Deck</span>
           <span className="eyebrow">Readiness</span>
