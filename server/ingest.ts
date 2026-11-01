@@ -5,6 +5,7 @@ import { bg, jobClock, STALE_MS } from './bg.ts';
 import { extractPdfPages } from './pdf.ts';
 import { aiEnabled, AllProvidersFailedError, FatalLlmError } from './llm.ts';
 import { generateFromChunkAI, generateMoreAI } from './ai.ts';
+import { chunkKey, getCachedGen, putCachedGen } from './gen-cache.ts';
 import { generateOffline } from './heuristic.ts';
 import { storeGenerated } from './store.ts';
 import type { PageText } from './types.ts';
@@ -115,7 +116,13 @@ function textToPages(text: string): string[] {
   return pages.length ? pages : [text];
 }
 
-function makeChunks(pages: PageText[], target = 6000, maxPages = 4): PageText[][] {
+/**
+ * Group pages into generation chunks. Modern models handle large contexts easily, so chunks
+ * are sized for coherence (whole sections, cross-page questions) and for fewer requests —
+ * requests/day is the binding limit on free LLM tiers, not tokens. ~18k chars ≈ 4.5k tokens,
+ * comfortably inside even small (16k-context) models.
+ */
+export function makeChunks(pages: PageText[], target = 18000, maxPages = 12): PageText[][] {
   const chunks: PageText[][] = [];
   let cur: PageText[] = [];
   let len = 0;
@@ -202,7 +209,10 @@ async function processMaterial(id: number) {
       if (fatal) return;
       try {
         const known = (db.prepare('SELECT name FROM concepts WHERE deck_id = ?').all(m.deck_id) as { name: string }[]).map((r) => r.name);
-        let gen: Awaited<ReturnType<typeof generateFromChunkAI>> | null = null;
+        // Identical content generated before (retry, re-upload, sample deck)? Reuse it — no LLM call.
+        const cacheKey = chunkKey(deck.title, chunk);
+        let gen: Awaited<ReturnType<typeof generateFromChunkAI>> | null = getCachedGen(cacheKey);
+        const fromCache = !!gen;
         for (let attempt = 0; !gen; attempt++) {
           try {
             gen = await generateFromChunkAI(chunk, deck.title, known);
@@ -219,6 +229,7 @@ async function processMaterial(id: number) {
             throw e;
           }
         }
+        if (!fromCache) putCachedGen(cacheKey, gen);
         storeGenerated(m.deck_id, id, gen);
         ok++;
       } catch (e) {

@@ -11,6 +11,13 @@ You teach ONLY from the source text the user provides, accurately and clearly, f
 You always respond with a single valid JSON object and nothing else.
 ${MATH_STYLE_JSON}`;
 
+/**
+ * The shared source prefix. Lesson and question calls for the same pages render it
+ * identically (and first), so providers with implicit prompt caching (e.g. Gemini)
+ * serve the repeated source text from cache instead of charging full quota for it.
+ */
+export const sourceBlock = (pages: PageText[], maxChars = 40000) => `SOURCE TEXT:\n${renderPages(pages, maxChars)}\n\n`;
+
 const s = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 const n = (v: unknown, lo: number, hi: number, d: number) => {
   const x = typeof v === 'number' ? v : parseInt(String(v), 10);
@@ -120,13 +127,12 @@ export async function lessonAI(
   targetPoints: number,
 ): Promise<LessonResult> {
   const pageNos = pages.map((p) => p.page_no);
-  const user = `CHAPTER: "${ctx.chapter}"
-SUBTOPIC ${ctx.index + 1} of ${ctx.total}: "${ctx.title}"
+  // The source block comes first and is rendered identically to the question call for the same
+  // pages, so providers with implicit prompt caching reuse the (large) shared prefix.
+  const user = `${sourceBlock(pages)}CHAPTER: "${ctx.chapter}"
+SUBTOPIC ${ctx.index + 1} of ${ctx.total} (the source text above covers ONLY this subtopic): "${ctx.title}"
 Earlier subtopics (already learned; you may refer back briefly): ${ctx.before.join('; ') || 'none'}
 Later subtopics (do NOT teach these yet): ${ctx.after.join('; ') || 'none'}
-
-SOURCE TEXT (this subtopic only):
-${renderPages(pages, 40000)}
 
 Design a COMPLETE lesson for this subtopic. The student will rely on it instead of the textbook, so NOTHING in the source may be left out.
 Work in this order and return JSON with the keys in this order:
@@ -150,9 +156,10 @@ Rules:
 - The summary must cover EVERY inventory item (closely related items may share a line). Each line must contain the actual content (the definition, the equation, the example, the number), not just a topic name. It is not a list of examples: the central definitions and ideas come first. Usually 8-25 lines.
 - About ${targetPoints} points (between ${Math.max(3, targetPoints - 2)} and ${Math.min(15, targetPoints + 2)}). Points must together cover everything important in the source, not overlap, and each be checkable with a question. importance 3 = core idea (definitions, laws, central concepts); importance 1 = a minor detail.
 - 2-12 key terms, 0-4 mistakes. "example" may be null if the content has no sensible example.
-- Use ONLY facts from the source. Never invent numbers, names or claims. Ignore exercises and review questions. Write for a motivated student; be clear, not chatty.`;
+- Use ONLY facts from the source. Never invent numbers, names or claims. Ignore exercises and review questions. Write for a motivated student; be clear, not chatty.
+- Be dense. Every sentence must teach something: no filler, no padding, no restating the source at length.`;
   const { data: raw, provider } = await chatJSONMeta<{ inventory?: unknown[]; points?: unknown[]; lesson?: Record<string, unknown>; summary?: unknown[] }>(SYSTEM, user, {
-    maxTokens: 20000,
+    maxTokens: 14000,
     temperature: 0.3,
     timeoutMs: 180_000,
   });
@@ -218,10 +225,7 @@ function covered(item: string, text: string): boolean {
 // ---------------------------------------------------------------- question variants per point
 export async function variantsAI(pages: PageText[], points: { n: number; text: string }[], perPoint: number, avoidStems: string[] = []): Promise<(GenQuestion & { point: number })[]> {
   const pageNos = pages.map((p) => p.page_no);
-  const user = `SOURCE TEXT:
-${renderPages(pages, 40000)}
-
-LEARNING POINTS:
+  const user = `${sourceBlock(pages)}LEARNING POINTS:
 ${points.map((p) => `${p.n}. ${p.text}`).join('\n')}
 
 For EACH learning point write ${perPoint} different questions that each test that point on its own (so a student who gets all of them right has clearly learned it).
@@ -231,14 +235,14 @@ ${
   avoidStems.length
     ? `Do not repeat or rephrase these existing questions:\n${avoidStems
         .slice(0, 30)
-        .map((x) => `- ${x}`)
+        .map((x) => `- ${x.split(/\s+/).slice(0, 12).join(' ')}`)
         .join('\n')}\n`
     : ''
 }
 Return JSON: { "questions": [ { "point": 1, ...question fields } ] }
 ${QUESTION_SPEC}
 Additional rule: "point" is the number of the learning point the question tests.`;
-  const { data: raw } = await chatJSONMeta<{ questions?: unknown[] }>(SYSTEM, user, { maxTokens: 24000, temperature: 0.5, timeoutMs: 180_000 });
+  const { data: raw } = await chatJSONMeta<{ questions?: unknown[] }>(SYSTEM, user, { maxTokens: 16000, temperature: 0.5, timeoutMs: 180_000 });
   const valid = new Set(points.map((p) => p.n));
   const out: (GenQuestion & { point: number })[] = [];
   for (const q of Array.isArray(raw.questions) ? raw.questions : []) {
@@ -258,9 +262,7 @@ export async function integrationAI(
   pairs: { n: number; a: { label: string; text: string }; b: { label: string; text: string } }[],
 ): Promise<(GenQuestion & { pair: number })[]> {
   const pageNos = pages.map((p) => p.page_no);
-  const user = `CHAPTER: "${chapter}"
-SOURCE TEXT:
-${renderPages(pages, 40000)}
+  const user = `${sourceBlock(pages)}CHAPTER: "${chapter}"
 
 PAIRS OF LEARNING POINTS from DIFFERENT subtopics of this chapter:
 ${pairs.map((p) => `${p.n}. (A) [${p.a.label}] ${p.a.text}\n   (B) [${p.b.label}] ${p.b.text}`).join('\n')}

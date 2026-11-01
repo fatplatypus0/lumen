@@ -6,6 +6,9 @@ You create accurate, unambiguous study material grounded ONLY in the source text
 You always respond with a single valid JSON object and nothing else.
 ${MATH_STYLE_JSON}`;
 
+/** Bump when generation prompts change in a way that affects output — it invalidates the gen cache. */
+export const GEN_PROMPT_VERSION = 2;
+
 export function renderPages(pages: PageText[], maxChars = 14000): string {
   let out = '';
   for (const p of pages) {
@@ -29,7 +32,7 @@ export const QUESTION_SPEC = `Each question object:
   "answer": 0                  (mc: index of the single correct option; tf: true/false; short: the expected short answer, 1-5 words),
   "answers": [0, 2]            (multi only: indexes of ALL correct options, at least 2, not all),
   "accept": ["..."]            (short only: other acceptable answers / spellings),
-  "explanation": "1-3 sentences explaining the correct answer",
+  "explanation": "1-2 sentences explaining the correct answer (teach the idea; never restate the question)",
   "option_explanations": ["..."] (mc/multi: one short explanation per option saying why it is right or wrong),
   "page": 12                   (the page number where the answer is supported),
   "quote": "a short verbatim quote (max 25 words) from that page that supports the answer"
@@ -41,23 +44,46 @@ Rules:
 - Mix types (about 50% mc, 20% tf, 15% multi, 15% short) and spread levels 1-5. Include scenario-style questions at levels 3-5.
 - Ignore front matter, tables of contents, copyright pages, indexes and reference lists.`;
 
-export async function generateFromChunkAI(pages: PageText[], deckTitle: string, knownConcepts: string[]): Promise<GenResult> {
-  const user = `Deck: "${deckTitle}"
-Already known concepts in this deck (reuse these names when relevant): ${knownConcepts.slice(0, 60).join('; ') || 'none'}
+/** How much material to ask for, scaled to how much source text the chunk actually holds. */
+export function chunkTargets(pages: PageText[]) {
+  const chars = pages.reduce((n, p) => n + p.text.length, 0);
+  const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(v)));
+  return {
+    chars,
+    concepts: { lo: 2, hi: clamp(chars / 2500, 6, 12) },
+    cards: { lo: clamp(chars / 1800, 4, 14), hi: clamp(chars / 800, 12, 24) },
+    questions: { lo: clamp(chars / 900, 8, 20), hi: clamp(chars / 500, 14, 28) },
+  };
+}
 
-SOURCE TEXT:
-${renderPages(pages)}
-
-Create study material for the source text above. Return JSON:
+/**
+ * Static instructions and the source come first; everything that varies between calls
+ * (deck title, known concepts, counts) comes last. Identical prefixes let providers with
+ * implicit prompt caching (e.g. Gemini) serve the repeated part from cache.
+ */
+export function buildChunkPrompt(pages: PageText[], deckTitle: string, knownConcepts: string[]): string {
+  const t = chunkTargets(pages);
+  return `Create study material grounded ONLY in the source text below. Return JSON:
 {
-  "concepts": [ { "name": "short concept name", "summary": "1-2 sentence summary", "importance": 1-5, "page": 12 } ]   (2-6 concepts),
-  "flashcards": [ { "front": "term or question", "back": "concise answer/definition", "concept": "concept name", "page": 12 } ]   (4-12 cards),
-  "questions": [ ... ]   (8-14 questions)
+  "concepts": [ { "name": "short concept name", "summary": "1-2 sentence summary", "importance": 1-5, "page": 12 } ],
+  "flashcards": [ { "front": "term or question", "back": "concise answer/definition", "concept": "concept name", "page": 12 } ],
+  "questions": [ ... ]
 }
 ${QUESTION_SPEC}
-If the text has no real study content (e.g. it is a table of contents), return empty arrays.`;
-  const raw = await chatJSON<{ concepts?: unknown[]; flashcards?: unknown[]; questions?: unknown[] }>(SYSTEM, user, {
-    maxTokens: 6000,
+If the text has no real study content (e.g. it is a table of contents), return empty arrays.
+
+SOURCE TEXT:
+${renderPages(pages, 20000)}
+
+Deck: "${deckTitle}"
+Already known concepts in this deck (reuse these names when relevant): ${knownConcepts.slice(0, 60).join('; ') || 'none'}
+For this chunk write ${t.concepts.lo}-${t.concepts.hi} concepts, ${t.cards.lo}-${t.cards.hi} flashcards and ${t.questions.lo}-${t.questions.hi} questions.`;
+}
+
+export async function generateFromChunkAI(pages: PageText[], deckTitle: string, knownConcepts: string[]): Promise<GenResult> {
+  const { chars } = chunkTargets(pages);
+  const raw = await chatJSON<{ concepts?: unknown[]; flashcards?: unknown[]; questions?: unknown[] }>(SYSTEM, buildChunkPrompt(pages, deckTitle, knownConcepts), {
+    maxTokens: Math.min(12000, Math.max(6000, 2500 + Math.round(chars / 2))), // larger chunks earn a larger output budget
     temperature: 0.5,
   });
   const pageNos = pages.map((p) => p.page_no);
@@ -69,7 +95,12 @@ If the text has no real study content (e.g. it is a table of contents), return e
 }
 
 export async function generateMoreAI(pages: PageText[], focusConcepts: string[], existingStems: string[], level?: number): Promise<GenQuestion[]> {
-  const user = `SOURCE TEXT:
+  // Static spec + source first, variable focus/avoid-lists last (prompt-cache friendly).
+  const user = `Write NEW questions grounded ONLY in the source text below.
+Return JSON: { "questions": [ ... ] }
+${QUESTION_SPEC}
+
+SOURCE TEXT:
 ${renderPages(pages)}
 
 Write 8 NEW questions that focus on these concepts: ${focusConcepts.join('; ') || 'the most important ideas'}.
@@ -78,12 +109,9 @@ They must test different facts or angles than these existing questions (do not r
 ${
   existingStems
     .slice(0, 40)
-    .map((s) => `- ${s}`)
+    .map((s) => `- ${s.split(/\s+/).slice(0, 12).join(' ')}`)
     .join('\n') || '- (none)'
-}
-
-Return JSON: { "questions": [ ... ] }
-${QUESTION_SPEC}`;
+}`;
   const raw = await chatJSON<{ questions?: unknown[] }>(SYSTEM, user, { maxTokens: 5000, temperature: 0.7 });
   const pageNos = pages.map((p) => p.page_no);
   return (raw.questions ?? []).map((q) => normalizeQuestion(q, pageNos)).filter(Boolean) as GenQuestion[];
@@ -105,11 +133,13 @@ export async function generateDocAI(kind: 'guide' | 'summary', title: string, pa
 ## Self-check (6-10 questions), then a separate "Answers" list
 ${cite}`
       : `Write a concise but complete summary titled "Summary: ${title}". Use short sections with headings and bullet points covering every important idea in order. ${cite}`;
+  // Source first: a guide and a summary of the same material share their (large) prompt prefix.
   const user = `SOURCE TEXT:
 ${renderPages(pages, 48000)}
 
 ${task}
 ${instructions ? `\nStudent's extra instructions (follow them): ${instructions}` : ''}
+Be dense: every sentence must carry content — no filler, no padding.
 Respond with Markdown only (no code fences).`;
   const md = await chat(sys, user, { maxTokens: 6000, temperature: 0.4, timeoutMs: 180_000 });
   return md

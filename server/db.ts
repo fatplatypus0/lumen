@@ -154,6 +154,14 @@ CREATE TABLE IF NOT EXISTS card_reviews (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- AI generation results keyed by content hash: retries, re-uploads and sample decks reuse
+-- earlier output instead of spending LLM quota again (see gen-cache.ts).
+CREATE TABLE IF NOT EXISTS gen_cache (
+  key TEXT PRIMARY KEY,
+  result TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX IF NOT EXISTS idx_questions_deck ON questions(deck_id, status);
 CREATE INDEX IF NOT EXISTS idx_cards_deck ON cards(deck_id, enabled, due);
 CREATE INDEX IF NOT EXISTS idx_attempts_deck ON attempts(deck_id, created_at);
