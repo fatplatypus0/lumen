@@ -131,7 +131,7 @@ export function LessonStep({ step, ctx }: { step: StepOf<'lesson'>; ctx: Ctx }) 
         }
       />
       {step.testedOut && (
-        <p className="mb-6 rounded-lg bg-paper px-4 py-3 text-[13px] text-ink-2">
+        <p className="mb-6 rounded-lg border border-line bg-surface px-4 py-3 text-[13px] text-ink-2 shadow-xs">
           You missed something in the test-out, so here’s the lesson first. Then you’ll get fresh questions on what you missed.
         </p>
       )}
@@ -216,7 +216,7 @@ export function Section({ s, n, ctx }: { s: StepOf<'lesson'>['lesson']['sections
         </div>
       )}
       {s.why && (
-        <div className="mt-4 rounded-lg border-l-2 border-mark-strong bg-paper px-4 py-3">
+        <div className="mt-4 rounded-lg border border-line border-l-2 border-l-mark-strong bg-surface px-4 py-3 shadow-xs">
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
               <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">Explain it to yourself</div>
@@ -241,7 +241,7 @@ export function Section({ s, n, ctx }: { s: StepOf<'lesson'>['lesson']['sections
 function YourTurn({ yt }: { yt: { prompt: string; answer: string } }) {
   const [revealed, setRevealed] = useState(false);
   return (
-    <div className="mt-4 rounded-lg border-l-2 border-mark-strong bg-paper px-4 py-3">
+    <div className="mt-4 rounded-lg border border-line border-l-2 border-l-mark-strong bg-surface px-4 py-3 shadow-xs">
       <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">Your turn — new scenario</div>
       <div className="mt-1 text-[14px] text-ink">
         <Rich text={yt.prompt} />

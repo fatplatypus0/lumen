@@ -452,7 +452,12 @@ function Match({ deckId, materialId, enough }: { deckId: number; materialId: num
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [finished]);
 
-  if (!enough) return <Empty title="Match needs at least 3 cards">Pair each term with its definition, against the clock.</Empty>;
+  if (!enough)
+    return (
+      <Empty icon={<Layers />} title="Match needs at least 3 cards">
+        Pair each term with its definition, against the clock.
+      </Empty>
+    );
   if (!tiles) return <Loading />;
 
   const click = (t: Tile) => {

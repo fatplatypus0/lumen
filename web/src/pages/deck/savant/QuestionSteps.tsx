@@ -18,7 +18,7 @@ export function PretestStep({ step, ctx }: { step: StepOf<'pretest'>; ctx: Ctx }
     <>
       <TopicHeader ctx={ctx} />
       {step.index === 0 && !a.reveal && (
-        <div className="mb-7 flex flex-wrap items-start gap-4 rounded-xl bg-paper px-5 py-4">
+        <div className="mb-7 flex flex-wrap items-start gap-4 rounded-xl border border-line bg-surface px-5 py-4 shadow-xs">
           <div className="min-w-0 flex-1">
             <div className="text-[14px] font-semibold">Guess first.</div>
             <p className="mt-0.5 max-w-[56ch] text-[13px] leading-snug text-ink-2">
@@ -126,7 +126,7 @@ export function QuestionStep({ step, ctx }: { step: StepOf<'question'>; ctx: Ctx
             </div>
           )}
           {r?.luckyGuess && (
-            <div className="rise rounded-lg bg-paper px-4 py-3 text-[13.5px] text-ink-2">
+            <div className="rise rounded-lg border border-line bg-surface px-4 py-3 text-[13.5px] text-ink-2 shadow-xs">
               <b>Right, but you weren’t sure.</b> This point will come back for a quick check later so it’s solid.
             </div>
           )}

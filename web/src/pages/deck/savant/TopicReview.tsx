@@ -55,7 +55,7 @@ export function TopicReview({ ctx, review }: { ctx: Ctx; review: Review }) {
           ) : null
         }
       />
-      <div className="mb-8 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-line bg-paper px-4 py-3">
+      <div className="mb-8 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-xs">
         <History className="size-4 shrink-0 text-muted" />
         <p className="min-w-0 flex-1 text-[13px] leading-snug text-ink-2">
           <span className="font-semibold text-ink">Looking back at {PHASES[tab].label}.</span>{' '}
