@@ -120,4 +120,10 @@ describe('adaptive scheduler score', () => {
   it('weights importance', () => {
     expect(score({ c_importance: 5, c_theta: -1 })).toBeGreaterThan(score({ c_importance: 1, c_theta: -1 }));
   });
+  it('surfaces forgotten concepts (low retention) ahead of fresh ones', () => {
+    const forgotten = scoreCandidate(base, Infinity, null, rnd, 0.2);
+    const fresh = scoreCandidate(base, Infinity, null, rnd, 0.98);
+    expect(forgotten).toBeGreaterThan(fresh);
+    expect(fresh).toBeCloseTo(scoreCandidate(base, Infinity, null, rnd) + 0.9 * 0.02, 5);
+  });
 });

@@ -68,7 +68,13 @@ export function ChapterMap({ view, ctx }: { view: SavantView; ctx: Ctx }) {
                           {t.points > 0 && t.round > 0 ? ` · ${t.pointsOk}/${t.points} points` : ''}
                         </span>
                       ) : t.status === 'mastered' ? (
-                        `Mastered${t.round > 1 ? ` in ${t.round} rounds` : ''}`
+                        t.verified ? (
+                          <span className="inline-flex items-center gap-1 text-good">
+                            <Check className="size-3" strokeWidth={3} /> Verified on a later day
+                          </span>
+                        ) : (
+                          `Mastered${t.round > 1 ? ` in ${t.round} rounds` : ''} · verify tomorrow`
+                        )
                       ) : (
                         `${pages(t)} · ~${t.questions} questions`
                       )}
@@ -88,7 +94,7 @@ export function ChapterMap({ view, ctx }: { view: SavantView; ctx: Ctx }) {
               </span>
               <div className={`text-[13px] ${finale ? 'font-semibold text-ink' : 'text-muted'}`}>
                 Chapter check
-                <div className="mt-0.5 text-[11.5px] font-normal text-faint">Mixed questions, then reviews after 1 · 3 · 7 days</div>
+                <div className="mt-0.5 text-[11.5px] font-normal text-faint">Mixed questions, then spaced reviews until it sticks</div>
               </div>
             </li>
           </ol>

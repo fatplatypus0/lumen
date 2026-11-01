@@ -115,15 +115,18 @@ export interface Candidate {
 /**
  * Priority of one question for the adaptive drill. Higher = asked sooner.
  * Weak concepts first, cover new material, retry recent mistakes after a gap,
- * aim near 75% predicted success, avoid repeats, interleave concepts.
+ * aim near 75% predicted success, avoid repeats, interleave concepts — and surface
+ * concepts whose predicted retention (`retention`, 0..1 from the forgetting curve)
+ * has decayed, so the drill doubles as spaced review.
  */
-export function scoreCandidate(q: Candidate, minsSinceSeen: number, lastConceptId: number | null | undefined, rnd: () => number = Math.random) {
+export function scoreCandidate(q: Candidate, minsSinceSeen: number, lastConceptId: number | null | undefined, rnd: () => number = Math.random, retention?: number) {
   const theta = q.c_theta ?? 0;
   const attempts = q.c_attempts ?? 0;
   const m = masteryOf(theta, attempts);
   const p = sigmoid(theta - q.difficulty);
   let s = 0;
   s += (1 - m) * 1.2 * ((q.c_importance ?? 3) / 3); // weak concepts first
+  if (retention !== undefined) s += 0.9 * (1 - retention); // forgotten concepts resurface (spaced review)
   if (q.times_seen === 0) s += 0.8; // coverage of new material
   if (q.last_result === 0 && minsSinceSeen > 3) s += 0.9; // retry recent mistakes after a gap
   s += 0.6 * (1 - Math.min(1, Math.abs(p - 0.75) * 2.5)); // desirable difficulty (~75% success)

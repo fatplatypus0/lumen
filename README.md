@@ -78,18 +78,21 @@ To check the fallback logic yourself: run `npx tsx scripts/mock-llm.ts 4010` (a 
   - 2–3 ungraded warm-up guesses, a lesson broken into short steps, and a "write what you remember" recall with a summary.
   - **Mastery rounds** of 5–15 questions depending on the subtopic's size. You keep getting **new** questions on the points you missed until a round has no mistakes; only then does the next subtopic unlock. From the 2nd miss on a point it is explained a different way, and from the 3rd you get easier formats plus a page hint.
   - Sure/not-sure confidence on every answer, earlier subtopics mixed into later rounds, and "test out" if you already know a subtopic.
-  - A final **chapter check** (no hints), a fix-up round, chapter notes saved to Guide, flashcards made from the points you struggled with, and short relearning sessions after **1, 3 and 7 days**.
+  - A final **chapter check** (no hints) with AI-generated **integration questions** that combine points from different subtopics, a fix-up round, chapter notes saved to Guide, and flashcards for every point (struggled ones due immediately).
+  - **Spaced relearning that doesn't stop**: the first review is always the next day (that's what *verifies* same-day mastery — points and subtopics get a "verified" badge only after a correct later-day recall), then gaps of ≈15% of the time left to your exam date, or an expanding 1/3/7/14/30/60-day ladder without one. Relearning questions prefer short-answer recall over recognition.
+  - **Hypercorrection**: miss a question you were *sure* about and that point is re-taught immediately and leads the next review session. A **teach-back** step on the finish screen grades a from-memory explanation of the whole chapter against every learning point.
   - **API only** when an AI provider is set up: if the AI fails (for example a used-up free daily quota), Savant shows the exact reason with Try again, instead of quietly using the offline generator. Each lesson says which model wrote it, and **Rewrite this lesson** rebuilds it from scratch.
   - Why it works this way: [`docs/savant-mode-research.md`](docs/savant-mode-research.md).
-- **Practice.** An adaptive scheduler (Elo-style concept mastery) that:
-  - Targets weak concepts, retries recent mistakes after a gap, and aims for about 75% success.
+- **Practice.** An adaptive scheduler (Elo-style concept mastery × an FSRS-style forgetting curve, `server/memory.ts`) that:
+  - Targets weak concepts, resurfaces concepts whose predicted retention has decayed, retries recent mistakes after a gap, and aims for about 75% success.
+  - Auto-retires questions that students who know the concept keep failing (bad items, not hard material).
   - Interleaves topics.
   - Offers modes (Smart / New / Mistakes), difficulty, file scope, and concept focus.
   - Supports keyboard input (1–4, Enter), an "I was right" override, and reporting bad questions.
 - **Flashcards.** FSRS spaced repetition with interval previews on the rating buttons, a browse/edit/suspend list, custom cards, and a Match game.
 - **Practice tests.** Choose the question count, types, time limit, difficulty and scope. Answers are autosaved, and results come with full explanations.
 - **Study guide / summary.** Markdown with page citations. Edit, copy, download as .md, or print to PDF.
-- **Overview.** Mastery ring, per-concept progress, streaks, 7-day accuracy, and an exam-date planner with a daily target.
+- **Overview.** Mastery ring (retention-adjusted), per-concept progress, predicted recall now vs. exam day, confidence calibration ("do you know what you know?"), streaks, 7-day accuracy, and an exam-date planner with a daily target.
 
 ## Stack
 

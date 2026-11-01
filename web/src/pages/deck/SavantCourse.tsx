@@ -116,6 +116,7 @@ export default function SavantCourse() {
       <div className={showMap ? 'grid gap-10 lg:grid-cols-[250px_minmax(0,1fr)]' : ''}>
         {showMap && <ChapterMap view={view} ctx={ctx} />}
         <main key={stepKey} className="rise min-w-0">
+          <BreakBanner answered={view.answeredToday} />
           {ctx.review && <TopicReview key={ctx.review.topicId} ctx={ctx} review={ctx.review} />}
           <div hidden={!!ctx.review}>
             <StepView step={step} ctx={ctx} view={view} />
@@ -217,4 +218,26 @@ function StepView({ step, ctx, view }: { step: SavantStep; ctx: Ctx; view: Savan
     case 'done':
       return <Done step={step} ctx={ctx} view={view} />;
   }
+}
+
+/**
+ * Session hygiene: learning quality drops sharply in long marathon sessions, and spacing beats
+ * massing — after 40 answered questions in one day, suggest coming back tomorrow (dismissable).
+ */
+function BreakBanner({ answered }: { answered: number }) {
+  const [dismissed, setDismissed] = useState(false);
+  if (answered < 40 || dismissed) return null;
+  return (
+    <div className="mb-6 flex items-start gap-3 rounded-xl border border-line bg-paper px-4 py-3 text-[13px] leading-relaxed">
+      <span aria-hidden className="mt-0.5">
+        ☕
+      </span>
+      <div className="min-w-0 flex-1 text-ink-2">
+        <b>{answered} questions today — a break would do more than more questions.</b> What you learned needs sleep to consolidate, and tomorrow’s review will teach you more than pushing on tonight.
+      </div>
+      <button type="button" className="shrink-0 text-[12px] font-medium text-muted hover:text-ink" onClick={() => setDismissed(true)}>
+        Keep going
+      </button>
+    </div>
+  );
 }

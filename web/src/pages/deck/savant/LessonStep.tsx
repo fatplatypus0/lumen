@@ -59,6 +59,7 @@ export function lessonSegments(L: Lesson, ctx: Ctx): { key: string; node: ReactN
                 <Rich text={L.example.title} />
               </div>
               <div className="prose-doc mt-2 !text-[16px]">{md(L.example.body)}</div>
+              {L.example.your_turn && <YourTurn yt={L.example.your_turn} />}
             </div>
           )}
           {L.mistakes.length > 0 && (
@@ -206,6 +207,14 @@ export function Section({ s, n, ctx }: { s: StepOf<'lesson'>['lesson']['sections
         )}
       </div>
       <div className="prose-doc mt-2 !text-[16.5px] [&_p]:my-2">{md(s.body)}</div>
+      {s.mnemonic && (
+        <div className="mt-3 rounded-lg border border-dashed border-line-strong bg-surface px-4 py-2.5 text-[13.5px]">
+          <span className="mr-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">Memory hook</span>
+          <span className="text-ink-2">
+            <Rich text={s.mnemonic} />
+          </span>
+        </div>
+      )}
       {s.why && (
         <div className="mt-4 rounded-lg border-l-2 border-mark-strong bg-paper px-4 py-3">
           <div className="flex items-start gap-3">
@@ -225,5 +234,27 @@ export function Section({ s, n, ctx }: { s: StepOf<'lesson'>['lesson']['sections
         </div>
       )}
     </section>
+  );
+}
+
+/** Transfer practice inside the lesson: a fresh scenario to apply the idea to, with a hidden expected answer. */
+function YourTurn({ yt }: { yt: { prompt: string; answer: string } }) {
+  const [revealed, setRevealed] = useState(false);
+  return (
+    <div className="mt-4 rounded-lg border-l-2 border-mark-strong bg-paper px-4 py-3">
+      <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">Your turn — new scenario</div>
+      <div className="mt-1 text-[14.5px] text-ink">
+        <Rich text={yt.prompt} />
+      </div>
+      {revealed ? (
+        <div className="rise mt-2.5 border-t border-line pt-2.5 text-[14px] text-ink-2">
+          <Rich text={yt.answer} />
+        </div>
+      ) : (
+        <button className="mt-2.5 text-[12.5px] font-medium text-muted underline underline-offset-2 hover:text-ink" onClick={() => setRevealed(true)}>
+          Think first, then reveal the answer
+        </button>
+      )}
+    </div>
   );
 }
