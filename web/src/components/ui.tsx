@@ -56,12 +56,12 @@ export function Meter({
 }: {
   value: number;
   className?: string;
-  tone?: 'ink' | 'good' | 'mark';
+  tone?: 'ink' | 'good' | 'mark' | 'bad';
   height?: string;
   /** Announced to screen readers. Omit when the bar only repeats an adjacent visible number. */
   label?: string;
 }) {
-  const c = tone === 'good' ? 'bg-good' : tone === 'mark' ? 'bg-mark-strong' : 'bg-ink';
+  const c = tone === 'good' ? 'bg-good' : tone === 'mark' ? 'bg-mark-strong' : tone === 'bad' ? 'bg-bad/70' : 'bg-ink';
   const pct = Math.max(0, Math.min(1, value || 0)) * 100;
   // Render at 0 for one frame so the bar visibly fills to its value on mount.
   const [armed, setArmed] = useState(false);
@@ -87,6 +87,9 @@ export function Indeterminate({ className = '', label = 'Working…' }: { classN
 
 // ---------------------------------------------------------------- Mastery status
 export const STATUS: Record<string, string> = { New: 'bg-line-strong', Learning: 'bg-bad/70', Reviewing: 'bg-mark-strong', Known: 'bg-good/60', Mastered: 'bg-good' };
+/** Meter tone matching the STATUS dot for a stage, so dot and bar always agree. */
+export const stageTone = (label: string): 'ink' | 'bad' | 'mark' | 'good' =>
+  label === 'Learning' ? 'bad' : label === 'Reviewing' ? 'mark' : label === 'Known' || label === 'Mastered' ? 'good' : 'ink';
 export function Status({ label, className = '' }: { label: string; className?: string }) {
   return (
     <span className={`inline-flex items-center gap-1.5 text-[12px] text-ink-2 ${className}`}>
