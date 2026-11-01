@@ -49,7 +49,7 @@ import {
   teachBack,
 } from './savant.ts';
 import { offlineGuide, offlineSummary } from './heuristic.ts';
-import { allCards, createTest, deckStats, dueCards, getTest, listTests, nextQuestion, overrideAttempt, questionHistory, reviewCard, submitAnswer, submitTest } from './study.ts';
+import { allCards, createTest, deckStats, dueCards, getTest, listTests, nextQuestion, overrideAttempt, questionHistory, reviewCard, submitAnswer, submitTest, undoReview } from './study.ts';
 import { createEmptyCard } from 'ts-fsrs';
 import type { PageText } from './types.ts';
 import { BackupError, backupStatus, restoreBackup, sendBackup, trackChanges } from './backup.ts';
@@ -761,6 +761,10 @@ app.post(
 app.post(
   '/api/cards/:id/review',
   h((req) => reviewCard(idParam(req), int(req.body?.rating))),
+);
+app.post(
+  '/api/cards/:id/unreview',
+  h((req) => undoReview(idParam(req))),
 );
 app.patch(
   '/api/cards/:id',

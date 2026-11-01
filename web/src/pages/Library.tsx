@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ChevronRight, ArrowRight } from 'lucide-react';
 import { api, pct, session, type DeckSummary } from '../api';
 import { paths } from '../paths';
-import { Button, Cover, Loading, Meter, Spinner, btn, useToast } from '../components/ui';
+import { Button, Cover, Meter, Skeleton, Spinner, btn, useToast } from '../components/ui';
 import { stashFiles } from '../components/UploadList';
 import { DownloadBackup, RestoreBackup } from '../components/Backup';
 import { useTitle } from '../title';
@@ -28,7 +28,7 @@ export default function Library() {
     };
   }, []);
 
-  if (decks === null) return <Loading />;
+  if (decks === null) return <LibrarySkeleton />;
   if (decks.length === 0) return <Welcome />;
 
   const due = decks.reduce((a, d) => a + d.cardsDue, 0);
@@ -107,6 +107,8 @@ export default function Library() {
                   ) : (
                     <>
                       {d.files} source{d.files === 1 ? '' : 's'} · {d.questions} questions
+                      {/* on phones the Due column is hidden, so the one number that matters moves here */}
+                      {d.cardsDue + d.savantDue > 0 && <span className="font-medium text-ink md:hidden"> · {d.cardsDue + d.savantDue} due</span>}
                       {d.streak > 0 && <> · {d.streak}-day streak</>}
                       {daysToExam(d.exam_date) !== null && (
                         <>
@@ -136,6 +138,33 @@ export default function Library() {
             </div>
             <ChevronRight className="size-4 text-faint transition group-hover:translate-x-0.5 group-hover:text-ink" />
           </Link>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Same shape as the loaded page, so nothing jumps when the data lands. */
+function LibrarySkeleton() {
+  return (
+    <div className="mx-auto max-w-5xl px-5 pb-20 pt-10 md:px-8">
+      <h1 className="title">Library</h1>
+      <Skeleton className="mt-3 h-4 w-56" />
+      <div className="mt-8 overflow-hidden rounded-xl border border-line bg-surface">
+        <div className="hidden grid-cols-[1fr_180px_120px_24px] gap-6 border-b border-line px-5 py-2.5 md:grid">
+          <span className="eyebrow">Deck</span>
+          <span className="eyebrow">Readiness</span>
+          <span className="eyebrow">Due</span>
+          <span />
+        </div>
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="flex items-center gap-4 border-b border-line px-5 py-4 last:border-b-0">
+            <Skeleton className="h-12 w-9 rounded-[3px]" />
+            <div className="min-w-0 flex-1">
+              <Skeleton className="h-4 w-48 max-w-full" />
+              <Skeleton className="mt-2 h-3 w-32" />
+            </div>
+          </div>
         ))}
       </div>
     </div>

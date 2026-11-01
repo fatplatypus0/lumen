@@ -296,6 +296,15 @@ const MIGRATIONS: Array<{ id: number; name: string; up: () => void }> = [
       db.exec('UPDATE concepts SET stability = MIN(10, attempts), last_correct = last_seen WHERE attempts > 0 AND stability = 0 AND last_seen IS NOT NULL');
     },
   },
+  {
+    id: 4,
+    name: 'flashcard review undo',
+    up: () => {
+      // JSON snapshot of the scheduling state before the most recent review, so a
+      // mis-tapped rating can be undone (one level, like Anki). Cleared on undo.
+      addColumn('cards', 'undo', 'TEXT');
+    },
+  },
 ];
 
 export function runMigrations() {

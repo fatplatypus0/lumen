@@ -2,7 +2,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createEmptyCard } from 'ts-fsrs';
 import { db } from '../db.ts';
-import { LEECH_LAPSES, allCards, reviewCard } from '../study.ts';
+import { LEECH_LAPSES, allCards, reviewCard, undoReview } from '../study.ts';
 
 let deckId: number;
 
@@ -64,5 +64,37 @@ describe('flashcard reviews', () => {
     const out = reviewCard(id, 3); // Good
     expect(out.suspendedAsLeech).toBe(false);
     expect(out.enabled).toBe(true);
+  });
+});
+
+describe('review undo', () => {
+  it('restores the pre-review scheduling state and removes the review-log row', () => {
+    const id = insertCard(reviewStateCard(1), 'undo me');
+    const before = db.prepare('SELECT fsrs, due, state, stability, reps FROM cards WHERE id = ?').get(id) as Record<string, unknown>;
+    reviewCard(id, 4); // Easy — pushes due far out
+    const logged = db.prepare('SELECT COUNT(*) n FROM card_reviews WHERE card_id = ?').get(id) as { n: number };
+    expect(logged.n).toBe(1);
+
+    const restored = undoReview(id);
+    const after = db.prepare('SELECT fsrs, due, state, stability, reps FROM cards WHERE id = ?').get(id) as Record<string, unknown>;
+    expect(after).toEqual(before);
+    expect(restored.due).toBe(before.due);
+    expect((db.prepare('SELECT COUNT(*) n FROM card_reviews WHERE card_id = ?').get(id) as { n: number }).n).toBe(0);
+  });
+
+  it('undoing a leech suspension re-enables the card', () => {
+    const id = insertCard(reviewStateCard(LEECH_LAPSES - 1), 'leech undo');
+    const out = reviewCard(id, 1); // Again → suspended as leech
+    expect(out.suspendedAsLeech).toBe(true);
+    const restored = undoReview(id);
+    expect(restored.enabled).toBe(true);
+  });
+
+  it('refuses a second undo and cards never reviewed', () => {
+    const id = insertCard(reviewStateCard(1), 'nothing to undo');
+    expect(() => undoReview(id)).toThrowError(/Nothing to undo/);
+    reviewCard(id, 3);
+    undoReview(id);
+    expect(() => undoReview(id)).toThrowError(/Nothing to undo/);
   });
 });

@@ -1,12 +1,13 @@
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigationType } from 'react-router-dom';
-import { Plus, Settings as Gear } from 'lucide-react';
+import { Plus, Search, Settings as Gear } from 'lucide-react';
 import { api, session, type Settings } from '../api';
 import { paths } from '../paths';
 import { Loading, btn } from './ui';
 import { ErrorBoundary } from './ErrorBoundary';
 import { ThemeMenu } from './ThemePicker';
 import { UnsavedBar } from './Backup';
+import { CommandPalette, ShortcutHelp } from './Palette';
 
 /**
  * <main> is the app's scroll container, and React Router doesn't touch it. Without this,
@@ -128,6 +129,15 @@ export function Layout() {
                 {settings.ai ? settings.llm_model : 'Offline mode'}
               </Link>
             )}
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new Event('lumen-palette'))}
+              className="rounded-md p-2 text-muted transition hover:text-ink"
+              aria-label="Search decks and actions (Ctrl+K)"
+              title="Jump anywhere · Ctrl+K"
+            >
+              <Search className="size-4" strokeWidth={1.75} />
+            </button>
             <ThemeMenu />
             <NavLink to={paths.settings()} className={({ isActive }) => `rounded-md p-2 transition ${isActive ? 'bg-sunk text-ink' : 'text-muted hover:text-ink'}`} aria-label="Settings">
               <Gear className="size-4" strokeWidth={1.75} />
@@ -145,6 +155,8 @@ export function Layout() {
           </div>
         )}
       </header>
+      <CommandPalette />
+      <ShortcutHelp />
       <main id="main" ref={mainRef} tabIndex={-1} className="min-h-0 flex-1 overflow-auto outline-none">
         <ErrorBoundary resetKey={loc.pathname}>
           <Suspense fallback={<Loading />}>
