@@ -295,6 +295,53 @@ select.input {
   background-repeat: no-repeat;
   background-position: right 10px center;
 }
+/* Range slider: ink-filled track (set --range-fill from JS) + a crisp grabbable thumb. */
+.range {
+  appearance: none;
+  height: 4px;
+  border-radius: 9999px;
+  background: linear-gradient(to right, var(--color-ink) var(--range-fill, 0%), var(--color-sunk) var(--range-fill, 0%));
+  cursor: pointer;
+}
+.range:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.range::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--color-surface);
+  border: 1.5px solid var(--color-ink);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.15s ease;
+}
+.range:active::-webkit-slider-thumb {
+  transform: scale(1.15);
+}
+.range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--color-surface);
+  border: 1.5px solid var(--color-ink);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.15s ease;
+}
+.range:active::-moz-range-thumb {
+  transform: scale(1.15);
+}
+
+/* Native date inputs: tone the calendar glyph down to match the input chrome. */
+input[type='date']::-webkit-calendar-picker-indicator {
+  opacity: 0.55;
+  cursor: pointer;
+}
+[data-mode='dark'] input[type='date']::-webkit-calendar-picker-indicator {
+  filter: invert(1);
+}
+
 .kbd {
   @apply inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-line-strong bg-surface px-1 font-mono text-[10px] font-medium text-muted;
   box-shadow: 0 1px 0 var(--color-line-strong);
@@ -424,6 +471,37 @@ select.input {
 .draw-check path {
   stroke-dasharray: 24;
   animation: draw-stroke 0.35s cubic-bezier(0.3, 0.6, 0.3, 1) 0.05s both;
+}
+/* Ceremony: badge pops in with a slight overshoot, a halo ring ripples outward. */
+@keyframes pop {
+  0% {
+    transform: scale(0.35);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+.pop {
+  animation: pop 0.5s cubic-bezier(0.25, 0.8, 0.35, 1.2) both;
+}
+@keyframes halo {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(2);
+    opacity: 0;
+  }
+}
+.halo {
+  animation: halo 0.9s cubic-bezier(0.2, 0.6, 0.3, 1) 0.15s both;
 }
 
 /* ---------- touch & notched phones */

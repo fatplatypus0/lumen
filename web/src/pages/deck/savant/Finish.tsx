@@ -7,9 +7,12 @@ import { Button } from '../../../components/ui';
 import { relTime } from '../Savant';
 import { RecallReport } from './RecallStep';
 import { Kbd, REVIEWING, cleanTitle, type Ctx, type StepOf } from './shared';
+import { useCountUp } from '../../../motion';
 
 export function Mastered({ step, ctx }: { step: StepOf<'mastered'>; ctx: Ctx }) {
   const t = ctx.topics.find((x) => x.id === step.topicId);
+  const firstTryShown = useCountUp(Math.round(step.firstTry * 100), 800);
+  const answeredShown = useCountUp(step.answered, 800);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (REVIEWING.current) return;
@@ -27,21 +30,22 @@ export function Mastered({ step, ctx }: { step: StepOf<'mastered'>; ctx: Ctx }) 
         Subtopic {(t?.idx ?? 0) + 1} of {ctx.topics.length}
       </div>
       <div className="mt-4 flex items-center gap-4">
-        <span className="flex size-12 items-center justify-center rounded-full bg-ink text-on-ink">
-          <Check className="size-6" strokeWidth={2.5} />
+        <span className="pop relative flex size-12 items-center justify-center rounded-full bg-ink text-on-ink shadow-md">
+          <span aria-hidden className="halo absolute inset-0 rounded-full border-2 border-mark-strong" />
+          <Check className="draw-check size-6" strokeWidth={2.5} />
         </span>
-        <div>
-          <h1 className="font-serif text-[36px] font-[450] leading-none tracking-[-0.015em]">Mastered.</h1>
+        <div className="rise" style={{ animationDelay: '0.12s' }}>
+          <h1 className="font-serif text-[34px] font-[450] leading-none tracking-[-0.015em]">Mastered.</h1>
           <div className="mt-1.5 text-[14px] text-ink-2">{cleanTitle(step.title)}: every point right.</div>
         </div>
       </div>
-      <dl className="mt-8 grid max-w-lg grid-cols-3 gap-px overflow-hidden rounded-xl border border-line bg-line">
+      <dl className="mt-8 grid max-w-lg grid-cols-3 gap-px overflow-hidden rounded-xl border border-line bg-line shadow-xs">
         {[
-          ['First try', pct(step.firstTry)],
+          ['First try', `${firstTryShown}%`],
           ['Rounds', String(step.rounds)],
-          ['Answered', String(step.answered)],
-        ].map(([k, v]) => (
-          <div key={k} className="bg-surface px-4 py-3">
+          ['Answered', String(answeredShown)],
+        ].map(([k, v], i) => (
+          <div key={k} className="rise bg-surface px-4 py-3" style={{ animationDelay: `${0.2 + i * 0.07}s` }}>
             <dt className="text-[11.5px] text-muted">{k}</dt>
             <dd className="num mt-0.5 font-serif text-[24px]">{v}</dd>
           </div>
@@ -74,18 +78,18 @@ export function Done({ step, ctx, view }: { step: StepOf<'done'>; ctx: Ctx; view
   return (
     <div className="py-4">
       <div className="eyebrow">Savant Mode</div>
-      <h1 className="mt-2 font-serif text-[40px] font-[450] leading-none tracking-[-0.015em]">Chapter complete.</h1>
-      <p className="mt-3 max-w-[60ch] text-[14.5px] text-ink-2">
+      <h1 className="rise mt-2 font-serif text-[40px] font-[450] leading-none tracking-[-0.015em]">Chapter complete.</h1>
+      <p className="mt-3 max-w-[60ch] text-[14px] text-ink-2">
         You got every point in <b>{view.course.title}</b> right, subtopic by subtopic, then all together.
       </p>
-      <dl className="mt-8 grid max-w-2xl grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-4">
+      <dl className="mt-8 grid max-w-2xl grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line shadow-xs sm:grid-cols-4">
         {[
           ['Subtopics', String(step.topics)],
           ['Points learned', String(step.points)],
           ['First-try accuracy', step.firstTry === null ? '—' : pct(step.firstTry)],
           ['Chapter check', step.finale ? `${step.finale.correct}/${step.finale.total}` : '—'],
-        ].map(([k, v]) => (
-          <div key={k} className="bg-surface px-4 py-3">
+        ].map(([k, v], i) => (
+          <div key={k} className="rise bg-surface px-4 py-3" style={{ animationDelay: `${0.12 + i * 0.07}s` }}>
             <dt className="text-[11.5px] text-muted">{k}</dt>
             <dd className="num mt-0.5 font-serif text-[24px]">{v}</dd>
           </div>

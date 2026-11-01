@@ -184,7 +184,7 @@ function TextView({ id }: { id: number }) {
       <div className="mx-auto max-w-[68ch] space-y-6">
         {pages.length === 0 && <p className="text-center text-[13px] text-muted">No text extracted yet.</p>}
         {pages.map((p) => (
-          <div key={p.page_no} className="whitespace-pre-wrap bg-surface px-10 py-10 font-serif text-[16.5px] leading-[1.7] text-ink-2 shadow-sm">
+          <div key={p.page_no} className="whitespace-pre-wrap bg-surface px-10 py-10 font-serif text-[16px] leading-[1.7] text-ink-2 shadow-sm">
             <div className="num mb-4 font-sans text-[11px] text-faint">Section {p.page_no}</div>
             {p.text}
           </div>

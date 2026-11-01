@@ -113,7 +113,7 @@ export default function Savant() {
           <h2 className="mt-2 max-w-[22ch] font-serif text-[34px] font-[450] leading-[1.1] tracking-[-0.015em]">
             One subtopic at a time. <span className="hl">Move on only when it’s all right.</span>
           </h2>
-          <p className="mt-3 max-w-[58ch] text-[14.5px] leading-relaxed text-ink-2">
+          <p className="mt-3 max-w-[58ch] text-[14px] leading-relaxed text-ink-2">
             Give Savant a chapter. It breaks the chapter into subtopics, teaches each one, and quizzes you until you’ve got every point right. Then the next one unlocks.
           </p>
 

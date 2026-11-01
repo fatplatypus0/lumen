@@ -95,7 +95,7 @@ export function CommandPalette() {
 
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 bg-ink/25 p-4 pt-[12vh]" onMouseDown={() => setOpen(false)}>
+    <div className="fixed inset-0 z-50 bg-ink/25 p-4 pt-[12vh] backdrop-blur-[2px]" onMouseDown={() => setOpen(false)}>
       <div
         role="dialog"
         aria-modal="true"
@@ -126,7 +126,7 @@ export function CommandPalette() {
             }}
             placeholder="Jump to a deck, tab or action…"
             aria-label="Search decks and actions"
-            className="h-12 w-full bg-transparent text-[14.5px] outline-none placeholder:text-faint"
+            className="h-12 w-full bg-transparent text-[14px] outline-none placeholder:text-faint"
           />
           <span className="kbd shrink-0">esc</span>
         </div>

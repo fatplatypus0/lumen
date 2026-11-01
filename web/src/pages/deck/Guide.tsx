@@ -4,7 +4,7 @@ import { api, type Doc } from '../../api';
 import { Button, Empty, Loading, Menu, Segmented, Select, useToast, ask } from '../../components/ui';
 import { downloadBytes } from '../../pdf';
 import { useDeck, useScopeOptions } from './DeckLayout';
-import { MoreHorizontal } from 'lucide-react';
+import { MoreHorizontal, BookOpen } from 'lucide-react';
 
 const slug = (s: string) =>
   s
@@ -41,6 +41,25 @@ export default function Guide() {
   const active = docs?.find((d) => d.id === activeId) ?? null;
   const toc = useMemo(() => (active ? [...active.content.matchAll(/^## (.+)$/gm)].map((m) => m[1].replace(/[*_`]/g, '')) : []), [active]);
   const canGenerate = deck.materials.some((m) => m.status === 'ready');
+
+  // Scrollspy: the Contents list tracks which section is under the reading line.
+  const [currentHead, setCurrentHead] = useState<string | null>(null);
+  useEffect(() => {
+    if (editing !== null || toc.length <= 2) return;
+    const main = document.querySelector('main');
+    if (!main) return;
+    const onScroll = () => {
+      let cur: string | null = null;
+      for (const h of toc) {
+        const el = document.getElementById(slug(h));
+        if (el && el.getBoundingClientRect().top <= 140) cur = slug(h);
+      }
+      setCurrentHead(cur ?? (toc[0] ? slug(toc[0]) : null));
+    };
+    onScroll();
+    main.addEventListener('scroll', onScroll, { passive: true });
+    return () => main.removeEventListener('scroll', onScroll);
+  }, [toc, editing, activeId]);
 
   const generate = async () => {
     setBusy(true);
@@ -121,14 +140,17 @@ export default function Guide() {
         {toc.length > 2 && editing === null && (
           <section>
             <div className="eyebrow mb-2">Contents</div>
-            <ol className="space-y-1.5 text-[13px]">
-              {toc.map((h) => (
-                <li key={h}>
-                  <a href={`#${slug(h)}`} className="text-muted hover:text-ink">
-                    {h}
-                  </a>
-                </li>
-              ))}
+            <ol className="space-y-1.5 border-l border-line text-[13px]">
+              {toc.map((h) => {
+                const on = currentHead === slug(h);
+                return (
+                  <li key={h} className={`-ml-px border-l-2 pl-3 transition-colors ${on ? 'border-mark-strong' : 'border-transparent'}`}>
+                    <a href={`#${slug(h)}`} className={`transition-colors ${on ? 'font-medium text-ink' : 'text-muted hover:text-ink'}`}>
+                      {h}
+                    </a>
+                  </li>
+                );
+              })}
             </ol>
           </section>
         )}
@@ -139,7 +161,7 @@ export default function Guide() {
           <Loading />
         ) : !active ? (
           <div className="rounded-xl border border-line bg-surface shadow-xs">
-            <Empty title="No study guide yet">
+            <Empty icon={<BookOpen />} title="No study guide yet">
               {canGenerate ? 'Generate a guide with key terms, the main concepts and self-test questions — every point cited to its page.' : 'Your sources are still being processed.'}
             </Empty>
           </div>

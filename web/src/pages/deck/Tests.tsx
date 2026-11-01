@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, type QType, type Test } from '../../api';
 import { paths } from '../../paths';
@@ -89,7 +89,8 @@ export default function Tests() {
               max={Math.max(1, Math.min(60, available))}
               value={count}
               onChange={(e) => setCount(+e.target.value)}
-              className="mt-2 w-full accent-ink"
+              className="range mt-3 w-full"
+              style={{ '--range-fill': `${(Math.max(0, count - 1) / Math.max(1, Math.max(1, Math.min(60, available)) - 1)) * 100}%` } as CSSProperties}
               disabled={!available}
               aria-label="Number of questions"
             />

@@ -1,10 +1,10 @@
 import { Rich } from '../../components/Rich';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Search } from 'lucide-react';
+import { Search, Layers, CalendarCheck } from 'lucide-react';
 import { api, type Flashcard } from '../../api';
 import { paths } from '../../paths';
-import { Button, Empty, Loading, Segmented, Select, Status, btn, useToast } from '../../components/ui';
+import { Button, Empty, Loading, STATUS, Segmented, Select, Status, btn, useToast } from '../../components/ui';
 import { useDeck, useScopeOptions } from './DeckLayout';
 
 type Tab = 'review' | 'browse' | 'match';
@@ -168,11 +168,17 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
     return () => window.removeEventListener('keydown', onKey);
   }, [flipped, rate, undo]);
 
-  if (empty) return <Empty title="No flashcards yet">Cards are made automatically from your sources. You can also write your own under “All cards”.</Empty>;
+  if (empty)
+    return (
+      <Empty icon={<Layers />} title="No flashcards yet">
+        Cards are made automatically from your sources. You can also write your own under “All cards”.
+      </Empty>
+    );
   if (!queue) return <Loading />;
   if (!card)
     return (
       <Empty
+        icon={<CalendarCheck />}
         title={done ? `Done — ${done} review${done === 1 ? '' : 's'}.` : 'Nothing due right now.'}
         action={
           <>
@@ -192,12 +198,13 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
       </Empty>
     );
 
-  const ratings: { r: 1 | 2 | 3 | 4; label: string; iv: string; cls: string }[] = [
-    { r: 1, label: 'Again', iv: card.intervals.again, cls: 'text-bad' },
-    { r: 2, label: 'Hard', iv: card.intervals.hard, cls: 'text-ink-2' },
-    { r: 3, label: 'Good', iv: card.intervals.good, cls: 'text-good' },
-    { r: 4, label: 'Easy', iv: card.intervals.easy, cls: 'text-ink' },
+  const ratings: { r: 1 | 2 | 3 | 4; label: string; iv: string; cls: string; hov: string }[] = [
+    { r: 1, label: 'Again', iv: card.intervals.again, cls: 'text-bad', hov: 'hover:border-bad/40 hover:bg-bad-bg' },
+    { r: 2, label: 'Hard', iv: card.intervals.hard, cls: 'text-ink-2', hov: 'hover:border-line-strong hover:bg-sunk' },
+    { r: 3, label: 'Good', iv: card.intervals.good, cls: 'text-good', hov: 'hover:border-good/40 hover:bg-good-bg' },
+    { r: 4, label: 'Easy', iv: card.intervals.easy, cls: 'text-ink', hov: 'hover:border-mark-strong hover:bg-mark/25' },
   ];
+  const stageBg = STATUS[card.stage] ?? 'bg-line-strong';
 
   return (
     <div className="mx-auto max-w-[640px]">
@@ -219,7 +226,8 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
 
       <div className="flip cursor-pointer select-none" onClick={() => setFlipped((f) => !f)}>
         <div className={`flip-inner relative h-[340px] ${flipped ? 'flipped' : ''}`}>
-          <div className="flip-face absolute inset-0 flex flex-col rounded-xl border border-line bg-surface p-8 shadow-md">
+          <div className="flip-face absolute inset-0 flex flex-col overflow-hidden rounded-xl border border-line bg-surface p-8 shadow-md">
+            <span aria-hidden className={`absolute inset-x-0 top-0 h-[2.5px] ${stageBg}`} />
             <span className="eyebrow">Term</span>
             <div className="flex flex-1 items-center justify-center text-center font-serif text-[32px] font-[430] leading-tight tracking-[-0.01em]">
               <span>
@@ -230,7 +238,8 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
               Click or press <span className="kbd">Space</span> to flip
             </span>
           </div>
-          <div className="flip-face flip-back absolute inset-0 flex flex-col rounded-xl border border-line bg-surface p-8 shadow-md">
+          <div className="flip-face flip-back absolute inset-0 flex flex-col overflow-hidden rounded-xl border border-line bg-surface p-8 shadow-md">
+            <span aria-hidden className={`absolute inset-x-0 top-0 h-[2.5px] ${stageBg}`} />
             <div className="flex items-center justify-between">
               <span className="eyebrow">
                 <Rich text={card.front} />
@@ -241,7 +250,7 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
                 </Link>
               )}
             </div>
-            <div className="flex flex-1 items-center justify-center overflow-auto text-center font-serif text-[21px] leading-relaxed text-ink-2">
+            <div className="flex flex-1 items-center justify-center overflow-auto text-center font-serif text-[22px] leading-relaxed text-ink-2">
               <span>
                 <Rich text={card.back} />
               </span>
@@ -256,13 +265,19 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
             Show answer
           </Button>
         ) : (
-          <div className="grid grid-cols-4 overflow-hidden rounded-lg border border-line bg-surface">
-            {ratings.map((b, i) => (
-              <button key={b.r} onClick={() => rate(b.r)} className={`flex flex-col items-center gap-0.5 py-2.5 transition hover:bg-paper ${i ? 'border-l border-line' : ''}`}>
-                <span className={`text-[13.5px] font-medium ${b.cls}`}>{b.label}</span>
-                <span className="num font-mono text-[10.5px] text-faint">
-                  {b.iv} · {b.r}
+          <div className="grid grid-cols-4 gap-2">
+            {ratings.map((b) => (
+              <button
+                key={b.r}
+                onClick={() => rate(b.r)}
+                title={`${b.label} — next in ${b.iv} (press ${b.r})`}
+                className={`group relative flex flex-col items-center gap-0.5 rounded-lg border border-line bg-surface py-2 shadow-xs transition-[color,background-color,border-color,box-shadow,transform] active:scale-[0.96] ${b.hov}`}
+              >
+                <span aria-hidden className="kbd absolute right-1.5 top-1.5 hidden px-1 py-0 text-[10px] opacity-0 transition-opacity group-hover:opacity-100 sm:block">
+                  {b.r}
                 </span>
+                <span className={`text-[13px] font-semibold ${b.cls}`}>{b.label}</span>
+                <span className="num text-[11px] text-muted">{b.iv}</span>
               </button>
             ))}
           </div>

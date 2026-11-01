@@ -165,7 +165,7 @@ function StepView({ step, ctx, view }: { step: SavantStep; ctx: Ctx; view: Savan
         <>
           <TopicHeader ctx={ctx} />
           <div className="panel px-6 py-10 text-center">
-            <div className="font-serif text-[21px]">Writing your lesson and questions…</div>
+            <div className="font-serif text-[22px]">Writing your lesson and questions…</div>
             <p className="mt-2 text-[13.5px] text-muted">Only from these pages. This usually takes 10–40 seconds, and the next subtopic is prepared while you study.</p>
             <Indeterminate className="mx-auto mt-6 max-w-48" />
           </div>

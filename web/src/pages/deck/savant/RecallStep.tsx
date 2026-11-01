@@ -60,7 +60,7 @@ export function RecallStep({ step, ctx }: { step: StepOf<'recall'>; ctx: Ctx }) 
         {step.aiAvailable ? ' Then the AI checks it against the lesson and shows you exactly where the holes are.' : ' Then compare with the summary.'}
       </p>
       <textarea
-        className={`input mt-5 font-serif text-[16.5px] leading-relaxed ${mode === 'write' ? 'min-h-40' : 'min-h-24 opacity-80'}`}
+        className={`input mt-5 font-serif text-[16px] leading-relaxed ${mode === 'write' ? 'min-h-40' : 'min-h-24 opacity-80'}`}
         placeholder="Brain dump…"
         value={text}
         onChange={(e) => setText(e.target.value)}
