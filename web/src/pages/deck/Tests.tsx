@@ -168,7 +168,9 @@ export default function Tests() {
       <section>
         <h2 className="font-serif text-[22px]">Past tests</h2>
         {list.length === 0 ? (
-          <p className="mt-3 text-[13.5px] text-muted">Your scores will be listed here.</p>
+          <div className="mt-4 rounded-xl border border-dashed border-line-strong px-5 py-8 text-center text-[13px] leading-relaxed text-muted">
+            No tests taken yet. Build one above — scores and full reviews of every answer will live here.
+          </div>
         ) : (
           <div className="mt-4 border-t border-line">
             {list.map((t) => (

@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { MoreHorizontal } from 'lucide-react';
+import { FilePlus2, MoreHorizontal } from 'lucide-react';
 import { api, isBusy, type Material } from '../../api';
 import { paths } from '../../paths';
-import { Button, Menu, Meter, Modal, Spinner, Toggle, useToast, ask } from '../../components/ui';
+import { Button, Empty, Menu, Meter, Modal, Spinner, Toggle, useToast, ask } from '../../components/ui';
 import { UploadList, appendUploads, useUploads } from '../../components/UploadList';
 import { useDeck } from './DeckLayout';
 
@@ -139,13 +139,25 @@ export default function Sources() {
       </div>
 
       <div className="mt-8">
-        <div className="hidden grid-cols-[1fr_190px_120px_auto] gap-x-6 border-b border-ink pb-2 md:grid">
+        <div className={`${deck.materials.length === 0 ? 'hidden' : 'hidden md:grid'} grid-cols-[1fr_190px_120px_auto] gap-x-6 border-b border-ink pb-2`}>
           <span className="eyebrow">Name</span>
           <span className="eyebrow">Status</span>
           <span className="eyebrow">Use</span>
           <span className="eyebrow w-[118px]" />
         </div>
-        {deck.materials.length === 0 && <p className="py-12 text-center text-[13.5px] text-muted">No sources yet.</p>}
+        {deck.materials.length === 0 && (
+          <Empty
+            icon={<FilePlus2 />}
+            title="Everything starts with a source"
+            action={
+              <Button variant="primary" onClick={() => setAdding(true)}>
+                Add sources
+              </Button>
+            }
+          >
+            Add PDFs, pasted notes or text files — questions, flashcards and the study guide are all built from these pages, and every answer cites the page it came from.
+          </Empty>
+        )}
         {roots.map((m) => [row(m, false), ...kids(m.id).map((c) => row(c, true))])}
       </div>
 

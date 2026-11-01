@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { TrendingUp } from 'lucide-react';
+import { Flame, TrendingUp } from 'lucide-react';
 import { api } from '../../api';
 import { paths } from '../../paths';
 import { Empty, Skeleton, btn, useToast } from '../../components/ui';
@@ -54,7 +54,11 @@ function Calendar({ activity }: { activity: InsightsData['activity'] }) {
             <div key={week[0].d} className="flex shrink-0 flex-col gap-[3px]">
               <div className="h-3.5 text-[9.5px] leading-[14px] text-faint">{label}</div>
               {week.map((day) => (
-                <div key={day.d} className={`size-[13px] rounded-[3px] ${level(day.total)}`} title={`${day.total || 'Nothing'} on ${fmt(day.d)}`} />
+                <div
+                  key={day.d}
+                  className={`size-[13px] rounded-[3px] ${level(day.total)}`}
+                  title={day.total ? `${day.total} answer${day.total === 1 ? '' : 's'} + reviews · ${fmt(day.d)}` : `Nothing · ${fmt(day.d)}`}
+                />
               ))}
             </div>
           );
@@ -270,6 +274,7 @@ export default function Insights() {
           <div key={label} className={`px-5 py-5 ${i % 2 ? 'border-l border-line' : ''} ${i >= 2 ? 'border-t border-line md:border-t-0' : ''} ${i === 2 ? 'md:border-l' : ''}`}>
             <div className="eyebrow">{label}</div>
             <div className="mt-2 flex items-baseline gap-1.5">
+              {label === 'Longest streak' && data.totals.longestStreak > 0 && <Flame aria-hidden className="size-[18px] self-center text-mark-strong" strokeWidth={2} />}
               <span className="num font-serif text-[28px] font-[500] leading-none tracking-[-0.015em]">{value}</span>
               {unit && <span className="text-[12.5px] text-muted">{unit}</span>}
             </div>

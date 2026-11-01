@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ChevronRight, ArrowRight, Check } from 'lucide-react';
+import { ChevronRight, ArrowRight, Check, Flame } from 'lucide-react';
 import { api, pct, session, type DeckSummary } from '../api';
 import { paths } from '../paths';
 import { Button, Cover, Meter, Skeleton, Spinner, btn, useToast } from '../components/ui';
@@ -129,7 +129,11 @@ export default function Library() {
                         <span>
                           {d.files} source{d.files === 1 ? '' : 's'} · {d.questions} questions
                         </span>
-                        {d.streak > 0 && <span>· {d.streak}-day streak</span>}
+                        {d.streak > 0 && (
+                          <span className="inline-flex items-center gap-1">
+                            · <Flame aria-hidden className="size-3 text-mark-strong" strokeWidth={2.25} /> {d.streak}-day streak
+                          </span>
+                        )}
                         {days !== null &&
                           (days >= 0 && days <= 7 ? (
                             <span className="rounded-[4px] bg-mark px-1.5 py-px text-[11.5px] font-medium text-ink">{examLabel(days)}</span>

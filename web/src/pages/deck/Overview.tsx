@@ -1,7 +1,7 @@
 import { Rich } from '../../components/Rich';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, X } from 'lucide-react';
+import { Check, Flame, X } from 'lucide-react';
 import { api, isBusy, pct } from '../../api';
 import { paths } from '../../paths';
 import { Info, Meter, Status, btn, stageTone } from '../../components/ui';
@@ -176,6 +176,7 @@ export default function Overview() {
           <div key={label} className={`px-5 py-5 ${i % 2 ? 'border-l border-line' : ''} ${i >= 2 ? 'border-t border-line md:border-t-0' : ''} ${i === 2 ? 'md:border-l' : ''}`}>
             <div className="eyebrow">{label}</div>
             <div className="mt-2 flex items-baseline gap-1.5">
+              {label === 'Streak' && s.streak > 0 && <Flame aria-hidden className="size-[18px] self-center text-mark-strong" strokeWidth={2} />}
               <span className="num font-serif text-[28px] font-[500] leading-none tracking-[-0.015em]">{value}</span>
               {unit && <span className="text-[12.5px] text-muted">{unit}</span>}
             </div>
