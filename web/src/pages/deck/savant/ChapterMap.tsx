@@ -42,11 +42,11 @@ export function ChapterMap({ view, ctx }: { view: SavantView; ctx: Ctx }) {
               return (
                 <li key={t.id} className="relative flex gap-3 py-2">
                   <span
-                    className={`relative z-[1] mt-px flex size-[23px] shrink-0 items-center justify-center rounded-full border text-[10.5px] font-semibold ${
+                    className={`relative z-[1] mt-px flex size-[23px] shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold ${
                       t.status === 'mastered' ? 'border-ink bg-ink text-on-ink' : isCur ? 'border-ink bg-mark text-ink' : 'border-line-strong bg-paper text-faint'
                     }`}
                   >
-                    {t.status === 'mastered' ? <Check className="size-3" strokeWidth={3} /> : t.status === 'locked' ? <Lock className="size-2.5" /> : t.idx + 1}
+                    {t.status === 'mastered' ? <Check className="size-3" strokeWidth={2.5} /> : t.status === 'locked' ? <Lock className="size-2.5" /> : t.idx + 1}
                   </span>
                   <div className="min-w-0 flex-1">
                     {(t.status === 'mastered' || (isCur && ctx.review)) && !ctx.finale ? (
@@ -70,7 +70,7 @@ export function ChapterMap({ view, ctx }: { view: SavantView; ctx: Ctx }) {
                       ) : t.status === 'mastered' ? (
                         t.verified ? (
                           <span className="inline-flex items-center gap-1 text-good">
-                            <Check className="size-3" strokeWidth={3} /> Verified on a later day
+                            <Check className="size-3" strokeWidth={2.5} /> Verified on a later day
                           </span>
                         ) : (
                           `Mastered${t.round > 1 ? ` in ${t.round} rounds` : ''} · verify tomorrow`
@@ -90,7 +90,7 @@ export function ChapterMap({ view, ctx }: { view: SavantView; ctx: Ctx }) {
                   course.status === 'done' ? 'border-ink bg-ink text-on-ink' : finale ? 'border-ink bg-mark' : 'border-dashed border-line-strong bg-paper text-faint'
                 }`}
               >
-                {course.status === 'done' ? <Check className="size-3" strokeWidth={3} /> : <Sparkles className="size-2.5" />}
+                {course.status === 'done' ? <Check className="size-3" strokeWidth={2.5} /> : <Sparkles className="size-2.5" />}
               </span>
               <div className={`text-[13px] ${finale ? 'font-semibold text-ink' : 'text-muted'}`}>
                 Chapter check

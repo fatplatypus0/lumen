@@ -164,9 +164,9 @@ export function QuestionView({
                 className={`mt-px flex size-[22px] shrink-0 items-center justify-center border font-mono text-[11px] font-medium ${q.type === 'multi' ? 'rounded-[5px]' : 'rounded-full'} ${KEY[o.st]}`}
               >
                 {o.st === 'correct' || o.st === 'missed' ? (
-                  <Check className={`size-3 ${animate ? 'draw-check' : ''}`} strokeWidth={3} />
+                  <Check className={`size-3 ${animate ? 'draw-check' : ''}`} strokeWidth={2.5} />
                 ) : o.st === 'wrong' ? (
-                  <X className="size-3" strokeWidth={3} />
+                  <X className="size-3" strokeWidth={2.5} />
                 ) : (
                   o.key
                 )}
@@ -220,7 +220,7 @@ export function Feedback({ reveal, deckId, onOverride }: { reveal: Reveal; deckI
       {src.material && (src.quote || src.page) && (
         <figure className="mt-5 rounded-lg border border-line border-l-2 border-l-mark-strong bg-surface px-4 py-3.5 shadow-xs">
           {src.quote && (
-            <blockquote className="font-serif text-[15.5px] italic leading-relaxed text-ink-2">
+            <blockquote className="font-serif text-[15px] italic leading-relaxed text-ink-2">
               “<span className="hl not-italic">{src.quote}</span>”
             </blockquote>
           )}

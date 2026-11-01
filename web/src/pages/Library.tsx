@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ChevronRight, ArrowRight } from 'lucide-react';
+import { ChevronRight, ArrowRight, Check } from 'lucide-react';
 import { api, pct, session, type DeckSummary } from '../api';
 import { paths } from '../paths';
 import { Button, Cover, Meter, Skeleton, Spinner, btn, useToast } from '../components/ui';
@@ -34,31 +34,24 @@ export default function Library() {
   const due = decks.reduce((a, d) => a + d.cardsDue, 0);
   const reviews = decks.reduce((a, d) => a + d.savantDue, 0);
   const allClear = due === 0 && reviews === 0;
+  // The deck with the most waiting work is where "Start reviewing" sends you.
+  const busiest = decks.reduce((a, d) => (d.cardsDue + d.savantDue > a.cardsDue + a.savantDue ? d : a), decks[0]);
+  const minutes = Math.max(1, Math.round(due * 0.4 + reviews * 4));
   return (
     <div className="mx-auto max-w-5xl px-5 pb-20 pt-10 md:px-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="title">Library</h1>
-          {/* the daily plan at a glance: retrieval first, across every deck */}
           <p className="mt-2 text-[14px] text-muted">
             {decks.length} deck{decks.length === 1 ? '' : 's'}
-            {due > 0 && (
+            {allClear && decks.some((d) => d.questions > 0) && (
               <>
                 {' · '}
-                <span className="text-ink">
-                  {due} card{due === 1 ? '' : 's'} due
+                <span className="inline-flex items-baseline gap-1 text-ink-2">
+                  <Check className="size-3.5 self-center text-good" strokeWidth={2.5} /> all reviews done for today
                 </span>
               </>
             )}
-            {reviews > 0 && (
-              <>
-                {' · '}
-                <span className="text-ink">
-                  {reviews} chapter review{reviews === 1 ? '' : 's'} due
-                </span>
-              </>
-            )}
-            {allClear && decks.some((d) => d.questions > 0) && ' · all reviews done for today'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -73,6 +66,32 @@ export default function Library() {
           </Link>
         </div>
       </div>
+
+      {/* the day's plan, promoted to a real object: what's due, roughly how long, one way in */}
+      {!allClear && (
+        <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-xl border border-line bg-surface px-5 py-4 shadow-xs">
+          <div className="min-w-0 flex-1">
+            <div className="eyebrow">Today</div>
+            <p className="mt-1 text-[13.5px] text-ink-2">
+              {due > 0 && (
+                <b className="text-ink">
+                  {due} card{due === 1 ? '' : 's'}
+                </b>
+              )}
+              {due > 0 && reviews > 0 && ' and '}
+              {reviews > 0 && (
+                <b className="text-ink">
+                  {reviews} chapter review{reviews === 1 ? '' : 's'}
+                </b>
+              )}{' '}
+              waiting · about {minutes} min
+            </p>
+          </div>
+          <Link to={busiest.cardsDue > 0 ? paths.cards(busiest.id) : paths.savant(busiest.id)} className={btn('primary', 'sm')}>
+            Start reviewing <ArrowRight className="size-3.5" />
+          </Link>
+        </div>
+      )}
       {session.backups && decks.length === 1 && decks[0].title.endsWith('— Sample') && (
         <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-surface px-5 py-4 shadow-xs">
           <p className="min-w-0 flex-1 text-[13.5px] leading-relaxed text-ink-2">
@@ -244,7 +263,7 @@ function Welcome() {
           ['Remember', 'Flashcards come back right before you would forget them.'],
         ].map(([t, d]) => (
           <div key={t}>
-            <div className="font-serif text-[18px]">{t}</div>
+            <div className="font-serif text-[17px]">{t}</div>
             <p className="mt-1 text-[13px] leading-relaxed text-muted">{d}</p>
           </div>
         ))}

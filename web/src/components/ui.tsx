@@ -1,6 +1,6 @@
 import type * as React from 'react';
 import { cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
-import { X, Loader2 } from 'lucide-react';
+import { X, Loader2, Check, CircleAlert } from 'lucide-react';
 
 // ---------------------------------------------------------------- Button
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'mark';
@@ -86,7 +86,7 @@ export function Indeterminate({ className = '', label = 'Working…' }: { classN
 }
 
 // ---------------------------------------------------------------- Mastery status
-const STATUS: Record<string, string> = { New: 'bg-line-strong', Learning: 'bg-bad/70', Reviewing: 'bg-mark-strong', Known: 'bg-good/60', Mastered: 'bg-good' };
+export const STATUS: Record<string, string> = { New: 'bg-line-strong', Learning: 'bg-bad/70', Reviewing: 'bg-mark-strong', Known: 'bg-good/60', Mastered: 'bg-good' };
 export function Status({ label, className = '' }: { label: string; className?: string }) {
   return (
     <span className={`inline-flex items-center gap-1.5 text-[12px] text-ink-2 ${className}`}>
@@ -169,7 +169,7 @@ export function Modal({ open, onClose, title, children, size = 'md' }: { open: b
   }, [open]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/25 p-4" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/25 p-4 backdrop-blur-[2px]" onMouseDown={onClose}>
       <div
         ref={panelRef}
         tabIndex={-1}
@@ -277,7 +277,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div aria-live="polite" className="no-print pointer-events-none fixed inset-x-0 bottom-5 z-[60] flex flex-col items-center gap-2 px-4" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
         {toasts.map((t) => (
           <div key={t.id} role="status" className="rise pointer-events-auto flex max-w-md items-center gap-2.5 rounded-lg bg-ink py-2.5 pl-4 pr-2 text-[13px] text-on-ink shadow-lg">
-            <span className={`size-1.5 shrink-0 rounded-full ${t.tone === 'ok' ? 'bg-mark' : 'bg-[#ff7a5c]'}`} />
+            {t.tone === 'ok' ? <Check className="size-3.5 shrink-0 text-mark" strokeWidth={2.5} /> : <CircleAlert className="size-3.5 shrink-0 text-[#ff7a5c]" strokeWidth={2.5} />}
             {t.text}
             {t.action && (
               <button
@@ -528,9 +528,10 @@ export function Info({ children, label = 'What does this mean?' }: { children: R
   );
 }
 
-export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
+export function Empty({ title, children, action, icon }: { title: string; children?: ReactNode; action?: ReactNode; icon?: ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
+      {icon && <span className="mb-4 flex size-12 items-center justify-center rounded-full border border-line bg-sunk text-muted [&>svg]:size-5 [&>svg]:stroke-[1.75]">{icon}</span>}
       <div className="font-serif text-[22px] text-ink">{title}</div>
       {children && <div className="mt-2 max-w-sm text-[13.5px] leading-relaxed text-muted">{children}</div>}
       {action && <div className="mt-5 flex flex-wrap justify-center gap-2">{action}</div>}

@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigationType } from 'react-router-dom';
-import { Plus, Search, Settings as Gear } from 'lucide-react';
+import { Plus, Scissors, Search, Settings as Gear } from 'lucide-react';
 import { api, session, type Settings } from '../api';
 import { paths } from '../paths';
 import { Loading, btn } from './ui';
@@ -58,9 +58,31 @@ export function Logo() {
   return (
     <span className="flex items-center gap-2 text-ink">
       <LogoMark />
-      <span className="hidden font-serif text-[21px] font-medium tracking-[-0.01em] min-[400px]:inline">Lumen</span>
+      <span className="hidden font-serif text-[22px] font-medium tracking-[-0.01em] min-[400px]:inline">Lumen</span>
     </span>
   );
+}
+
+/** "claude-sonnet-4-5-20250929" → "Claude" — the chip names the family, the tooltip keeps the full id. */
+function modelFamily(id: string): string {
+  const m = id.toLowerCase();
+  for (const [probe, name] of [
+    ['claude', 'Claude'],
+    ['gpt', 'GPT'],
+    ['o1', 'GPT'],
+    ['o3', 'GPT'],
+    ['gemini', 'Gemini'],
+    ['grok', 'Grok'],
+    ['llama', 'Llama'],
+    ['mistral', 'Mistral'],
+    ['mixtral', 'Mistral'],
+    ['deepseek', 'DeepSeek'],
+    ['qwen', 'Qwen'],
+    ['kimi', 'Kimi'],
+  ] as const)
+    if (m.includes(probe)) return name;
+  const tail = id.split('/').pop() ?? id;
+  return tail.length > 14 ? `${tail.slice(0, 14)}…` : tail;
 }
 
 export function Layout() {
@@ -112,9 +134,6 @@ export function Layout() {
             <NavLink to={paths.library()} end className={(s) => item({ isActive: s.isActive || inDeck })}>
               Library
             </NavLink>
-            <NavLink to={paths.cutter()} className={item}>
-              PDF Cutter
-            </NavLink>
           </nav>
           <div className="ml-auto flex items-center gap-2">
             {settings && (
@@ -128,7 +147,7 @@ export function Layout() {
                 }
               >
                 <span className={`size-1.5 rounded-full ${settings.ai ? 'bg-good' : 'bg-faint'}`} />
-                {settings.ai ? settings.llm_model : 'Offline mode'}
+                {settings.ai && settings.llm_model ? `AI · ${modelFamily(settings.llm_model)}` : 'Offline mode'}
               </Link>
             )}
             <button
@@ -140,12 +159,20 @@ export function Layout() {
             >
               <Search className="size-4" strokeWidth={1.75} />
             </button>
+            <NavLink
+              to={paths.cutter()}
+              className={({ isActive }) => `rounded-md p-2 transition ${isActive ? 'bg-sunk text-ink' : 'text-muted hover:text-ink'}`}
+              aria-label="PDF Cutter"
+              title="PDF Cutter — split a big PDF into chapters"
+            >
+              <Scissors className="size-4" strokeWidth={1.75} />
+            </NavLink>
             <ThemeMenu />
             <NavLink to={paths.settings()} className={({ isActive }) => `rounded-md p-2 transition ${isActive ? 'bg-sunk text-ink' : 'text-muted hover:text-ink'}`} aria-label="Settings">
               <Gear className="size-4" strokeWidth={1.75} />
             </NavLink>
             <Link to={paths.newDeck()} className={btn('primary', 'sm')} aria-label="New deck">
-              <Plus className="size-3.5" strokeWidth={2.25} />
+              <Plus className="size-3.5" strokeWidth={2.5} />
               <span className="hidden sm:inline">New deck</span>
             </Link>
           </div>

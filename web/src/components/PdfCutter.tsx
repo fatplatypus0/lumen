@@ -61,7 +61,7 @@ function RangeSlider({ total, from, to, onChange }: { total: number; from: numbe
           />
         ))}
       </div>
-      <div className="num mt-2.5 flex justify-between font-mono text-[10.5px] text-faint">
+      <div className="num mt-2.5 flex justify-between font-mono text-[11px] text-faint">
         <span>1</span>
         <span>{total}</span>
       </div>
@@ -271,7 +271,7 @@ export function PdfCutter({
                 <div className={`relative rounded-[3px] transition ${inRange ? 'ring-[3px] ring-mark-strong' : 'opacity-40 grayscale group-hover:opacity-75'} ${anchor === n ? 'ring-ink' : ''}`}>
                   <PdfPage doc={doc} pageNo={n} width={108} aspect={aspect} rootMargin="400px" className="rounded-[3px] shadow-[0_1px_3px_rgba(var(--sh),calc(0.15*var(--sh-k)))]" />
                   {edge && (
-                    <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 rounded bg-ink px-1.5 py-px text-[9.5px] font-semibold uppercase tracking-wider text-on-ink">
+                    <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 rounded bg-ink px-1.5 py-px text-[10px] font-semibold uppercase tracking-wider text-on-ink">
                       {from === to ? 'Only' : n === from ? 'Start' : 'End'}
                     </span>
                   )}

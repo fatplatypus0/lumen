@@ -17,7 +17,7 @@ export function lessonSegments(L: Lesson, ctx: Ctx): { key: string; node: ReactN
       node: (
         <section>
           {L.hook && (
-            <p className="font-serif text-[19px] leading-relaxed text-ink">
+            <p className="font-serif text-[20px] leading-relaxed text-ink">
               <Rich text={L.hook} />
             </p>
           )}
@@ -206,7 +206,7 @@ export function Section({ s, n, ctx }: { s: StepOf<'lesson'>['lesson']['sections
           </Link>
         )}
       </div>
-      <div className="prose-doc mt-2 !text-[16.5px] [&_p]:my-2">{md(s.body)}</div>
+      <div className="prose-doc mt-2 !text-[16px] [&_p]:my-2">{md(s.body)}</div>
       {s.mnemonic && (
         <div className="mt-3 rounded-lg border border-dashed border-line-strong bg-surface px-4 py-2.5 text-[13.5px]">
           <span className="mr-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">Memory hook</span>
@@ -220,7 +220,7 @@ export function Section({ s, n, ctx }: { s: StepOf<'lesson'>['lesson']['sections
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
               <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">Explain it to yourself</div>
-              <div className="mt-1 text-[14.5px] text-ink">
+              <div className="mt-1 text-[14px] text-ink">
                 <Rich text={s.why} />
               </div>
             </div>
@@ -243,7 +243,7 @@ function YourTurn({ yt }: { yt: { prompt: string; answer: string } }) {
   return (
     <div className="mt-4 rounded-lg border-l-2 border-mark-strong bg-paper px-4 py-3">
       <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">Your turn — new scenario</div>
-      <div className="mt-1 text-[14.5px] text-ink">
+      <div className="mt-1 text-[14px] text-ink">
         <Rich text={yt.prompt} />
       </div>
       {revealed ? (

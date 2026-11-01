@@ -178,7 +178,7 @@ export function PdfViewer({
                   aspect={aspect}
                   className="shadow-[0_1px_2px_rgba(var(--sh),calc(0.08*var(--sh-k))),0_8px_24px_-8px_rgba(var(--sh),calc(0.18*var(--sh-k)))]"
                 />
-                <div className="num font-mono text-[10.5px] text-muted">
+                <div className="num font-mono text-[11px] text-muted">
                   {i + 1}
                   {pageLabel ? ` · ${pageLabel(i + 1)}` : ''}
                 </div>

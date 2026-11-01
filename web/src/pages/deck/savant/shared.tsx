@@ -170,7 +170,7 @@ export function SummaryList({ items }: { items: string[] }) {
   return (
     <ul className="mt-3 space-y-2.5">
       {items.map((s, i) => (
-        <li key={i} className="flex gap-3 text-[15.5px] leading-snug text-ink">
+        <li key={i} className="flex gap-3 text-[15px] leading-snug text-ink">
           <CornerDownRight className="mt-1 size-3.5 shrink-0 text-faint" />
           <span>
             <Rich text={s} />

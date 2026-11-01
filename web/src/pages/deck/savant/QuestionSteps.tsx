@@ -197,7 +197,7 @@ export function ReteachStep({ step, ctx }: { step: StepOf<'reteach'>; ctx: Ctx }
         <div className="eyebrow">Let’s look at this differently</div>
         <div className="mt-1.5 text-[15px] font-semibold">{step.label}</div>
         <div className="mt-0.5 text-[12.5px] text-muted">Missed {step.misses} times. Here’s a fresh explanation before your next try.</div>
-        <div className="prose-doc mt-4 !text-[16.5px] [&_p]:my-2.5">{md(step.markdown)}</div>
+        <div className="prose-doc mt-4 !text-[16px] [&_p]:my-2.5">{md(step.markdown)}</div>
         {step.page && (
           <Link to={paths.file(ctx.deckId, step.materialId, { page: step.page })} className="mt-3 inline-flex items-center gap-1.5 text-[12.5px] font-medium text-muted hover:text-ink" target="_blank">
             <BookOpen className="size-3.5" /> Open the source, p. {step.page + ctx.offset}

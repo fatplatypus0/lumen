@@ -1,7 +1,7 @@
 import { Rich } from '../../components/Rich';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { X } from 'lucide-react';
+import { X, CircleCheck, FileQuestion } from 'lucide-react';
 import { api, isBusy, pct, type Question, type Response, type Reveal } from '../../api';
 import { paths } from '../../paths';
 import { Button, Empty, Indeterminate, Loading, Segmented, Select, btn, useToast, askText } from '../../components/ui';
@@ -266,15 +266,16 @@ export default function Practice() {
               <Indeterminate className="mx-auto mt-6 max-w-48" />
             </div>
           ) : mode === 'mistakes' ? (
-            <Empty title="No mistakes to review" action={<Button onClick={() => setMode('all')}>Back to adaptive practice</Button>}>
+            <Empty icon={<CircleCheck />} title="No mistakes to review" action={<Button onClick={() => setMode('all')}>Back to adaptive practice</Button>}>
               Every question you missed has since been answered correctly.
             </Empty>
           ) : mode === 'new' ? (
-            <Empty title="You’ve seen every question" action={<Button onClick={() => setMode('all')}>Keep practicing</Button>}>
+            <Empty icon={<CircleCheck />} title="You’ve seen every question" action={<Button onClick={() => setMode('all')}>Keep practicing</Button>}>
               Adaptive mode keeps reviewing what you’re weakest on{deck.ai ? ' and writes fresh questions as you go' : ''}.
             </Empty>
           ) : (
             <Empty
+              icon={<FileQuestion />}
               title="No questions yet"
               action={
                 <Link to={paths.sources(deck.id)} className={btn('primary')}>
