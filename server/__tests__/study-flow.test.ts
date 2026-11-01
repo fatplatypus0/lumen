@@ -81,6 +81,7 @@ describe('adaptive drill', () => {
     expect(s.readiness.at_exam).toBeNull(); // no exam date set
     expect(s.calibration.n).toBe(0); // no savant answers in this deck
     expect(s.questions.retired).toBe(0);
+    expect(s.questions.mistakes).toBe(1); // the question's last attempt was wrong → in the error log
   });
 
   it('auto-retires a question failed 3/4+ times by someone who knows the concept', async () => {

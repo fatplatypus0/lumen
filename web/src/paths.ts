@@ -12,7 +12,7 @@ export const paths = {
   cutter: () => '/cutter',
   settings: () => '/settings',
   deck: (id: number) => `/deck/${id}`,
-  practice: (id: number, o: { file?: number; concept?: number } = {}) => `/deck/${id}/practice${q(o)}`,
+  practice: (id: number, o: { file?: number; concept?: number; mode?: string } = {}) => `/deck/${id}/practice${q(o)}`,
   cards: (id: number) => `/deck/${id}/cards`,
   tests: (id: number) => `/deck/${id}/tests`,
   test: (id: number, testId: number) => `/deck/${id}/tests/${testId}`,

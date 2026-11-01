@@ -30,19 +30,33 @@ export default function Library() {
   if (decks.length === 0) return <Welcome />;
 
   const due = decks.reduce((a, d) => a + d.cardsDue, 0);
+  const reviews = decks.reduce((a, d) => a + d.savantDue, 0);
+  const allClear = due === 0 && reviews === 0;
   return (
     <div className="mx-auto max-w-5xl px-5 pb-20 pt-10 md:px-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="title">Library</h1>
+          {/* the daily plan at a glance: retrieval first, across every deck */}
           <p className="mt-2 text-[14px] text-muted">
             {decks.length} deck{decks.length === 1 ? '' : 's'}
             {due > 0 && (
               <>
                 {' · '}
-                <span className="text-ink">{due} cards due today</span>
+                <span className="text-ink">
+                  {due} card{due === 1 ? '' : 's'} due
+                </span>
               </>
             )}
+            {reviews > 0 && (
+              <>
+                {' · '}
+                <span className="text-ink">
+                  {reviews} chapter review{reviews === 1 ? '' : 's'} due
+                </span>
+              </>
+            )}
+            {allClear && decks.some((d) => d.questions > 0) && ' · all reviews done for today'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -92,6 +106,12 @@ export default function Library() {
                     <>
                       {d.files} source{d.files === 1 ? '' : 's'} · {d.questions} questions
                       {d.streak > 0 && <> · {d.streak}-day streak</>}
+                      {daysToExam(d.exam_date) !== null && (
+                        <>
+                          {' · '}
+                          <span className={daysToExam(d.exam_date)! <= 7 ? 'font-medium text-ink' : ''}>{examLabel(daysToExam(d.exam_date)!)}</span>
+                        </>
+                      )}
                     </>
                   )}
                 </div>
@@ -101,7 +121,17 @@ export default function Library() {
               <Meter value={d.mastery} />
               <span className="num w-9 text-right text-[12.5px] text-ink-2">{pct(d.mastery)}</span>
             </div>
-            <div className="num hidden text-[13px] md:block">{d.cardsDue > 0 ? <span className="text-ink">{d.cardsDue} cards</span> : <span className="text-faint">—</span>}</div>
+            <div className="hidden text-[13px] md:block">
+              {d.cardsDue > 0 || d.savantDue > 0 ? (
+                <span className="num text-ink">
+                  {d.cardsDue > 0 && `${d.cardsDue} cards`}
+                  {d.cardsDue > 0 && d.savantDue > 0 && ' · '}
+                  {d.savantDue > 0 && `${d.savantDue} review${d.savantDue === 1 ? '' : 's'}`}
+                </span>
+              ) : (
+                <span className="text-faint">—</span>
+              )}
+            </div>
             <ChevronRight className="size-4 text-faint transition group-hover:translate-x-0.5 group-hover:text-ink" />
           </Link>
         ))}
@@ -109,6 +139,9 @@ export default function Library() {
     </div>
   );
 }
+
+const daysToExam = (iso: string | null) => (iso ? Math.ceil((new Date(iso + 'T23:59:59').getTime() - Date.now()) / 86400000) : null);
+const examLabel = (d: number) => (d < 0 ? 'exam passed' : d === 0 ? 'exam today' : d === 1 ? 'exam tomorrow' : `exam in ${d}d`);
 
 function Welcome() {
   const nav = useNavigate();

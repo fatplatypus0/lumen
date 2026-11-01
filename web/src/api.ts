@@ -132,6 +132,7 @@ export interface DeckSummary {
   processing: boolean;
   mastery: number;
   cardsDue: number;
+  savantDue: number;
   questions: number;
   streak: number;
 }
@@ -182,7 +183,7 @@ export interface DeckStats {
   concepts: Concept[];
   readiness: { now: number; at_exam: number | null; exam_date: string | null };
   calibration: CalibrationStats;
-  questions: { total: number; seen: number; retired: number };
+  questions: { total: number; seen: number; retired: number; mistakes: number };
   week: { answered: number; accuracy: number | null };
   today: number;
   cards: { total: number; due: number };
@@ -246,8 +247,11 @@ export interface Flashcard {
   source_page: number | null;
   enabled: boolean;
   due: string;
+  lapses: number;
+  leech: boolean; // failed so often it was pulled from rotation — rewrite it or relearn the concept
   stage: 'New' | 'Learning' | 'Reviewing' | 'Known' | 'Mastered';
   intervals: { again: string; hard: string; good: string; easy: string };
+  suspendedAsLeech?: boolean; // set on the review response that triggered the suspension
 }
 
 export interface Doc {

@@ -19,7 +19,11 @@ export default function Practice() {
   const [params, setParams] = useSearchParams();
   const conceptId = Number(params.get('concept')) || 0;
   const materialId = Number(params.get('file')) || 0;
-  const [mode, setMode] = useState<Mode>('all');
+  // ?mode=mistakes etc. lets Overview deep-link straight into "clear your error log"
+  const [mode, setMode] = useState<Mode>(() => {
+    const m = params.get('mode');
+    return m === 'mistakes' || m === 'new' ? m : 'all';
+  });
   const [difficulty, setDifficulty] = useState<Difficulty>('mixed');
 
   const [q, setQ] = useState<Question | null>(null);

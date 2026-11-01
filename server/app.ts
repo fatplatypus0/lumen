@@ -395,7 +395,7 @@ function deckSummary(d: { id: number; title: string; emoji: string; exam_date: s
     n: number;
     busy: number | null;
   };
-  return { ...d, files: mats.n, processing: (mats.busy ?? 0) > 0, mastery: s.mastery, cardsDue: s.cards.due, questions: s.questions.total, streak: s.streak };
+  return { ...d, files: mats.n, processing: (mats.busy ?? 0) > 0, mastery: s.mastery, cardsDue: s.cards.due, savantDue: savantDue(d.id), questions: s.questions.total, streak: s.streak };
 }
 
 app.get(

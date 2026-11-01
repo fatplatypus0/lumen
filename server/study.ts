@@ -268,9 +268,13 @@ function fmtInterval(from: Date, to: Date) {
   return `${(days / 365).toFixed(1)}y`;
 }
 
+/** A card failed this many times in Review is a "leech": suspend it instead of letting it eat time forever. */
+export const LEECH_LAPSES = 8;
+
 export function publicCard(c: CardRow) {
   const now = new Date();
-  const preview = scheduler.repeat(parseCard(c.fsrs), now);
+  const card = parseCard(c.fsrs);
+  const preview = scheduler.repeat(card, now);
   return {
     id: c.id,
     front: c.front,
@@ -279,6 +283,8 @@ export function publicCard(c: CardRow) {
     source_page: c.source_page,
     enabled: !!c.enabled,
     due: c.due,
+    lapses: card.lapses ?? 0,
+    leech: (card.lapses ?? 0) >= LEECH_LAPSES,
     stage: cardStage(c.state, c.stability),
     intervals: {
       again: fmtInterval(now, preview[Rating.Again].card.due),
@@ -313,9 +319,21 @@ export function reviewCard(cardId: number, rating: number) {
   if (![1, 2, 3, 4].includes(rating)) throw new HttpError(400, 'Rating must be 1-4');
   const res = scheduler.next(parseCard(c.fsrs), new Date(), rating as Grade);
   const card = res.card;
-  db.prepare('UPDATE cards SET fsrs = ?, due = ?, state = ?, stability = ?, reps = ? WHERE id = ?').run(JSON.stringify(card), card.due.toISOString(), card.state, card.stability, card.reps, c.id);
+  // Leech detection (classic SRS hygiene): a card you keep forgetting after real reviews is a
+  // badly-formed card or a misunderstood concept — more repetitions won't fix it. Suspend it and
+  // tell the student, instead of letting it silently eat minutes every day.
+  const leech = rating === Rating.Again && (card.lapses ?? 0) >= LEECH_LAPSES && c.enabled === 1;
+  db.prepare('UPDATE cards SET fsrs = ?, due = ?, state = ?, stability = ?, reps = ?, enabled = ? WHERE id = ?').run(
+    JSON.stringify(card),
+    card.due.toISOString(),
+    card.state,
+    card.stability,
+    card.reps,
+    leech ? 0 : c.enabled,
+    c.id,
+  );
   db.prepare('INSERT INTO card_reviews(card_id, deck_id, rating) VALUES (?,?,?)').run(c.id, c.deck_id, rating);
-  return publicCard(db.prepare('SELECT * FROM cards WHERE id = ?').get(c.id) as CardRow);
+  return { ...publicCard(db.prepare('SELECT * FROM cards WHERE id = ?').get(c.id) as CardRow), suspendedAsLeech: leech };
 }
 
 // ---------------------------------------------------------------- practice tests
@@ -462,6 +480,8 @@ export function deckStats(deckId: number) {
   const calib = deckCalibration(deckId);
   const q = db.prepare("SELECT COUNT(*) AS total, SUM(times_seen > 0) AS seen FROM questions WHERE deck_id = ? AND status='active'").get(deckId) as { total: number; seen: number | null };
   const retired = db.prepare("SELECT COUNT(*) AS n FROM questions WHERE deck_id = ? AND status='retired'").get(deckId) as { n: number };
+  // the error log: questions whose last attempt was wrong — clearing these is the highest-value practice
+  const mistakes = db.prepare("SELECT COUNT(*) AS n FROM questions WHERE deck_id = ? AND status='active' AND last_result = 0").get(deckId) as { n: number };
   const a = db.prepare("SELECT COUNT(*) AS n, SUM(correct) AS c FROM attempts WHERE deck_id = ? AND action != 'skip' AND created_at >= datetime('now','-7 days')").get(deckId) as {
     n: number;
     c: number | null;
@@ -489,7 +509,7 @@ export function deckStats(deckId: number) {
     concepts: conceptOut,
     readiness,
     calibration: calib,
-    questions: { total: q.total, seen: q.seen ?? 0, retired: retired.n },
+    questions: { total: q.total, seen: q.seen ?? 0, retired: retired.n, mistakes: mistakes.n },
     week: { answered: a.n, accuracy: a.n ? (a.c ?? 0) / a.n : null },
     today: today.n,
     cards: { total: cards.total, due: cards.due ?? 0 },
