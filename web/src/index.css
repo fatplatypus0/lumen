@@ -26,6 +26,16 @@
   --color-bad-bg: #fbeeea;
   --color-on-ink: #ffffff; /* text on ink-filled controls */
   --color-canvas: #e9e7e1; /* backdrop behind PDF pages */
+
+  /* ---- elevation ----
+     Two-layer shadows (crisp contact + soft ambient) built on the theme shadow color.
+     --sh / --sh-k come from the theme blocks below: dark modes use pure black at ~2.6×
+     strength, sepia warms the shadow. --edge adds a 1px top highlight on dark surfaces
+     so raised panels read as lit from above instead of flat holes. */
+  --shadow-xs: var(--edge), 0 1px 2px rgba(var(--sh), calc(0.05 * var(--sh-k)));
+  --shadow-sm: var(--edge), 0 1px 2px rgba(var(--sh), calc(0.05 * var(--sh-k))), 0 3px 10px -2px rgba(var(--sh), calc(0.055 * var(--sh-k)));
+  --shadow-md: var(--edge), 0 1px 2px rgba(var(--sh), calc(0.06 * var(--sh-k))), 0 10px 28px -6px rgba(var(--sh), calc(0.1 * var(--sh-k)));
+  --shadow-lg: var(--edge), 0 1px 3px rgba(var(--sh), calc(0.07 * var(--sh-k))), 0 24px 64px -12px rgba(var(--sh), calc(0.16 * var(--sh-k)));
 }
 
 /* ================================================================ themes
@@ -34,11 +44,13 @@
 :root {
   --sh: 22, 21, 20;
   --sh-k: 1;
+  --edge: inset 0 1px 0 rgba(255, 255, 255, 0);
 }
 [data-mode='light'] {
   color-scheme: light;
   --sh: 22, 21, 20;
   --sh-k: 1;
+  --edge: inset 0 1px 0 rgba(255, 255, 255, 0);
   --color-mark: #fbe18a;
   --color-mark-strong: #f0c53c;
   --color-good: #2c7a4b;
@@ -52,6 +64,7 @@
   color-scheme: dark;
   --sh: 0, 0, 0;
   --sh-k: 2.6;
+  --edge: inset 0 1px 0 rgba(255, 255, 255, 0.045);
   --color-mark: #5f4f1a;
   --color-mark-strong: #e2b93e;
   --color-good: #63c58f;
@@ -209,6 +222,35 @@ body {
   transition: background-color 0.2s ease;
   font-size: 14px;
   font-feature-settings: 'cv11', 'ss01', 'ss03';
+  /* Newsreader is a variable font with an optical-size axis: display sizes get display forms. */
+  font-optical-sizing: auto;
+  /* A whisper of paper grain (one tiled data-URI, ~4% alpha). Surfaces cover it, so it
+     only textures the page background; print styles override it with plain white. */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='0.04'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* ---------- scrollbars
+   The app lives in one scroll container; a default gray OS scrollbar against the paper
+   palette is the most visible "unfinished" pixel on every page. Theme it. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-strong) transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--color-line-strong);
+  border-radius: 8px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-faint);
 }
 ::selection {
   background: var(--color-mark);
@@ -223,6 +265,13 @@ body {
 /* ---------- primitives */
 .panel {
   @apply bg-surface border border-line rounded-xl;
+  box-shadow: var(--shadow-xs);
+}
+/* Horizontal scrollers (deck tabs on phones): fade the clipped edges as a scroll cue. */
+@media (max-width: 767px) {
+  .scroll-fade-x {
+    mask-image: linear-gradient(to right, transparent, black 20px, black calc(100% - 20px), transparent);
+  }
 }
 .eyebrow {
   @apply text-[11px] font-medium uppercase tracking-[0.09em] text-muted;
@@ -362,6 +411,19 @@ select.input {
 }
 .indet {
   animation: indet 1.3s ease-in-out infinite;
+}
+/* The verdict check draws itself in on reveal (lucide check path ≈ 24 units long). */
+@keyframes draw-stroke {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.draw-check path {
+  stroke-dasharray: 24;
+  animation: draw-stroke 0.35s cubic-bezier(0.3, 0.6, 0.3, 1) 0.05s both;
 }
 
 /* ---------- touch & notched phones */

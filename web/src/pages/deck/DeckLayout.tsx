@@ -1,4 +1,4 @@
-import { Suspense, createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { Suspense, createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { MoreHorizontal } from 'lucide-react';
 import { api, isBusy, type DeckDetail } from '../../api';
@@ -52,6 +52,21 @@ export default function DeckLayout() {
   }, [reload]);
 
   useTitle(SECTIONS[loc.pathname.split('/')[3] ?? ''], deck?.title);
+
+  // Sliding tab underline: one bar that glides between tabs instead of per-tab borders.
+  const navRef = useRef<HTMLElement>(null);
+  const [bar, setBar] = useState<{ left: number; width: number } | null>(null);
+  const seg = loc.pathname.split('/')[3] ?? '';
+  const activeIdx = Math.max(0, ['', 'savant', 'practice', 'cards', 'tests', 'guide', 'sources'].indexOf(seg));
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = navRef.current?.querySelectorAll('a')[activeIdx];
+      setBar(el ? { left: (el as HTMLElement).offsetLeft, width: (el as HTMLElement).offsetWidth } : null);
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [activeIdx, deck]);
 
   if (error && !deck)
     return (
@@ -164,22 +179,21 @@ export default function DeckLayout() {
                 />
               </div>
             </div>
-            <nav className="-mb-px mt-4 flex gap-6 overflow-x-auto">
+            <nav ref={navRef} className="scroll-fade-x relative -mb-px mt-4 flex gap-6 overflow-x-auto">
               {tabs.map((t) => (
                 <NavLink
                   key={t.label}
                   to={t.to}
                   end={t.end}
                   className={({ isActive }) =>
-                    `flex shrink-0 items-center gap-1.5 border-b-2 pb-2.5 text-[13.5px] font-medium transition ${
-                      isActive || (t.label === 'Sources' && viewer) ? 'border-ink text-ink' : 'border-transparent text-muted hover:text-ink'
-                    }`
+                    `flex shrink-0 items-center gap-1.5 pb-2.5 text-[13.5px] font-medium transition ${isActive || (t.label === 'Sources' && viewer) ? 'text-ink' : 'text-muted hover:text-ink'}`
                   }
                 >
                   {t.label}
                   {!!t.count && <span className={`num rounded px-1 text-[11px] ${t.quiet ? 'text-faint' : 'bg-mark font-semibold text-ink'}`}>{t.count}</span>}
                 </NavLink>
               ))}
+              {bar && <span aria-hidden className="absolute bottom-0 h-0.5 bg-ink transition-[left,width] duration-250 ease-out" style={{ left: bar.left, width: bar.width }} />}
             </nav>
           </div>
         </div>

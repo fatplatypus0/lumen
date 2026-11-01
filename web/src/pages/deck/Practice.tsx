@@ -7,6 +7,7 @@ import { paths } from '../../paths';
 import { Button, Empty, Indeterminate, Loading, Segmented, Select, btn, useToast, askText } from '../../components/ui';
 import { QuestionView, isAnswered } from '../../components/QuestionView';
 import { useDeck, useScopeOptions } from './DeckLayout';
+import { useCountUp } from '../../motion';
 
 type Mode = 'all' | 'new' | 'mistakes';
 type Difficulty = 'mixed' | 'easy' | 'medium' | 'hard';
@@ -286,7 +287,7 @@ export default function Practice() {
           )
         ) : (
           <div key={q.id} className={`rise transition-opacity ${loading ? 'opacity-40' : ''}`}>
-            <QuestionView q={q} deckId={deck.id} response={response} onChange={setResponse} reveal={reveal} onOverride={reveal?.attemptId ? override : undefined} onReport={report} />
+            <QuestionView q={q} deckId={deck.id} response={response} onChange={setResponse} reveal={reveal} onOverride={reveal?.attemptId ? override : undefined} onReport={report} animate />
 
             <div className="mt-8 flex flex-wrap items-center gap-2">
               {!reveal ? (
@@ -357,11 +358,12 @@ function SessionSummary({
   onMistakes: () => void;
 }) {
   const acc = answered ? correct / answered : 0;
+  const accShown = useCountUp(Math.round(acc * 100));
   return (
     <div className="rise">
       <div className="eyebrow">Session recap</div>
       <div className="mt-2 flex flex-wrap items-end gap-x-6 gap-y-2">
-        <div className="num font-serif text-[64px] font-[400] leading-[0.9] tracking-[-0.03em]">{pct(acc)}</div>
+        <div className="num font-serif text-[64px] font-[400] leading-[0.9] tracking-[-0.03em]">{accShown}%</div>
         <p className="max-w-sm pb-1.5 text-[14px] leading-snug text-ink-2">
           {answered} question{answered === 1 ? '' : 's'} in {minutes} minute{minutes === 1 ? '' : 's'}
           {bestStreak >= 3 && <> · best run {bestStreak} in a row</>}.

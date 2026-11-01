@@ -8,6 +8,7 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { ThemeMenu } from './ThemePicker';
 import { UnsavedBar } from './Backup';
 import { CommandPalette, ShortcutHelp } from './Palette';
+import { useMainScrolled } from '../motion';
 
 /**
  * <main> is the app's scroll container, and React Router doesn't touch it. Without this,
@@ -84,6 +85,7 @@ export function Layout() {
   }, [loc.pathname]);
   const [hiddenFor, setHiddenFor] = useState<string | null>(null);
   const dirty = settings?.backup?.dirtySince ?? null;
+  const scrolled = useMainScrolled();
 
   const item = ({ isActive }: { isActive: boolean }) =>
     `whitespace-nowrap rounded-md px-2 py-1.5 text-[13px] font-medium transition sm:px-2.5 ${isActive ? 'text-ink bg-sunk' : 'text-muted hover:text-ink'}`;
@@ -101,7 +103,7 @@ export function Layout() {
       >
         Skip to content
       </a>
-      <header className="no-print sticky top-0 z-30 shrink-0 border-b border-line bg-paper/90 backdrop-blur">
+      <header className={`no-print sticky top-0 z-30 shrink-0 border-b border-line bg-paper/90 backdrop-blur transition-shadow duration-300 ${scrolled ? 'shadow-sm' : ''}`}>
         <div className="flex h-14 items-center gap-3 px-4 sm:gap-6 md:px-8">
           <Link to={paths.library()} aria-label="Lumen home">
             <Logo />

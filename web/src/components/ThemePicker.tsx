@@ -170,7 +170,7 @@ export function ThemeMenu() {
         {mode === 'dark' ? <Moon className="size-4" strokeWidth={1.75} /> : <Sun className="size-4" strokeWidth={1.75} />}
       </button>
       {open && (
-        <div className="rise absolute right-0 top-full z-50 mt-2 w-[272px] rounded-xl border border-line bg-surface p-3 shadow-[0_12px_32px_-8px_rgba(var(--sh),calc(0.2*var(--sh-k)))]">
+        <div className="rise absolute right-0 top-full z-50 mt-2 w-[272px] rounded-xl border border-line bg-surface p-3 shadow-md">
           <Segmented size="sm" value={prefs.mode} onChange={(m) => setPrefs({ mode: m })} options={MODE_OPTIONS} />
           {(['dark', 'light'] as const).map((m) => (
             <div key={m} className="mt-3">
