@@ -314,11 +314,23 @@ export function allCards(deckId: number, materialId?: number | null) {
   return rows.map(publicCard);
 }
 
-export function reviewCard(cardId: number, rating: number) {
+/**
+ * How far back an offline review may be dated. Ratings queued on a phone in airplane mode
+ * replay with their real timestamps so FSRS scheduling and streaks stay honest; anything
+ * older than this (or in the future) is treated as happening now.
+ */
+const MAX_BACKDATE_MS = 14 * 86400000;
+
+export function reviewCard(cardId: number, rating: number, reviewedAt?: string) {
   const c = db.prepare('SELECT * FROM cards WHERE id = ?').get(cardId) as CardRow | undefined;
   if (!c) throw new HttpError(404, 'Card not found');
   if (![1, 2, 3, 4].includes(rating)) throw new HttpError(400, 'Rating must be 1-4');
-  const res = scheduler.next(parseCard(c.fsrs), new Date(), rating as Grade);
+  let when = new Date();
+  if (reviewedAt) {
+    const t = new Date(reviewedAt);
+    if (!Number.isNaN(t.getTime()) && t.getTime() <= Date.now() && Date.now() - t.getTime() <= MAX_BACKDATE_MS) when = t;
+  }
+  const res = scheduler.next(parseCard(c.fsrs), when, rating as Grade);
   const card = res.card;
   // Leech detection (classic SRS hygiene): a card you keep forgetting after real reviews is a
   // badly-formed card or a misunderstood concept — more repetitions won't fix it. Suspend it and
@@ -336,7 +348,7 @@ export function reviewCard(cardId: number, rating: number) {
     undo,
     c.id,
   );
-  db.prepare('INSERT INTO card_reviews(card_id, deck_id, rating) VALUES (?,?,?)').run(c.id, c.deck_id, rating);
+  db.prepare('INSERT INTO card_reviews(card_id, deck_id, rating, created_at) VALUES (?,?,?,datetime(?))').run(c.id, c.deck_id, rating, when.toISOString());
   return { ...publicCard(db.prepare('SELECT * FROM cards WHERE id = ?').get(c.id) as CardRow), suspendedAsLeech: leech };
 }
 

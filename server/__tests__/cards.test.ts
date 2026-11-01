@@ -97,4 +97,27 @@ describe('review undo', () => {
     undoReview(id);
     expect(() => undoReview(id)).toThrowError(/Nothing to undo/);
   });
+
+  // ---- offline replays: ratings queued on a phone without signal are backdated honestly
+  it('a backdated review schedules from the real review time and logs it', () => {
+    const id = insertCard(createEmptyCard(new Date(Date.now() - 3 * 86400000)), 'offline replay');
+    const twoDaysAgo = new Date(Date.now() - 2 * 86400000);
+    const out = reviewCard(id, 3, twoDaysAgo.toISOString());
+    // A Good rating on a new card schedules minutes ahead — of the *backdated* time, so it's already due again.
+    expect(new Date(out.due).getTime()).toBeLessThan(Date.now());
+    const log = db.prepare('SELECT created_at FROM card_reviews WHERE card_id = ? ORDER BY id DESC LIMIT 1').get(id) as { created_at: string };
+    expect(log.created_at.slice(0, 10)).toBe(twoDaysAgo.toISOString().slice(0, 10));
+  });
+
+  it('rejects future or ancient reviewedAt values (treated as now)', () => {
+    const id = insertCard(createEmptyCard(new Date()), 'bad timestamps');
+    const out = reviewCard(id, 3, new Date(Date.now() + 86400000).toISOString()); // future → now
+    expect(new Date(out.due).getTime()).toBeGreaterThan(Date.now());
+    const id2 = insertCard(createEmptyCard(new Date()), 'ancient timestamp');
+    const out2 = reviewCard(id2, 3, new Date(Date.now() - 90 * 86400000).toISOString()); // too old → now
+    expect(new Date(out2.due).getTime()).toBeGreaterThan(Date.now());
+    const id3 = insertCard(createEmptyCard(new Date()), 'garbage timestamp');
+    const out3 = reviewCard(id3, 3, 'not-a-date'); // garbage → now
+    expect(new Date(out3.due).getTime()).toBeGreaterThan(Date.now());
+  });
 });

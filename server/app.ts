@@ -760,7 +760,7 @@ app.post(
 );
 app.post(
   '/api/cards/:id/review',
-  h((req) => reviewCard(idParam(req), int(req.body?.rating))),
+  h((req) => reviewCard(idParam(req), int(req.body?.rating), typeof req.body?.reviewedAt === 'string' ? req.body.reviewedAt : undefined)),
 );
 app.post(
   '/api/cards/:id/unreview',

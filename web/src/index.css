@@ -267,6 +267,15 @@ body {
   @apply bg-surface border border-line rounded-xl;
   box-shadow: var(--shadow-xs);
 }
+/* Visible only on touch devices (swipe-gesture hints etc.). */
+.touch-hint {
+  display: none;
+}
+@media (pointer: coarse) {
+  .touch-hint {
+    display: block;
+  }
+}
 /* Horizontal scrollers (deck tabs on phones): fade the clipped edges as a scroll cue. */
 @media (max-width: 767px) {
   .scroll-fade-x {

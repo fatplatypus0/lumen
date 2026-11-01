@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { Link, Navigate, Route, RouterProvider, createBrowserRouter, createRoutesFromElements, useParams } from 'react-router-dom';
 import './index.css';
 import './theme';
+import './offline'; // replay reviews queued while offline, as soon as the app starts
 import { ToastProvider, btn } from './components/ui';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
@@ -75,6 +76,12 @@ const router = createBrowserRouter(
     </Route>,
   ),
 );
+
+// Offline app shell (navigations fall back to cache, hashed assets are cached-first).
+// Production only: a SW in dev would fight Vite's module server.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => void navigator.serviceWorker.register('/sw.js'));
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

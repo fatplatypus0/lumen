@@ -1,11 +1,12 @@
 import { Rich } from '../../components/Rich';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Search, Layers, CalendarCheck } from 'lucide-react';
+import { Search, Layers, CalendarCheck, CloudOff } from 'lucide-react';
 import { api, type Flashcard } from '../../api';
 import { paths } from '../../paths';
 import { Button, Empty, Loading, STATUS, Segmented, Select, Status, btn, useToast } from '../../components/ui';
 import { useDeck, useScopeOptions } from './DeckLayout';
+import { SYNC_EVENT, cacheQueue, cachedQueue, flushPending, isOffline, pendingCount, queueReview } from '../../offline';
 
 type Tab = 'review' | 'browse' | 'match';
 const STAGES = ['New', 'Learning', 'Reviewing', 'Known', 'Mastered'] as const;
@@ -94,6 +95,8 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
   const [done, setDone] = useState(0);
   const [practice, setPractice] = useState(false);
   const [undoId, setUndoId] = useState<number | null>(null); // last rated card — one level of undo, like Anki
+  const [offline, setOffline] = useState(false);
+  const [pending, setPending] = useState(() => pendingCount());
 
   const load = useCallback(
     async (everything = false) => {
@@ -102,14 +105,43 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
       setFlipped(false);
       setUndoId(null);
       setPractice(everything);
-      const cards = await api<Flashcard[]>(`/decks/${deckId}/cards?mode=${everything ? 'all' : 'due'}${materialId ? `&materialId=${materialId}` : ''}`);
-      setQueue(everything ? cards.filter((c) => c.enabled).sort(() => Math.random() - 0.5) : cards);
+      try {
+        if (pendingCount() > 0) await flushPending(); // replay offline ratings before fetching, so the queue is current
+        const cards = await api<Flashcard[]>(`/decks/${deckId}/cards?mode=${everything ? 'all' : 'due'}${materialId ? `&materialId=${materialId}` : ''}`);
+        setOffline(false);
+        if (!everything && !materialId) cacheQueue(deckId, cards); // so a session can start with no connection
+        setQueue(everything ? cards.filter((c) => c.enabled).sort(() => Math.random() - 0.5) : cards);
+      } catch (e) {
+        const cached = isOffline(e) && !everything ? cachedQueue<Flashcard>(deckId) : null;
+        if (cached) {
+          setOffline(true);
+          setQueue(materialId ? cached.filter((c) => c.material_id === materialId) : cached);
+          return;
+        }
+        setQueue([]);
+        toast((e as Error).message, 'err');
+      }
     },
-    [deckId, materialId],
+    [deckId, materialId, toast],
   );
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Queued ratings replay automatically when the connection returns (see offline.ts).
+  useEffect(() => {
+    const onSync = (e: Event) => {
+      const d = (e as CustomEvent).detail as { pending: number; synced: number };
+      setPending(d.pending);
+      if (d.synced > 0) {
+        toast(`${d.synced} offline review${d.synced === 1 ? '' : 's'} synced`);
+        if (d.pending === 0) setOffline(false);
+        onReviewed();
+      }
+    };
+    window.addEventListener(SYNC_EVENT, onSync);
+    return () => window.removeEventListener(SYNC_EVENT, onSync);
+  }, [toast, onReviewed]);
 
   const card = queue?.[0];
   const rate = useCallback(
@@ -131,10 +163,22 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
           toast(`Suspended as a leech: this card failed ${updated.lapses} reviews. Repetition won’t fix it — rewrite the card (Browse → Edit) or relearn the idea, then resume it.`);
         onReviewed();
       } catch (e) {
+        if (isOffline(e)) {
+          // No connection: keep going. The rating is queued with its timestamp and replayed later.
+          queueReview(card.id, rating);
+          if (!offline) toast('You’re offline — ratings are saved and will sync automatically.');
+          setOffline(true);
+          setPending(pendingCount());
+          setFlipped(false);
+          setDone((d) => d + 1);
+          setUndoId(null); // undo is server-side; not available for queued ratings
+          setQueue((q) => (q ? q.slice(1) : q));
+          return;
+        }
         toast((e as Error).message, 'err');
       }
     },
-    [card, onReviewed, toast],
+    [card, offline, onReviewed, toast],
   );
 
   // A mis-tapped rating shouldn't wreck a card's schedule: restore the previous state
@@ -167,6 +211,40 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [flipped, rate, undo]);
+
+  // ---- swipe to rate (touch-first; works with a mouse too). Right = Good, left = Again.
+  // The gesture only arms on the answer side — you can't fairly rate a card you haven't seen.
+  const [dx, setDx] = useState(0);
+  const dragFrom = useRef<{ x: number; y: number; id: number } | null>(null);
+  const dragging = useRef(false);
+  const suppressClick = useRef(false);
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (!flipped || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    dragFrom.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    const from = dragFrom.current;
+    if (!from || e.pointerId !== from.id) return;
+    const ddx = e.clientX - from.x;
+    if (!dragging.current) {
+      if (Math.abs(ddx) < 12 || Math.abs(ddx) < Math.abs(e.clientY - from.y)) return; // vertical intent = scroll
+      dragging.current = true;
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    }
+    setDx(ddx);
+  };
+  const onPointerEnd = (e: React.PointerEvent) => {
+    const from = dragFrom.current;
+    if (!from || e.pointerId !== from.id) return;
+    const ddx = e.clientX - from.x;
+    dragFrom.current = null;
+    if (!dragging.current) return;
+    dragging.current = false;
+    suppressClick.current = true; // the click that follows pointerup must not flip the card back
+    setTimeout(() => (suppressClick.current = false), 60);
+    setDx(0);
+    if (Math.abs(ddx) > 90) void rate(ddx > 0 ? 3 : 1);
+  };
 
   if (empty)
     return (
@@ -221,10 +299,50 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
             </>
           )}
         </span>
-        <Status label={card.stage} />
+        <span className="flex items-center gap-3">
+          {(offline || pending > 0) && (
+            <span
+              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] font-medium text-ink-2"
+              title="Ratings are saved on this device and sync when you're back online."
+            >
+              <CloudOff className="size-3 text-muted" />
+              {pending > 0 ? `${pending} to sync` : 'Offline'}
+            </span>
+          )}
+          <Status label={card.stage} />
+        </span>
       </div>
 
-      <div className="flip cursor-pointer select-none" onClick={() => setFlipped((f) => !f)}>
+      <div
+        className="flip relative cursor-pointer select-none touch-pan-y"
+        style={dx ? { transform: `translateX(${dx}px) rotate(${dx / 22}deg)` } : { transition: 'transform 0.25s cubic-bezier(0.2, 0.7, 0.2, 1)' }}
+        onClick={() => {
+          if (suppressClick.current) return;
+          setFlipped((f) => !f);
+        }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerEnd}
+        onPointerCancel={onPointerEnd}
+      >
+        {dx !== 0 && (
+          <>
+            <span
+              aria-hidden
+              className="pointer-events-none absolute left-4 top-4 z-10 rounded-md bg-good px-2.5 py-1 text-[13px] font-semibold text-on-ink"
+              style={{ opacity: Math.min(1, Math.max(0, dx / 90)) }}
+            >
+              Good
+            </span>
+            <span
+              aria-hidden
+              className="pointer-events-none absolute right-4 top-4 z-10 rounded-md bg-bad px-2.5 py-1 text-[13px] font-semibold text-on-ink"
+              style={{ opacity: Math.min(1, Math.max(0, -dx / 90)) }}
+            >
+              Again
+            </span>
+          </>
+        )}
         <div className={`flip-inner relative h-[340px] ${flipped ? 'flipped' : ''}`}>
           <div className="flip-face absolute inset-0 flex flex-col overflow-hidden rounded-xl border border-line bg-surface p-8 shadow-md">
             <span aria-hidden className={`absolute inset-x-0 top-0 h-[2.5px] ${stageBg}`} />
@@ -283,6 +401,7 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
           </div>
         )}
       </div>
+      {flipped && <div className="touch-hint mt-3 text-center text-[11px] text-faint">or swipe the card — right for Good, left for Again</div>}
     </div>
   );
 }
