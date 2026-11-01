@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { getSetting, setSetting } from './db.ts';
+import { decryptSecret, encryptSecret, isEncrypted } from './secrets.ts';
 
 /**
  * OpenAI-compatible chat with an ordered fallback chain of up to 3 providers.
@@ -80,11 +81,25 @@ export function guessName(url: string): string {
 }
 
 /** Saved providers (migrates the old single-provider settings on first read). */
+const lostKeyWarned = new Set<string>();
+
 export function savedProviders(): Provider[] {
   const raw = getSetting('llm_providers');
   if (raw) {
     try {
-      return (JSON.parse(raw) as Provider[]).slice(0, MAX_PROVIDERS);
+      const stored = (JSON.parse(raw) as Provider[]).slice(0, MAX_PROVIDERS);
+      const hadPlaintextKey = stored.some((p) => p.apiKey && !isEncrypted(p.apiKey));
+      const list = stored.map((p) => {
+        const apiKey = p.apiKey ? decryptSecret(p.apiKey) : '';
+        if (apiKey === null && !lostKeyWarned.has(p.id)) {
+          lostKeyWarned.add(p.id);
+          console.warn(`[llm] cannot decrypt the stored API key for "${p.name}" (the password/LUMEN_SECRET changed?) — enter the key again in Settings`);
+        }
+        return { ...p, apiKey: apiKey ?? '' };
+      });
+      // transparent upgrade: re-save so keys written before encryption existed become encrypted
+      if (hadPlaintextKey) saveProviders(list);
+      return list;
     } catch {
       /* fall through */
     }
@@ -101,7 +116,9 @@ export function savedProviders(): Provider[] {
 }
 
 export function saveProviders(list: Provider[]) {
-  setSetting('llm_providers', JSON.stringify(list.slice(0, MAX_PROVIDERS)));
+  const stored = list.slice(0, MAX_PROVIDERS).map((p) => ({ ...p, apiKey: p.apiKey ? encryptSecret(p.apiKey) : '' }));
+  setSetting('llm_providers', JSON.stringify(stored));
+  lostKeyWarned.clear();
   for (const h of health.values()) h.cooldownUntil = null;
 }
 

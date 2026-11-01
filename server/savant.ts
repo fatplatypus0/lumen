@@ -581,7 +581,10 @@ function startRound(c: Course, kind: RoundKind, t: Topic | null) {
   const firsts: Point[] = [];
   const repeats: Point[] = [];
   const seen = new Set<number>();
-  for (const p of main) (seen.has(p.id) ? repeats : firsts).push(p), seen.add(p.id);
+  for (const p of main) {
+    (seen.has(p.id) ? repeats : firsts).push(p);
+    seen.add(p.id);
+  }
   let order = kind === 'quiz' && prevRound === 0 ? [...firsts, ...shuffle(repeats)] : shuffle(firsts);
   if (review.length) {
     const out = [...order];
@@ -865,7 +868,7 @@ export function topicReview(topicId: number) {
             const p = JSON.parse(q.payload) as QuestionPayload;
             return {
               itemId: i.id,
-              question: { ...publicQuestion(q), concept: null },
+              question: { ...publicQuestion(q, null), concept: null },
               response: i.response ? (JSON.parse(i.response) as Response) : null,
               reveal: { ...reveal(q, p), correct: i.correct === 1, score: i.score ?? 0, feedback: i.feedback ?? undefined, concept: null },
             };
@@ -896,7 +899,7 @@ function itemView(c: Course, it: Item, current: Topic | null) {
     id: it.id,
     kind: it.kind,
     round: it.round,
-    question: { ...publicQuestion(q), concept: null },
+    question: { ...publicQuestion(q, null), concept: null },
     point: { id: pt.id, label: pt.label, misses: pt.misses, page: pt.page },
     fromEarlier: origin ? origin.title : null,
     topicTitle: pointTopic?.title ?? null,
@@ -1117,7 +1120,7 @@ function finaleSteps(c: Course) {
     const pt = getPoint(i.point_id);
     return {
       itemId: i.id,
-      question: { ...publicQuestion(q), concept: null },
+      question: { ...publicQuestion(q, null), concept: null },
       response: i.response ? (JSON.parse(i.response) as Response) : null,
       reveal: { ...reveal(q, p), correct: i.correct === 1, score: i.score ?? 0, feedback: i.feedback ?? undefined, concept: null },
       topic: getTopic(pt.topic_id).title,

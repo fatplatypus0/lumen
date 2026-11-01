@@ -4,23 +4,10 @@ import { aiEnabled } from './llm.ts';
 import { gradeShortAI } from './ai.ts';
 import { topUpQuestions } from './ingest.ts';
 import { HttpError } from './pdf.ts';
+import { gradeLocal, masteryLabel, masteryOf, minutesSince, scoreCandidate, sigmoid, type Response } from './grading.ts';
 import type { QuestionPayload, QType } from './types.ts';
 
-// ---------------------------------------------------------------- helpers
-const sigmoid = (x: number) => 1 / (1 + Math.exp(-x));
-const minutesSince = (iso: string | null) => (iso ? (Date.now() - Date.parse(iso.endsWith('Z') || iso.includes('T') ? iso : iso + 'Z')) / 60000 : Infinity);
-
-export function masteryOf(theta: number, attempts: number) {
-  if (!attempts) return 0;
-  return sigmoid(theta) * Math.min(1, attempts / 3);
-}
-export function masteryLabel(m: number, attempts: number) {
-  if (!attempts) return 'New';
-  if (m < 0.4) return 'Learning';
-  if (m < 0.7) return 'Reviewing';
-  if (m < 0.85) return 'Known';
-  return 'Mastered';
-}
+export { masteryLabel, masteryOf, type Response };
 
 export interface QuestionRow {
   id: number;
@@ -47,9 +34,11 @@ interface ConceptRow {
   importance: number;
 }
 
-export function publicQuestion(q: QuestionRow) {
+/** `conceptName` skips the per-question lookup when the caller already knows it (pass null for "no concept"). */
+export function publicQuestion(q: QuestionRow, conceptName?: string | null) {
   const p = JSON.parse(q.payload) as QuestionPayload;
-  const concept = q.concept_id ? (db.prepare('SELECT name FROM concepts WHERE id = ?').get(q.concept_id) as { name: string } | undefined) : undefined;
+  const concept =
+    conceptName !== undefined ? conceptName : q.concept_id ? ((db.prepare('SELECT name FROM concepts WHERE id = ?').get(q.concept_id) as { name: string } | undefined)?.name ?? null) : null;
   return {
     id: q.id,
     type: q.type,
@@ -57,7 +46,7 @@ export function publicQuestion(q: QuestionRow) {
     stem: p.stem,
     options: p.options,
     selectCount: q.type === 'multi' ? p.answers?.length : undefined,
-    concept: concept?.name ?? null,
+    concept,
     concept_id: q.concept_id,
     material_id: q.material_id,
     times_seen: q.times_seen,
@@ -113,21 +102,7 @@ export function nextQuestion(deckId: number, o: DrillOptions) {
   let best: (typeof pool)[number] | null = null;
   let bestScore = -Infinity;
   for (const q of pool) {
-    const theta = q.c_theta ?? 0;
-    const attempts = q.c_attempts ?? 0;
-    const m = masteryOf(theta, attempts);
-    const p = sigmoid(theta - q.difficulty);
-    const mins = minutesSince(q.last_seen);
-    let s = 0;
-    s += (1 - m) * 1.2 * ((q.c_importance ?? 3) / 3); // weak concepts first
-    if (q.times_seen === 0) s += 0.8; // coverage of new material
-    if (q.last_result === 0 && mins > 3) s += 0.9; // retry recent mistakes after a gap
-    s += 0.6 * (1 - Math.min(1, Math.abs(p - 0.75) * 2.5)); // desirable difficulty (~75% success)
-    if (mins < 5) s -= 3;
-    else if (mins < 60) s -= 1;
-    else if (mins < 1440) s -= 0.3;
-    if (o.lastConceptId && q.concept_id === o.lastConceptId) s -= 0.4; // interleave concepts
-    s += Math.random() * 0.35;
+    const s = scoreCandidate(q, minutesSince(q.last_seen), o.lastConceptId);
     if (s > bestScore) {
       bestScore = s;
       best = q;
@@ -137,79 +112,20 @@ export function nextQuestion(deckId: number, o: DrillOptions) {
 }
 
 // ---------------------------------------------------------------- grading
-export type Response = { choice?: number; answer?: boolean | string; choices?: number[] };
-
-const normalize = (s: string) =>
-  s
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\b(the|a|an)\b/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-function levenshtein(a: string, b: string) {
-  const dp = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    let prev = dp[0];
-    dp[0] = i;
-    for (let j = 1; j <= b.length; j++) {
-      const tmp = dp[j];
-      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
-      prev = tmp;
-    }
-  }
-  return dp[b.length];
-}
-
-function shortMatches(response: string, answers: string[]) {
-  const r = normalize(response);
-  if (!r) return false;
-  for (const a of answers.map(normalize).filter(Boolean)) {
-    if (r === a) return true;
-    const dist = levenshtein(r, a);
-    if (dist / Math.max(r.length, a.length) <= 0.18) return true;
-    const rw = new Set(r.split(' '));
-    const aw = a.split(' ');
-    if (aw.length > 1 && aw.filter((w) => rw.has(w)).length / aw.length >= 0.8 && r.split(' ').length <= aw.length + 3) return true;
-  }
-  return false;
-}
-
 export async function grade(type: QType, p: QuestionPayload, r: Response): Promise<{ correct: boolean; score: number; feedback?: string }> {
-  switch (type) {
-    case 'mc': {
-      const ok = r.choice === p.answer;
-      return { correct: ok, score: ok ? 1 : 0 };
-    }
-    case 'tf': {
-      const ok = r.answer === p.answer;
-      return { correct: ok, score: ok ? 1 : 0 };
-    }
-    case 'multi': {
-      const want = new Set(p.answers ?? []);
-      const got = new Set(r.choices ?? []);
-      let tp = 0;
-      let fp = 0;
-      for (const g of got) want.has(g) ? tp++ : fp++;
-      const score = Math.max(0, (tp - fp) / Math.max(1, want.size));
-      const ok = tp === want.size && fp === 0;
-      return { correct: ok, score: ok ? 1 : Math.round(score * 100) / 100 };
-    }
-    case 'short': {
-      const resp = typeof r.answer === 'string' ? r.answer : '';
-      const ref = String(p.answer ?? '');
-      if (shortMatches(resp, [ref, ...(p.accept ?? [])])) return { correct: true, score: 1 };
-      if (resp.trim().length >= 2 && aiEnabled()) {
-        try {
-          const g = await gradeShortAI(p.stem, ref, p.accept ?? [], resp);
-          return { correct: g.correct, score: g.correct ? 1 : 0, feedback: g.feedback };
-        } catch (e) {
-          console.warn('[grade] AI grading failed', e instanceof Error ? e.message : e);
-        }
-      }
-      return { correct: false, score: 0 };
+  const local = gradeLocal(type, p, r);
+  if (local) return local;
+  // A short answer that didn't match locally: let the AI judge it when possible.
+  const resp = typeof r.answer === 'string' ? r.answer : '';
+  if (resp.trim().length >= 2 && aiEnabled()) {
+    try {
+      const g = await gradeShortAI(p.stem, String(p.answer ?? ''), p.accept ?? [], resp);
+      return { correct: g.correct, score: g.correct ? 1 : 0, feedback: g.feedback };
+    } catch (e) {
+      console.warn('[grade] AI grading failed', e instanceof Error ? e.message : e);
     }
   }
+  return { correct: false, score: 0 };
 }
 
 // ---------------------------------------------------------------- submit
@@ -440,9 +356,15 @@ export function getTest(id: number) {
   const t = db.prepare('SELECT * FROM tests WHERE id = ?').get(id) as TestRow | undefined;
   if (!t) throw new HttpError(404, 'Test not found');
   const ids = JSON.parse(t.question_ids) as number[];
-  const qs = ids
-    .map((qid) => db.prepare('SELECT * FROM questions WHERE id = ?').get(qid) as QuestionRow | undefined)
-    .filter(Boolean) as QuestionRow[];
+  // one query for all questions and one for all concept names (instead of 2 per question — that
+  // matters when every statement is a network round-trip to a cloud database)
+  const rows = ids.length ? (db.prepare(`SELECT * FROM questions WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids) as QuestionRow[]) : [];
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const qs = ids.map((qid) => byId.get(qid)).filter(Boolean) as QuestionRow[];
+  const cids = [...new Set(qs.map((q) => q.concept_id).filter((x): x is number => x != null))];
+  const names = new Map(
+    cids.length ? (db.prepare(`SELECT id, name FROM concepts WHERE id IN (${cids.map(() => '?').join(',')})`).all(...cids) as { id: number; name: string }[]).map((c) => [c.id, c.name]) : [],
+  );
   return {
     id: t.id,
     deck_id: t.deck_id,
@@ -451,7 +373,7 @@ export function getTest(id: number) {
     started_at: t.started_at.includes('T') ? t.started_at : t.started_at.replace(' ', 'T') + 'Z',
     submitted_at: t.submitted_at,
     score: t.score,
-    questions: qs.map(publicQuestion),
+    questions: qs.map((q) => publicQuestion(q, q.concept_id != null ? (names.get(q.concept_id) ?? null) : null)),
     results: t.results ? JSON.parse(t.results) : null,
   };
 }

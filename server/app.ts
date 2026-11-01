@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { db, FILE_DIR, getSetting, setSetting } from './db.ts';
 import { cutPdf, HttpError, pdfPageCount } from './pdf.ts';
 import { enqueueMaterial, getPages, resumeStaleMaterials, type MaterialRow } from './ingest.ts';
-import { blobAccess, CLOUD_KEY, deleteFile, fileExists, newFileKey, readFileBytes, saveFile, sendStoredFile } from './files.ts';
+import { blobAccess, CLOUD_KEY, deleteFile, newFileKey, readFileBytes, saveFile, sendStoredFile } from './files.ts';
 import { authMissing, authRequired, isAuthed, login, logout, requireAuth } from './auth.ts';
 import { CLOUD_DB, CLOUD_FILES, LOCAL_STORAGE, ON_VERCEL, setupProblems } from './env.ts';
 import { handleUploadPresigned, type HandleUploadPresignedBody } from '@vercel/blob/client';
@@ -117,6 +117,30 @@ const idParam = (req: Request) => {
 };
 // ---------------------------------------------------------------- session (sign-in) & cloud uploads
 app.get('/api/health', (_req, res) => res.json({ ok: true }));
+
+/**
+ * Scheduled sweep (Vercel Cron, see vercel.json): picks up background work that a stopped function
+ * left unfinished even when nobody is browsing — without it, an interrupted upload only resumes on
+ * the next visit. Vercel sends `Authorization: Bearer $CRON_SECRET` automatically when the env
+ * variable is set; the same URL works from any other scheduler (or curl) with that header.
+ */
+app.get('/api/cron/sweep', (req, res) => {
+  const secret = process.env.CRON_SECRET ?? '';
+  if (!secret) return res.status(503).json({ error: 'Set a CRON_SECRET environment variable (any long random string) to enable the scheduled sweep.' });
+  const given = String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+  const a = crypto.createHash('sha256').update(given).digest();
+  const b = crypto.createHash('sha256').update(secret).digest();
+  if (!given || !crypto.timingSafeEqual(a, b)) return res.status(401).json({ error: 'Bad or missing CRON_SECRET.' });
+  try {
+    resumeStaleMaterials();
+    resumeStaleSavant();
+    lastSweep = Date.now();
+    res.json({ ok: true });
+  } catch (e) {
+    console.warn('[cron] sweep failed', e instanceof Error ? e.message : e);
+    res.status(500).json({ error: 'Sweep failed — see the server log.' });
+  }
+});
 app.get(
   '/api/session',
   h(async (req) => {
