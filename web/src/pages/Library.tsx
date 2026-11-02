@@ -235,7 +235,8 @@ function Welcome() {
         Study the pages that <span className="hl">matter</span>.
       </h1>
       <p className="mt-5 max-w-lg text-[15px] leading-relaxed text-muted">
-        Drop in a textbook chapter or lecture notes. Lumen cuts it to the pages you need, then builds practice questions, flashcards and a study guide, each linked back to its source page.
+        Drop in a textbook chapter, lecture slides or notes — PDF, PowerPoint or Word. Lumen cuts it to the pages you need, then builds practice questions, flashcards and a study guide, each linked
+        back to its source page.
       </p>
 
       <div
@@ -254,7 +255,7 @@ function Welcome() {
       >
         <div className="text-[15px] font-medium">Drop a PDF here, or click to choose</div>
         <div className="mt-1 text-[13px] text-muted">PDF, TXT or Markdown, up to 200 MB</div>
-        <input ref={input} type="file" multiple accept=".pdf,.txt,.md,.markdown,.csv" className="hidden" onChange={(e) => take(e.target.files)} />
+        <input ref={input} type="file" multiple accept=".pdf,.txt,.md,.markdown,.csv,.docx,.pptx" className="hidden" onChange={(e) => take(e.target.files)} />
       </div>
 
       <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-3">

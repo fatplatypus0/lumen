@@ -20,6 +20,8 @@ export function StatusText({ m }: { m: Material }) {
 }
 
 export function pageInfo(m: Material) {
+  if (m.kind === 'pptx') return `${m.page_count ?? '?'} slide${m.page_count === 1 ? '' : 's'}`;
+  if (m.kind === 'docx') return 'Word document';
   if (m.kind !== 'pdf') return 'Text';
   const n = `${m.page_count ?? '?'} page${m.page_count === 1 ? '' : 's'}`;
   return m.page_from && m.page_to ? `${n} · original pp. ${m.page_from}–${m.page_to}` : n;
@@ -155,7 +157,8 @@ export default function Sources() {
               </Button>
             }
           >
-            Add PDFs, pasted notes or text files — questions, flashcards and the study guide are all built from these pages, and every answer cites the page it came from.
+            Add PDFs, lecture slides (.pptx), Word documents (.docx), pasted notes or text files — questions, flashcards and the study guide are all built from these pages, and every answer cites the
+            page it came from.
           </Empty>
         )}
         {roots.map((m) => [row(m, false), ...kids(m.id).map((c) => row(c, true))])}

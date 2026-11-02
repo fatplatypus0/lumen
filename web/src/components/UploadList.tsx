@@ -14,7 +14,8 @@ export interface UploadItem {
   error: string | null;
 }
 
-const ACCEPT = '.pdf,.txt,.md,.markdown,.csv,application/pdf,text/plain,text/markdown';
+const ACCEPT =
+  '.pdf,.txt,.md,.markdown,.csv,.docx,.pptx,application/pdf,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation';
 const OK = (f: File) => /\.(pdf|txt|md|markdown|csv)$/i.test(f.name) || f.type === 'application/pdf';
 
 // Files dropped on the Library welcome screen are handed to the New deck page.
@@ -112,7 +113,7 @@ export function UploadList({ uploads, compact }: { uploads: ReturnType<typeof us
         }`}
       >
         <div className="text-[14px] font-medium">{uploads.items.length ? 'Add more files' : 'Drop files here, or click to choose'}</div>
-        <div className="mt-1 text-[12.5px] text-muted">PDF, TXT or Markdown · up to 200 MB each</div>
+        <div className="mt-1 text-[12.5px] text-muted">PDF, PowerPoint, Word, TXT or Markdown · up to 200 MB each</div>
         <input
           ref={input}
           type="file"
