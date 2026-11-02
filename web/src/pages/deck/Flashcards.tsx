@@ -1,7 +1,7 @@
 import { Rich } from '../../components/Rich';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Search, Layers, CalendarCheck, Check, CloudOff } from 'lucide-react';
+import { Search, Layers, CalendarCheck, Check, CloudOff, Download } from 'lucide-react';
 import { api, type Flashcard } from '../../api';
 import { paths } from '../../paths';
 import { Button, Empty, Loading, STATUS, Segmented, Select, Status, btn, useToast } from '../../components/ui';
@@ -52,6 +52,12 @@ export default function Flashcards() {
             ]}
           />
           <Select aria-label="Source" className="w-48 [&_select]:h-8 [&_select]:text-[12.5px]" value={materialId} onChange={setMaterialId} options={scope} />
+          {all && all.length > 0 && (
+            <a href={`/api/decks/${deck.id}/export/anki`} className={btn('ghost', 'sm')} title="Download these cards as a .apkg file for Anki" download>
+              <Download className="size-3.5" strokeWidth={1.75} />
+              Anki
+            </a>
+          )}
           {all && all.length > 0 && (
             <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1">
               {STAGES.map((s) => (
