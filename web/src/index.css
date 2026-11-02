@@ -549,9 +549,87 @@ body {
   }
 }
 
+/* Zero vertical page margin suppresses the browser's printed header/footer (URL, date,
+   title, page numbers) — they render inside that margin space. Horizontal margins still
+   apply to every page. Vertical breathing room comes from .print-frame below. */
+@page {
+  margin: 0 14mm;
+}
+
+/* Print-only elements (e.g. the logo atop an exported study guide). */
+.print-only {
+  display: none;
+}
+/* On screen the frame is inert: every table part behaves as a plain block. */
+.print-frame,
+.print-frame > thead,
+.print-frame > tbody,
+.print-frame > tfoot,
+.print-frame tr,
+.print-frame td {
+  display: block;
+}
+.print-frame-gap {
+  display: none;
+}
+
 @media print {
   .no-print {
     display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  /* The app shell is a fixed-height scroll container; on paper, content must flow freely
+     or everything past the first page is clipped to a single sheet. */
+  html,
+  body,
+  #root {
+    height: auto !important;
+    overflow: visible !important;
+  }
+  main {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+  /* Repeating vertical page margins: @page's vertical margin is 0 (header/footer kill),
+     so a table header/footer group — which browsers repeat on every printed page —
+     provides the top and bottom inset instead. */
+  .print-frame {
+    display: table !important;
+    width: 100%;
+  }
+  .print-frame > thead {
+    display: table-header-group !important;
+  }
+  .print-frame > tbody {
+    display: table-row-group !important;
+  }
+  .print-frame > tfoot {
+    display: table-footer-group !important;
+  }
+  .print-frame tr {
+    display: table-row !important;
+  }
+  .print-frame td {
+    display: table-cell !important;
+  }
+  .print-frame-gap {
+    display: block !important;
+    height: 12mm;
+  }
+  /* Tidy page breaks in printed documents. */
+  .prose-doc h1,
+  .prose-doc h2,
+  .prose-doc h3 {
+    break-after: avoid;
+  }
+  .prose-doc pre,
+  .prose-doc blockquote,
+  .prose-doc table,
+  .prose-doc li {
+    break-inside: avoid;
   }
   html,
   body {
