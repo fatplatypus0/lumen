@@ -624,12 +624,29 @@ body {
   .prose-doc h2,
   .prose-doc h3 {
     break-after: avoid;
+    page-break-after: avoid;
+  }
+  /* Every major section opens on a fresh page, so no topic straddles a break.
+     The break is forced on the table ROW (one row per section) — forced breaks
+     on rows are honored by every print engine, unlike breaks on blocks nested
+     inside table cells. */
+  .print-frame tr.print-section {
+    break-before: page;
+    page-break-before: always;
+  }
+  .print-frame tr.print-section .prose-doc > h2:first-child {
+    margin-top: 0;
   }
   .prose-doc pre,
   .prose-doc blockquote,
   .prose-doc table,
   .prose-doc li {
     break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .prose-doc p {
+    orphans: 3;
+    widows: 3;
   }
   html,
   body {

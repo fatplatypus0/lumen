@@ -15,6 +15,30 @@ const slug = (s: string) =>
 const text = (n: ReactNode): string => (typeof n === 'string' || typeof n === 'number' ? String(n) : Array.isArray(n) ? n.map(text).join('') : '');
 const date = (s: string) => new Date(s.replace(' ', 'T') + 'Z').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
+/* Split a document into its `##` sections (fence-aware, so a "## " inside a
+   code block never splits). Each chunk prints as its own table row, and rows
+   after the first force a page break — every topic starts on a fresh sheet. */
+const printSections = (md: string): string[] => {
+  const chunks: string[] = [];
+  let cur: string[] = [];
+  let fence = false;
+  for (const line of md.split('\n')) {
+    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
+    if (!fence && /^##\s/.test(line) && cur.length) {
+      chunks.push(cur.join('\n'));
+      cur = [];
+    }
+    cur.push(line);
+  }
+  if (cur.length) chunks.push(cur.join('\n'));
+  // A title-only preamble shouldn't sit stranded on a page of its own.
+  if (chunks.length > 1 && chunks[0].replace(/^#\s.*$/m, '').trim() === '') {
+    chunks[1] = chunks[0] + '\n' + chunks[1];
+    chunks.shift();
+  }
+  return chunks;
+};
+
 export default function Guide() {
   const { deck } = useDeck();
   const toast = useToast();
@@ -269,30 +293,34 @@ export default function Guide() {
                   </tr>
                 </thead>
                 <tbody>
-                  <tr>
-                    <td>
-                      <div className="prose-doc mx-auto max-w-[68ch] px-6 py-10 md:px-12">
-                        {/* A small mark of origin on the exported PDF — nothing else. */}
-                        <div className="print-only" aria-hidden>
-                          <span className="mb-8 flex items-center gap-2" style={{ color: '#000' }}>
-                            <LogoMark className="h-[16px] w-auto" />
-                            <span className="font-serif text-[15px] tracking-[-0.01em]">Lumen</span>
-                          </span>
+                  {printSections(active.content).map((chunk, i, all) => (
+                    <tr key={i} className={i > 0 ? 'print-section' : undefined}>
+                      <td>
+                        <div className={`prose-doc mx-auto max-w-[68ch] px-6 md:px-12 ${i === 0 ? 'pt-10' : ''} ${i === all.length - 1 ? 'pb-10' : ''}`}>
+                          {i === 0 && (
+                            /* A small mark of origin on the exported PDF — nothing else. */
+                            <div className="print-only" aria-hidden>
+                              <span className="mb-8 flex items-center gap-2" style={{ color: '#000' }}>
+                                <LogoMark className="h-[16px] w-auto" />
+                                <span className="font-serif text-[15px] tracking-[-0.01em]">Lumen</span>
+                              </span>
+                            </div>
+                          )}
+                          <Md
+                            components={{
+                              h2: ({ children }) => (
+                                <h2 id={slug(text(children))} className="scroll-mt-6">
+                                  {children}
+                                </h2>
+                              ),
+                            }}
+                          >
+                            {chunk}
+                          </Md>
                         </div>
-                        <Md
-                          components={{
-                            h2: ({ children }) => (
-                              <h2 id={slug(text(children))} className="scroll-mt-6">
-                                {children}
-                              </h2>
-                            ),
-                          }}
-                        >
-                          {active.content}
-                        </Md>
-                      </div>
-                    </td>
-                  </tr>
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
                 <tfoot>
                   <tr>
