@@ -303,12 +303,14 @@ export function publicCard(c: CardRow) {
   };
 }
 
-export function dueCards(deckId: number, materialId?: number | null, limit = 50) {
+export function dueCards(deckId: number, materialId?: number | null, limit = 50, newLimit?: number) {
   const now = new Date().toISOString();
   const scope = materialId ? 'AND material_id = ?' : '';
   const args = materialId ? [deckId, materialId] : [deckId];
   const due = db.prepare(`SELECT * FROM cards WHERE deck_id = ? ${scope} AND enabled = 1 AND state != 0 AND due <= ? ORDER BY due LIMIT ?`).all(...args, now, limit) as CardRow[];
-  const fresh = db.prepare(`SELECT * FROM cards WHERE deck_id = ? ${scope} AND enabled = 1 AND state = 0 ORDER BY id LIMIT ?`).all(...args, Math.max(0, Math.min(20, limit - due.length))) as CardRow[];
+  // the day planner caps how many brand-new cards join the queue (its pacing quota)
+  const freshCap = Math.max(0, Math.min(newLimit ?? 20, 20, limit - due.length));
+  const fresh = db.prepare(`SELECT * FROM cards WHERE deck_id = ? ${scope} AND enabled = 1 AND state = 0 ORDER BY id LIMIT ?`).all(...args, freshCap) as CardRow[];
   return [...due, ...fresh].map(publicCard);
 }
 
@@ -472,6 +474,65 @@ export function listTests(deckId: number) {
     ...t,
     config: JSON.parse(t.config),
   }));
+}
+
+// ---------------------------------------------------------------- the day's plan
+
+/** One deck's slice of the daily plan (GET /api/today): what's due, how many new
+ * cards today's pacing allows, how much practice keeps mastery honest, and how
+ * much of all that is already done. New-card pacing works backwards from the
+ * exam date — spread what's left over the remaining days, reserving the final
+ * day for review — and falls back to a steady 10 a day when there is no exam. */
+export function deckToday(d: { id: number; title: string; emoji: string; exam_date: string | null }) {
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const c = db.prepare('SELECT COUNT(*) AS total, SUM(enabled = 1 AND state != 0 AND due <= ?) AS due_now, SUM(enabled = 1 AND state = 0) AS fresh FROM cards WHERE deck_id = ?').get(nowIso, d.id) as {
+    total: number;
+    due_now: number | null;
+    fresh: number | null;
+  };
+  const q = db.prepare("SELECT COUNT(*) AS total, SUM(last_result = 0) AS mistakes FROM questions WHERE deck_id = ? AND status = 'active'").get(d.id) as {
+    total: number;
+    mistakes: number | null;
+  };
+  const doneReviews = (db.prepare("SELECT COUNT(*) AS n FROM card_reviews WHERE deck_id = ? AND date(created_at) = date('now')").get(d.id) as { n: number }).n;
+  const donePractice = (db.prepare("SELECT COUNT(*) AS n FROM attempts WHERE deck_id = ? AND action != 'skip' AND date(created_at) = date('now')").get(d.id) as { n: number }).n;
+  const busy = (db.prepare("SELECT COUNT(*) AS n FROM materials WHERE deck_id = ? AND status IN ('pending','extracting','generating')").get(d.id) as { n: number }).n > 0;
+
+  const examMs = d.exam_date ? parseUtc(d.exam_date.includes('T') ? d.exam_date : `${d.exam_date}T23:59:59`) : null;
+  const examPast = examMs != null && examMs < nowMs;
+  const daysLeft = examMs == null || examPast ? null : Math.max(0, Math.ceil((examMs - nowMs) / 86_400_000));
+
+  const reviewsDue = c.due_now ?? 0;
+  const fresh = c.fresh ?? 0;
+  let newQuota = 0;
+  if (fresh > 0) {
+    if (daysLeft === 0)
+      newQuota = 0; // exam day: review, don't cram new cards
+    else if (daysLeft === null) newQuota = Math.min(fresh, 10);
+    else newQuota = Math.min(fresh, Math.max(5, Math.ceil(fresh / Math.max(1, daysLeft - 1))), 40);
+  }
+  // Practice leans in as the exam approaches.
+  const practiceGoal = q.total === 0 ? 0 : daysLeft === null ? 10 : daysLeft <= 2 ? 20 : daysLeft <= 7 ? 15 : 10;
+
+  return {
+    id: d.id,
+    title: d.title,
+    emoji: d.emoji,
+    exam_date: d.exam_date,
+    days_left: daysLeft,
+    exam_past: examPast,
+    cards_total: c.total,
+    reviews_due: reviewsDue,
+    new_remaining: fresh,
+    new_quota: newQuota,
+    questions: q.total,
+    mistakes: q.mistakes ?? 0,
+    practice_goal: practiceGoal,
+    done_reviews: doneReviews,
+    done_practice: donePractice,
+    processing: busy,
+  };
 }
 
 // ---------------------------------------------------------------- stats

@@ -49,7 +49,7 @@ import {
   teachBack,
 } from './savant.ts';
 import { offlineGuide, offlineSummary } from './heuristic.ts';
-import { allCards, createTest, deckStats, dueCards, getTest, listTests, nextQuestion, overrideAttempt, questionHistory, reviewCard, submitAnswer, submitTest, undoReview } from './study.ts';
+import { allCards, createTest, deckStats, deckToday, dueCards, getTest, listTests, nextQuestion, overrideAttempt, questionHistory, reviewCard, submitAnswer, submitTest, undoReview } from './study.ts';
 import { searchAll } from './search.ts';
 import { buildApkg } from './anki.ts';
 import { deckInsights } from './insights.ts';
@@ -406,6 +406,19 @@ function deckSummary(d: { id: number; title: string; emoji: string; exam_date: s
 app.get(
   '/api/decks',
   h(() => (db.prepare('SELECT * FROM decks ORDER BY id DESC').all() as Parameters<typeof deckSummary>[0][]).map(deckSummary)),
+);
+
+// The day's plan across every deck: exam-driven quotas, what's done, what's left.
+// Soonest exam first; ties go to whoever has the most waiting work.
+app.get(
+  '/api/today',
+  h(() => {
+    const rows = db.prepare('SELECT id, title, emoji, exam_date FROM decks').all() as { id: number; title: string; emoji: string; exam_date: string | null }[];
+    const decks = rows
+      .map((d) => ({ ...deckToday(d), savant_due: savantDue(d.id) }))
+      .sort((a, b) => (a.days_left ?? Infinity) - (b.days_left ?? Infinity) || b.reviews_due + b.new_quota + b.savant_due - (a.reviews_due + a.new_quota + a.savant_due) || b.id - a.id);
+    return { date: new Date().toISOString().slice(0, 10), decks };
+  }),
 );
 
 const OFFICE_TYPES: Record<string, string> = {
@@ -790,7 +803,8 @@ app.get(
   h((req) => {
     const d = getDeck(idParam(req));
     const materialId = req.query.materialId ? int(req.query.materialId) : null;
-    return req.query.mode === 'all' ? allCards(d.id, materialId) : dueCards(d.id, materialId);
+    const newLimit = req.query.new !== undefined ? Math.max(0, int(req.query.new)) : undefined; // today's new-card quota
+    return req.query.mode === 'all' ? allCards(d.id, materialId) : dueCards(d.id, materialId, 50, newLimit);
   }),
 );
 app.post(

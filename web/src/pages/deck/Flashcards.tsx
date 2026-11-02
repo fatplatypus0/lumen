@@ -1,6 +1,6 @@
 import { Rich } from '../../components/Rich';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Search, Layers, CalendarCheck, Check, CloudOff, Download } from 'lucide-react';
 import { api, type Flashcard } from '../../api';
 import { paths } from '../../paths';
@@ -96,6 +96,8 @@ export default function Flashcards() {
 // ---------------------------------------------------------------- Review
 function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; materialId: number; empty: boolean; onReviewed: () => void }) {
   const toast = useToast();
+  const [params] = useSearchParams();
+  const newLimit = params.get('new'); // today's new-card quota, when arriving from the planner
   const [queue, setQueue] = useState<Flashcard[] | null>(null);
   const [flipped, setFlipped] = useState(false);
   const [done, setDone] = useState(0);
@@ -113,7 +115,9 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
       setPractice(everything);
       try {
         if (pendingCount() > 0) await flushPending(); // replay offline ratings before fetching, so the queue is current
-        const cards = await api<Flashcard[]>(`/decks/${deckId}/cards?mode=${everything ? 'all' : 'due'}${materialId ? `&materialId=${materialId}` : ''}`);
+        const cards = await api<Flashcard[]>(
+          `/decks/${deckId}/cards?mode=${everything ? 'all' : 'due'}${materialId ? `&materialId=${materialId}` : ''}${!everything && newLimit !== null ? `&new=${encodeURIComponent(newLimit)}` : ''}`,
+        );
         setOffline(false);
         if (!everything && !materialId) cacheQueue(deckId, cards); // so a session can start with no connection
         setQueue(everything ? cards.filter((c) => c.enabled).sort(() => Math.random() - 0.5) : cards);
@@ -128,7 +132,7 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
         toast((e as Error).message, 'err');
       }
     },
-    [deckId, materialId, toast],
+    [deckId, materialId, newLimit, toast],
   );
   useEffect(() => {
     void load();
