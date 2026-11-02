@@ -1,6 +1,6 @@
 /** FTS5 full-text search (db.ts migration 5 + search.ts) and exam-day cram mode (study.ts). */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { db } from '../db.ts';
+import { db, rebuildSearchIndex } from '../db.ts';
 import { searchAll } from '../search.ts';
 import { nextQuestion } from '../study.ts';
 
@@ -50,6 +50,26 @@ describe('searchAll', () => {
     expect(searchAll('quixotic')[0]?.kind).toBe('card');
     db.prepare('DELETE FROM cards WHERE id = ?').run(cardId);
     expect(searchAll('quixotic')).toEqual([]);
+  });
+
+  it('reindexes page titles when a material is renamed', () => {
+    expect(searchAll('xylophagous')[0]?.title).toContain('Cell notes');
+    db.prepare('UPDATE materials SET name = ? WHERE id = ?').run('Renamed biology slides', materialId);
+    const hit = searchAll('xylophagous')[0];
+    expect(hit?.kind).toBe('page');
+    expect(hit?.title).toContain('Renamed biology slides');
+    expect(hit?.ref).toBe(`${materialId}:3`);
+    // searching by the new material name also finds the page now
+    expect(searchAll('Renamed biology').some((h) => h.kind === 'page')).toBe(true);
+  });
+
+  it('rebuildSearchIndex restores a wiped index from source tables (backup-restore path)', () => {
+    db.exec('DELETE FROM search');
+    expect(searchAll('xylophagous')).toEqual([]);
+    rebuildSearchIndex();
+    const hit = searchAll('xylophagous')[0];
+    expect(hit?.kind).toBe('page');
+    expect(hit?.title).toContain('Renamed biology slides'); // rebuilt with the current material name
   });
 
   it('cleans up the whole deck on cascade delete', () => {

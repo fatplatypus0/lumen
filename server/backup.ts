@@ -15,7 +15,7 @@ import zlib from 'node:zlib';
 import { pipeline } from 'node:stream/promises';
 import { PassThrough } from 'node:stream';
 import type { Request, Response, NextFunction } from 'express';
-import { db, FILE_DIR, getSetting, setSetting } from './db.ts';
+import { db, FILE_DIR, getSetting, rebuildSearchIndex, setSetting } from './db.ts';
 
 const MAGIC = 'LUMEN-BACKUP 1\n';
 
@@ -156,7 +156,12 @@ export async function restoreBackup(uploaded: string) {
     try {
       const has = (schema: string, t: string) => !!db.prepare(`SELECT 1 FROM ${schema}.sqlite_master WHERE type = 'table' AND name = ?`).get(t);
       if (!has('bk', 'decks')) throw new BackupError('That backup doesn’t contain any Lumen decks.');
-      const tables = (db.prepare("SELECT name FROM main.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as { name: string }[]).map((r) => r.name);
+      // The FTS virtual table and its shadow tables (search_data, search_idx, …) must be skipped:
+      // SQLite forbids writing shadow tables directly ("table search_data may not be modified"),
+      // which would abort the whole restore. The index is rebuilt from source tables afterwards.
+      const tables = (db.prepare("SELECT name FROM main.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as { name: string }[])
+        .map((r) => r.name)
+        .filter((t) => t !== 'search' && !t.startsWith('search_'));
       const cols = (schema: string, t: string) => (db.prepare(`PRAGMA ${schema}.table_info("${t}")`).all() as { name: string }[]).map((c) => c.name);
       db.pragma('foreign_keys = OFF');
       try {
@@ -176,6 +181,7 @@ export async function restoreBackup(uploaded: string) {
     } finally {
       db.exec('DETACH DATABASE bk');
     }
+    rebuildSearchIndex(); // the copy loop skips FTS tables; rebuild so search matches the restored data
     fs.mkdirSync(FILE_DIR, { recursive: true });
     for (const f of fileNames) fs.copyFileSync(path.join(staged, f), path.join(FILE_DIR, f));
     db.pragma('wal_checkpoint(TRUNCATE)');

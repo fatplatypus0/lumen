@@ -397,7 +397,32 @@ CREATE TRIGGER fts_docs_ad AFTER DELETE ON docs BEGIN
   DELETE FROM search WHERE kind = 'guide' AND ref = CAST(old.id AS TEXT);
 END;
 
--- Backfill everything that existed before the index did.
+`);
+      rebuildSearchIndex();
+    },
+  },
+  {
+    id: 6,
+    name: 'search index follows material renames',
+    up: () => {
+      // Page rows embed the material name in their title at insert time, so a rename must
+      // reindex that material's pages — otherwise search keeps showing the old name forever.
+      db.exec(`
+DROP TRIGGER IF EXISTS fts_materials_au;
+CREATE TRIGGER fts_materials_au AFTER UPDATE OF name ON materials WHEN old.name <> new.name BEGIN
+  DELETE FROM search WHERE kind = 'page' AND ref IN (SELECT new.id || ':' || page_no FROM pages WHERE material_id = new.id);
+  INSERT INTO search(title, body, kind, ref, deck_id)
+  SELECT new.name || ' — page ' || p.page_no, p.text, 'page', new.id || ':' || p.page_no, new.deck_id FROM pages p WHERE p.material_id = new.id;
+END;
+`);
+    },
+  },
+];
+
+/** Drop and rebuild the whole FTS index from the source tables. Used by migration 5 and
+ *  after a backup restore (the restore can't copy FTS shadow tables — SQLite forbids it). */
+export function rebuildSearchIndex() {
+  db.exec(`
 DELETE FROM search;
 INSERT INTO search(title, body, kind, ref, deck_id)
   SELECT m.name || ' — page ' || p.page_no, p.text, 'page', p.material_id || ':' || p.page_no, m.deck_id FROM pages p JOIN materials m ON m.id = p.material_id;
@@ -410,9 +435,7 @@ INSERT INTO search(title, body, kind, ref, deck_id)
 INSERT INTO search(title, body, kind, ref, deck_id)
   SELECT CASE kind WHEN 'guide' THEN 'Study guide' ELSE 'Summary' END, content, 'guide', CAST(id AS TEXT), deck_id FROM docs;
 `);
-    },
-  },
-];
+}
 
 export function runMigrations() {
   const current = Number(getSetting('schema_version') ?? '0');
