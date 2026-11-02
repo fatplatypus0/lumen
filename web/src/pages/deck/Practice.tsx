@@ -1,7 +1,7 @@
 import { Rich } from '../../components/Rich';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { X, CircleCheck, FileQuestion, SlidersHorizontal, Zap } from 'lucide-react';
+import { X, CircleCheck, Crosshair, FileQuestion, SlidersHorizontal, Zap } from 'lucide-react';
 import { api, isBusy, pct, type Question, type Response, type Reveal } from '../../api';
 import { paths } from '../../paths';
 import { Button, Empty, Indeterminate, Loading, Segmented, Select, btn, useToast, askText } from '../../components/ui';
@@ -9,9 +9,9 @@ import { QuestionView, isAnswered } from '../../components/QuestionView';
 import { useDeck, useScopeOptions } from './DeckLayout';
 import { useCountUp } from '../../motion';
 
-type Mode = 'all' | 'new' | 'mistakes' | 'cram';
+type Mode = 'all' | 'new' | 'mistakes' | 'weak' | 'cram';
 type Difficulty = 'mixed' | 'easy' | 'medium' | 'hard';
-type Pool = { total: number; unseen: number; toppingUp: boolean };
+type Pool = { total: number; unseen: number; toppingUp: boolean; targets?: string[] };
 
 export default function Practice() {
   const { deck, reload } = useDeck();
@@ -23,7 +23,7 @@ export default function Practice() {
   // ?mode=mistakes etc. lets Overview deep-link straight into "clear your error log"
   const [mode, setMode] = useState<Mode>(() => {
     const m = params.get('mode');
-    return m === 'mistakes' || m === 'new' || m === 'cram' ? m : 'all';
+    return m === 'mistakes' || m === 'new' || m === 'weak' || m === 'cram' ? m : 'all';
   });
   const [difficulty, setDifficulty] = useState<Difficulty>('mixed');
   const [showFilters, setShowFilters] = useState(() => Number(params.get('file')) > 0);
@@ -194,6 +194,7 @@ export default function Practice() {
               { value: 'all', label: 'Adaptive' },
               { value: 'new', label: 'Unseen' },
               { value: 'mistakes', label: 'Mistakes' },
+              { value: 'weak', label: 'Weak spots' },
               ...(examSoon || mode === 'cram' ? [{ value: 'cram' as const, label: 'Exam day' }] : []),
             ]}
           />
@@ -270,6 +271,14 @@ export default function Practice() {
         )}
       </div>
 
+      {mode === 'weak' && (pool?.targets?.length ?? 0) > 0 && (
+        <div className="border-b border-mark-strong/40 bg-mark/30">
+          <p className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-1.5 px-5 py-2 text-[12.5px] text-ink md:px-8">
+            <Crosshair aria-hidden className="size-3.5 shrink-0" strokeWidth={2} />
+            <b>Targeting your weak spots</b> — <span className="text-ink-2">{pool!.targets!.join(' · ')}</span>
+          </p>
+        </div>
+      )}
       {mode === 'cram' && (
         <div className="border-b border-mark-strong/40 bg-mark/30">
           <p className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-1.5 px-5 py-2 text-[12.5px] text-ink md:px-8">
@@ -314,6 +323,10 @@ export default function Practice() {
           ) : mode === 'mistakes' ? (
             <Empty icon={<CircleCheck />} title="No mistakes to review" action={<Button onClick={() => setMode('all')}>Back to adaptive practice</Button>}>
               Every question you missed has since been answered correctly.
+            </Empty>
+          ) : mode === 'weak' ? (
+            <Empty icon={<Crosshair />} title="No weak spots right now" action={<Button onClick={() => setMode('all')}>Back to adaptive practice</Button>}>
+              Everything you’ve practiced is holding strong. New material doesn’t count as weak — adaptive mode introduces it.
             </Empty>
           ) : mode === 'new' ? (
             <Empty icon={<CircleCheck />} title="You’ve seen every question" action={<Button onClick={() => setMode('all')}>Keep practicing</Button>}>

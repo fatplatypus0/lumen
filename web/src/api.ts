@@ -154,8 +154,24 @@ export interface TodayDeck {
   practice_goal: number;
   done_reviews: number;
   done_practice: number;
+  weak_spots: number;
+  weakest: string | null;
   processing: boolean;
   savant_due: number;
+}
+
+/** A practiced concept whose effective mastery has sagged (GET /api/decks/:id/weakspots). */
+export interface WeakSpot {
+  id: number;
+  name: string;
+  importance: number;
+  attempts: number;
+  accuracy: number;
+  mastery: number;
+  retention: number;
+  mistakes: number;
+  questions: number;
+  score: number;
 }
 
 export interface TodayPlan {

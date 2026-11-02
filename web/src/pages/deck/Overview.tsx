@@ -1,8 +1,8 @@
 import { Rich } from '../../components/Rich';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, Flame, X, Zap } from 'lucide-react';
-import { api, isBusy, pct } from '../../api';
+import { Check, Crosshair, Flame, X, Zap } from 'lucide-react';
+import { api, isBusy, pct, type WeakSpot } from '../../api';
 import { paths } from '../../paths';
 import { Info, Meter, Status, btn, stageTone } from '../../components/ui';
 import { useCountUp } from '../../motion';
@@ -21,9 +21,13 @@ export default function Overview() {
   const id = deck.id;
   const masteryShown = useCountUp(Math.round(s.mastery * 100));
   const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [weak, setWeak] = useState<WeakSpot[]>([]);
   useEffect(() => {
     api<HistoryItem[]>(`/decks/${id}/history`)
       .then((h) => setHistory(h.slice(0, 6)))
+      .catch(() => {});
+    api<WeakSpot[]>(`/decks/${id}/weakspots`)
+      .then(setWeak)
       .catch(() => {});
   }, [id, s.questions.seen]);
 
@@ -255,6 +259,30 @@ export default function Overview() {
         </section>
 
         <div className="space-y-10">
+          {weak.length > 0 && (
+            <section className="rounded-xl border border-line bg-surface p-5 shadow-xs">
+              <h2 className="flex items-center gap-2 font-serif text-[22px]">
+                <Crosshair aria-hidden className="size-4.5 text-mark-strong" strokeWidth={2} /> Weak spots
+              </h2>
+              <p className="mt-1 text-[12.5px] leading-relaxed text-muted">Concepts you’ve practiced that aren’t sticking — the highest-leverage place to spend your next session.</p>
+              <ul className="mt-4 space-y-3">
+                {weak.slice(0, 3).map((w) => (
+                  <li key={w.id}>
+                    <Link to={paths.practice(id, { concept: w.id })} className="group block">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className="truncate text-[13px] text-ink group-hover:underline">{w.name}</span>
+                        <span className="num shrink-0 text-[11.5px] text-muted">{pct(w.mastery)}</span>
+                      </div>
+                      <Meter value={w.mastery} className="mt-1.5" height="h-1" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              <Link to={paths.practice(id, { mode: 'weak' })} className={`${btn('secondary', 'sm')} mt-4`}>
+                Drill them all
+              </Link>
+            </section>
+          )}
           {s.questions.mistakes > 0 && (
             <section className="rounded-xl border border-line bg-surface p-5 shadow-xs">
               <h2 className="font-serif text-[22px]">Clear your error log</h2>
