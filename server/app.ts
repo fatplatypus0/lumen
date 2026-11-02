@@ -49,7 +49,23 @@ import {
   teachBack,
 } from './savant.ts';
 import { offlineGuide, offlineSummary } from './heuristic.ts';
-import { allCards, createTest, deckStats, deckToday, dueCards, getTest, listTests, nextQuestion, overrideAttempt, questionHistory, reviewCard, submitAnswer, submitTest, undoReview } from './study.ts';
+import {
+  allCards,
+  createTest,
+  deckStats,
+  deckToday,
+  dueCards,
+  getTest,
+  listTests,
+  nextQuestion,
+  overrideAttempt,
+  questionHistory,
+  reviewCard,
+  submitAnswer,
+  submitTest,
+  undoReview,
+  weakSpots,
+} from './study.ts';
 import { searchAll } from './search.ts';
 import { buildApkg } from './anki.ts';
 import { deckInsights } from './insights.ts';
@@ -747,6 +763,13 @@ app.get(
 app.get(
   '/api/search',
   h((req) => ({ results: searchAll(String(req.query.q ?? ''), 20) })),
+);
+
+// The deck's weak spots: practiced concepts whose effective mastery has sagged,
+// ranked by importance × how far they've fallen. Feeds the Overview panel.
+app.get(
+  '/api/decks/:id/weakspots',
+  h((req) => weakSpots(getDeck(idParam(req)).id, 6)),
 );
 
 // ------------------------------------------------------------------ adaptive drill

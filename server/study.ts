@@ -60,7 +60,7 @@ export function publicQuestion(q: QuestionRow, conceptName?: string | null) {
 // ---------------------------------------------------------------- scheduler
 export interface DrillOptions {
   materialId?: number | null;
-  mode?: 'all' | 'mistakes' | 'new' | 'cram';
+  mode?: 'all' | 'mistakes' | 'new' | 'cram' | 'weak';
   difficulty?: 'mixed' | 'easy' | 'medium' | 'hard';
   conceptId?: number | null;
   exclude?: number[];
@@ -85,6 +85,14 @@ export function nextQuestion(deckId: number, o: DrillOptions) {
     where.push('q.times_seen > 0');
     where.push("q.type <> 'short'");
   }
+  // Weakness-targeted practice: restrict the pool to the concepts most worth drilling.
+  let targets: ReturnType<typeof weakSpots> = [];
+  if (o.mode === 'weak') {
+    targets = weakSpots(deckId);
+    if (!targets.length) return { question: null, stats: { total: 0, unseen: 0, toppingUp: false, targets: [] as string[] } };
+    where.push(`q.concept_id IN (${targets.map(() => '?').join(', ')})`);
+    args.push(...targets.map((t) => t.id));
+  }
   const all = db
     .prepare(
       `SELECT q.*, c.theta AS c_theta, c.attempts AS c_attempts, c.importance AS c_importance, c.stability AS c_stability, c.last_correct AS c_last_correct
@@ -102,10 +110,13 @@ export function nextQuestion(deckId: number, o: DrillOptions) {
   const unseen = all.filter((q) => q.times_seen === 0).length;
   let toppingUp = false;
   if (o.mode !== 'mistakes' && o.mode !== 'cram' && all.length > 0 && unseen < 4) {
-    toppingUp = topUpQuestions(deckId, o.materialId ?? null, o.conceptId ? [o.conceptId] : []);
+    // Weak mode asks the generator for more questions on exactly the weak concepts.
+    const focus = o.mode === 'weak' ? targets.map((t) => t.id) : o.conceptId ? [o.conceptId] : [];
+    toppingUp = topUpQuestions(deckId, o.materialId ?? null, focus);
   }
 
-  if (!pool.length) return { question: null, stats: { total: all.length, unseen, toppingUp } };
+  const targetNames = o.mode === 'weak' ? targets.map((t) => t.name) : undefined;
+  if (!pool.length) return { question: null, stats: { total: all.length, unseen, toppingUp, targets: targetNames } };
 
   let best: (typeof pool)[number] | null = null;
   let bestScore = -Infinity;
@@ -120,7 +131,57 @@ export function nextQuestion(deckId: number, o: DrillOptions) {
       best = q;
     }
   }
-  return { question: best ? publicQuestion(best) : null, stats: { total: all.length, unseen, toppingUp } };
+  return { question: best ? publicQuestion(best) : null, stats: { total: all.length, unseen, toppingUp, targets: targetNames } };
+}
+
+// ---------------------------------------------------------------- weak spots
+
+/** Below this effective mastery a practiced concept counts as a weak spot. */
+export const WEAK_MASTERY = 0.6;
+
+/** The concepts most worth drilling right now: practiced at least once but with
+ * low effective mastery (ability × what the forgetting curve says is left),
+ * ranked by how important they are and how far they've fallen. Untouched
+ * concepts aren't "weak" — they're new, and adaptive mode introduces them. */
+export function weakSpots(deckId: number, limit = 5, nowMs = Date.now()) {
+  const rows = db
+    .prepare(
+      `SELECT c.id, c.name, c.importance, c.theta, c.attempts, c.correct, c.stability, c.last_correct,
+              (SELECT COUNT(*) FROM questions q WHERE q.concept_id = c.id AND q.status = 'active' AND q.last_result = 0) AS mistakes,
+              (SELECT COUNT(*) FROM questions q WHERE q.concept_id = c.id AND q.status = 'active') AS questions
+       FROM concepts c WHERE c.deck_id = ? AND c.attempts > 0`,
+    )
+    .all(deckId) as {
+    id: number;
+    name: string;
+    importance: number;
+    theta: number;
+    attempts: number;
+    correct: number;
+    stability: number;
+    last_correct: string | null;
+    mistakes: number;
+    questions: number;
+  }[];
+  return rows
+    .map((c) => {
+      const mastery = effectiveMastery(c, nowMs);
+      return {
+        id: c.id,
+        name: c.name,
+        importance: c.importance,
+        attempts: c.attempts,
+        accuracy: c.correct / c.attempts,
+        mastery,
+        retention: conceptRetention(c.last_correct, c.stability, nowMs),
+        mistakes: c.mistakes,
+        questions: c.questions,
+        score: c.importance * (1 - mastery),
+      };
+    })
+    .filter((c) => c.mastery < WEAK_MASTERY && c.questions > 0)
+    .sort((a, b) => b.score - a.score || a.mastery - b.mastery)
+    .slice(0, limit);
 }
 
 // ---------------------------------------------------------------- grading
@@ -514,8 +575,11 @@ export function deckToday(d: { id: number; title: string; emoji: string; exam_da
   }
   // Practice leans in as the exam approaches.
   const practiceGoal = q.total === 0 ? 0 : daysLeft === null ? 10 : daysLeft <= 2 ? 20 : daysLeft <= 7 ? 15 : 10;
+  const weak = weakSpots(d.id, 3, nowMs);
 
   return {
+    weak_spots: weak.length,
+    weakest: weak[0]?.name ?? null,
     id: d.id,
     title: d.title,
     emoji: d.emoji,

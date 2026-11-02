@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, BookOpenCheck, Check, ChevronRight, Layers, PencilLine, RotateCcw } from 'lucide-react';
+import { ArrowRight, BookOpenCheck, Check, ChevronRight, Crosshair, Layers, PencilLine, RotateCcw } from 'lucide-react';
 import { api, type TodayDeck, type TodayPlan } from '../api';
 import { paths } from '../paths';
 import { Cover, Empty, Meter, Skeleton, Spinner, btn } from '../components/ui';
@@ -162,14 +162,26 @@ function deckTasks(d: TodayDeck): Task[] {
     });
   const practiceLeft = Math.max(0, d.practice_goal - d.done_practice);
   if (practiceLeft > 0)
-    tasks.push({
-      key: 'practice',
-      icon: PencilLine,
-      label: `Practice ${practiceLeft} question${practiceLeft === 1 ? '' : 's'}`,
-      count: practiceLeft,
-      minutes: practiceLeft * 0.5,
-      to: paths.practice(d.id),
-    });
+    tasks.push(
+      // When weak spots exist, the day's practice goes straight at them.
+      d.weak_spots > 0
+        ? {
+            key: 'practice',
+            icon: Crosshair,
+            label: `Target ${d.weak_spots} weak spot${d.weak_spots === 1 ? '' : 's'} — ${practiceLeft} question${practiceLeft === 1 ? '' : 's'}${d.weakest ? ` · ${d.weakest}` : ''}`,
+            count: practiceLeft,
+            minutes: practiceLeft * 0.5,
+            to: paths.practice(d.id, { mode: 'weak' }),
+          }
+        : {
+            key: 'practice',
+            icon: PencilLine,
+            label: `Practice ${practiceLeft} question${practiceLeft === 1 ? '' : 's'}`,
+            count: practiceLeft,
+            minutes: practiceLeft * 0.5,
+            to: paths.practice(d.id),
+          },
+    );
   if (d.mistakes > 0)
     tasks.push({
       key: 'mistakes',
