@@ -56,7 +56,7 @@ async function prepareForm(form: FormData, onProgress?: (fraction: number) => vo
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
     const name = f.name || 'file.pdf';
-    const ext = (name.match(/\.(pdf|txt|md|markdown|csv)$/i)?.[1] ?? (f.type === 'application/pdf' ? 'pdf' : 'bin')).toLowerCase();
+    const ext = (name.match(/\.(pdf|txt|md|markdown|csv|docx|pptx)$/i)?.[1] ?? (f.type === 'application/pdf' ? 'pdf' : 'bin')).toLowerCase();
     const key = `files/${crypto.randomUUID()}.${ext}`;
     try {
       await uploadPresigned(key, f, {
@@ -140,7 +140,7 @@ export interface DeckSummary {
 export interface Material {
   id: number;
   deck_id: number;
-  kind: 'pdf' | 'text';
+  kind: 'pdf' | 'text' | 'docx' | 'pptx';
   name: string;
   page_count: number | null;
   parent_id: number | null;

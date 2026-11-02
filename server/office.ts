@@ -1,0 +1,79 @@
+/**
+ * Text extraction for Office files. DOCX and PPTX are zip archives of XML; the text lives in
+ * well-known parts (word/document.xml, ppt/slides/slideN.xml) as runs of <w:t>/<a:t> elements.
+ * A full XML parser buys nothing here — the runs are plain character data — so extraction is
+ * a tag strip with entity decoding, which also survives files written by non-Microsoft tools.
+ */
+import { unzipSync, strFromU8 } from 'fflate';
+
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const decodeEntities = (s: string) =>
+  s.replace(/&(#x?[0-9a-fA-F]+|[a-z]+);/g, (whole, body: string) => {
+    if (body[0] !== '#') return ENTITIES[body] ?? whole;
+    const code = body[1] === 'x' || body[1] === 'X' ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
+    return Number.isFinite(code) ? String.fromCodePoint(code) : whole;
+  });
+
+/** Collect the text of every <tag>…</tag> run, joining runs within a paragraph element. */
+function runsToText(xml: string, runTag: string, paraTag: string): string {
+  const paras = xml.split(new RegExp(`</${paraTag}>`));
+  const runRe = new RegExp(`<${runTag}(?:\\s[^>]*)?>([^<]*)</${runTag}>`, 'g');
+  const out: string[] = [];
+  for (const p of paras) {
+    const parts: string[] = [];
+    for (let m = runRe.exec(p); m; m = runRe.exec(p)) parts.push(decodeEntities(m[1]));
+    const line = parts.join('').trim();
+    if (line) out.push(line);
+  }
+  return out.join('\n');
+}
+
+/** Same ~3,000-character chunking as pasted text, so page citations stay usable. */
+function chunkText(text: string): string[] {
+  const paras = text.replace(/\r/g, '').split(/\n+/);
+  const pages: string[] = [];
+  let cur = '';
+  for (const p of paras) {
+    if (cur.length + p.length > 3000 && cur) {
+      pages.push(cur.trim());
+      cur = '';
+    }
+    cur += p + '\n';
+  }
+  if (cur.trim()) pages.push(cur.trim());
+  return pages.length ? pages : [text.trim()];
+}
+
+function openZip(bytes: Uint8Array, what: string): Record<string, Uint8Array> {
+  try {
+    return unzipSync(bytes);
+  } catch {
+    throw new Error(`This doesn’t look like a valid ${what} file.`);
+  }
+}
+
+/** Word document → "pages". Word marks where it last rendered page breaks; when those exist
+ *  (any file saved by Word) they give real page numbers, otherwise text is chunked. */
+export function extractDocxPages(bytes: Uint8Array): string[] {
+  const zip = openZip(bytes, '.docx');
+  const doc = zip['word/document.xml'];
+  if (!doc) throw new Error('This doesn’t look like a valid .docx file (no document body).');
+  const xml = strFromU8(doc);
+  const segments = xml.split(/<w:lastRenderedPageBreak\s*\/>/);
+  const pages = (segments.length > 1 ? segments : [xml]).map((seg) => runsToText(seg, 'w:t', 'w:p')).filter((t) => t.length > 0);
+  if (!pages.length) throw new Error('No readable text found in this Word document.');
+  return segments.length > 1 ? pages : chunkText(pages.join('\n'));
+}
+
+/** Presentation → one "page" per slide (slide numbers match what the student sees). */
+export function extractPptxPages(bytes: Uint8Array): string[] {
+  const zip = openZip(bytes, '.pptx');
+  const slides = Object.keys(zip)
+    .map((name) => ({ name, no: /^ppt\/slides\/slide(\d+)\.xml$/.exec(name)?.[1] }))
+    .filter((s): s is { name: string; no: string } => s.no !== undefined)
+    .sort((a, b) => Number(a.no) - Number(b.no));
+  if (!slides.length) throw new Error('This doesn’t look like a valid .pptx file (no slides).');
+  const pages = slides.map((s) => runsToText(strFromU8(zip[s.name]), 'a:t', 'a:p'));
+  if (!pages.some((p) => p.trim().length > 0)) throw new Error('No readable text found in this presentation.');
+  return pages;
+}

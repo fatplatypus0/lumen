@@ -3,6 +3,7 @@ import { db, FILE_DIR } from './db.ts';
 import { readFileBytes } from './files.ts';
 import { bg, jobClock, STALE_MS } from './bg.ts';
 import { extractPdfPages } from './pdf.ts';
+import { extractDocxPages, extractPptxPages } from './office.ts';
 import { aiEnabled, AllProvidersFailedError, FatalLlmError } from './llm.ts';
 import { critiqueAI, generateFromChunkAI, generateMoreAI } from './ai.ts';
 import { chunkKey, getCachedGen, putCachedGen } from './gen-cache.ts';
@@ -13,7 +14,7 @@ import type { PageText } from './types.ts';
 export interface MaterialRow {
   id: number;
   deck_id: number;
-  kind: 'pdf' | 'text';
+  kind: 'pdf' | 'text' | 'docx' | 'pptx';
   name: string;
   file_name: string | null;
   page_count: number | null;
@@ -158,7 +159,14 @@ async function processMaterial(id: number) {
   if (!resuming) {
     setStatus(id, 'extracting', { progress: 0.02 });
     const raw = await readFileBytes(m.file_name!);
-    const texts = m.kind === 'pdf' ? await extractPdfPages(new Uint8Array(raw)) : textToPages(raw.toString('utf8'));
+    const texts =
+      m.kind === 'pdf'
+        ? await extractPdfPages(new Uint8Array(raw))
+        : m.kind === 'docx'
+          ? extractDocxPages(new Uint8Array(raw))
+          : m.kind === 'pptx'
+            ? extractPptxPages(new Uint8Array(raw))
+            : textToPages(raw.toString('utf8'));
 
     db.transaction(() => {
       db.prepare('DELETE FROM pages WHERE material_id = ?').run(id);

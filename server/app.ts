@@ -407,6 +407,11 @@ app.get(
   h(() => (db.prepare('SELECT * FROM decks ORDER BY id DESC').all() as Parameters<typeof deckSummary>[0][]).map(deckSummary)),
 );
 
+const OFFICE_TYPES: Record<string, string> = {
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+};
+
 /** Files of a request: uploaded directly (local) or already stored in Vercel Blob by the browser (cloud). */
 async function incomingFiles(req: Request): Promise<{ name: string; bytes: Buffer; key: string | null }[]> {
   const out: { name: string; bytes: Buffer; key: string | null }[] = [];
@@ -482,6 +487,13 @@ async function addMaterials(deckId: number, req: Request) {
         if (f.key) await deleteFile(f.key);
       }
       created.push(Number(ins.run(deckId, 'pdf', name, key, total, from, to, study, 'pending').lastInsertRowid));
+    } else if (ext === '.docx' || ext === '.pptx') {
+      let key = f.key;
+      if (!key) {
+        key = newFileKey(ext);
+        await saveFile(key, f.bytes, OFFICE_TYPES[ext]);
+      }
+      created.push(Number(ins.run(deckId, ext.slice(1), f.name, key, null, null, null, study, 'pending').lastInsertRowid));
     } else if (['.txt', '.md', '.markdown', '.csv'].includes(ext)) {
       let key = f.key;
       if (!key) {
@@ -491,7 +503,7 @@ async function addMaterials(deckId: number, req: Request) {
       created.push(Number(ins.run(deckId, 'text', f.name, key, null, null, null, study, 'pending').lastInsertRowid));
     } else {
       await discard();
-      throw new HttpError(400, `“${f.name}”: only PDF and text files are supported right now.`);
+      throw new HttpError(400, `“${f.name}”: only PDF, Word (.docx), PowerPoint (.pptx) and text files are supported right now.`);
     }
   }
   const text = typeof req.body.text === 'string' ? req.body.text.trim() : '';
@@ -614,7 +626,8 @@ app.get(
   h(async (req, res) => {
     const m = getMaterial(idParam(req));
     if (!m.file_name) throw new HttpError(404, 'No file');
-    await sendStoredFile(res, m.file_name, { name: m.name, type: m.kind === 'pdf' ? 'application/pdf' : 'text/plain; charset=utf-8', download: !!req.query.download });
+    const type = m.kind === 'pdf' ? 'application/pdf' : (OFFICE_TYPES[`.${m.kind}`] ?? 'text/plain; charset=utf-8');
+    await sendStoredFile(res, m.file_name, { name: m.name, type, download: !!req.query.download });
     return undefined;
   }),
 );
