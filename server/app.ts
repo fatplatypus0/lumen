@@ -51,6 +51,7 @@ import {
 import { offlineGuide, offlineSummary } from './heuristic.ts';
 import { allCards, createTest, deckStats, dueCards, getTest, listTests, nextQuestion, overrideAttempt, questionHistory, reviewCard, submitAnswer, submitTest, undoReview } from './study.ts';
 import { searchAll } from './search.ts';
+import { buildApkg } from './anki.ts';
 import { deckInsights } from './insights.ts';
 import { createEmptyCard } from 'ts-fsrs';
 import type { PageText } from './types.ts';
@@ -707,6 +708,18 @@ app.delete(
     db.prepare('DELETE FROM materials WHERE id = ?').run(m.id);
     await deleteFile(m.file_name);
     return { ok: true };
+  }),
+);
+
+// ------------------------------------------------------------------ Anki export
+app.get(
+  '/api/decks/:id/export/anki',
+  h(async (req, res) => {
+    const { fileName, bytes } = buildApkg(idParam(req));
+    res.setHeader('Content-Type', 'application/apkg');
+    res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`);
+    res.end(bytes);
+    return undefined;
   }),
 );
 
