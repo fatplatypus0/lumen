@@ -129,10 +129,13 @@ export function Layout() {
       </a>
       <header className={`no-print sticky top-0 z-30 shrink-0 border-b border-line bg-paper/90 backdrop-blur transition-shadow duration-300 ${scrolled ? 'shadow-sm' : ''}`}>
         <div className="flex h-14 items-center gap-3 px-4 sm:gap-6 md:px-8">
-          <Link to={paths.library()} aria-label="Lumen home">
+          <Link to={paths.today()} aria-label="Lumen home">
             <Logo />
           </Link>
           <nav className="flex items-center gap-1">
+            <NavLink to={paths.today()} end className={(s) => item(s)}>
+              Today
+            </NavLink>
             <NavLink to={paths.library()} end className={(s) => item({ isActive: s.isActive || inDeck })}>
               Library
             </NavLink>

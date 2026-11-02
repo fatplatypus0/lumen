@@ -137,6 +137,32 @@ export interface DeckSummary {
   streak: number;
 }
 
+/** One deck's slice of the daily plan (GET /api/today). */
+export interface TodayDeck {
+  id: number;
+  title: string;
+  emoji: string;
+  exam_date: string | null;
+  days_left: number | null;
+  exam_past: boolean;
+  cards_total: number;
+  reviews_due: number;
+  new_remaining: number;
+  new_quota: number;
+  questions: number;
+  mistakes: number;
+  practice_goal: number;
+  done_reviews: number;
+  done_practice: number;
+  processing: boolean;
+  savant_due: number;
+}
+
+export interface TodayPlan {
+  date: string;
+  decks: TodayDeck[];
+}
+
 export interface Material {
   id: number;
   deck_id: number;
