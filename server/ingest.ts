@@ -184,10 +184,15 @@ async function processMaterial(id: number) {
   const pages = getPages(id);
   const totalChars = pages.reduce((n, p) => n + p.text.length, 0);
   if (totalChars < 200) {
-    setStatus(id, 'error', {
-      progress: 1,
-      error: "No selectable text found. This PDF may be scanned images, so we can't make questions from it yet. You can still view and cut it.",
-    });
+    const error =
+      m.kind === 'pdf'
+        ? "No selectable text found. This PDF may be scanned images, so we can't make questions from it yet. You can still view and cut it."
+        : m.kind === 'pptx'
+          ? 'Not enough readable text in these slides to make questions from — they may be mostly images.'
+          : m.kind === 'docx'
+            ? 'Not enough readable text in this document to make questions from.'
+            : 'Not enough readable text in this file to make questions from.';
+    setStatus(id, 'error', { progress: 1, error });
     return;
   }
 

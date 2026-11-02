@@ -585,10 +585,16 @@ app.patch(
   h((req) => {
     const d = getDeck(idParam(req));
     const { title, emoji, exam_date } = req.body ?? {};
+    let exam = d.exam_date;
+    if (exam_date !== undefined) {
+      if (!exam_date) exam = null;
+      else if (typeof exam_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(exam_date) && !Number.isNaN(Date.parse(exam_date))) exam = exam_date;
+      else throw new HttpError(400, 'exam_date must be a YYYY-MM-DD date.');
+    }
     db.prepare('UPDATE decks SET title = ?, emoji = ?, exam_date = ? WHERE id = ?').run(
-      typeof title === 'string' && title.trim() ? title.trim() : d.title,
-      typeof emoji === 'string' && emoji.trim() ? emoji.trim() : d.emoji,
-      exam_date === undefined ? d.exam_date : exam_date || null,
+      typeof title === 'string' && title.trim() ? title.trim().slice(0, 300) : d.title,
+      typeof emoji === 'string' && emoji.trim() ? emoji.trim().slice(0, 16) : d.emoji,
+      exam,
       d.id,
     );
     return getDeck(d.id);
