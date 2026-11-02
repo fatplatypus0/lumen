@@ -12,6 +12,7 @@ import { useTitle } from './title';
 
 // Every page is lazy-loaded so the first paint only ships the app shell —
 // heavyweights (pdf.js, KaTeX, markdown) download when a page actually needs them.
+const Today = lazy(() => import('./pages/Today'));
 const Library = lazy(() => import('./pages/Library'));
 const NewDeck = lazy(() => import('./pages/NewDeck'));
 const CutterTool = lazy(() => import('./pages/CutterTool'));
@@ -37,7 +38,7 @@ function NotFound() {
       <h1 className="title mt-2">This page doesn’t exist.</h1>
       <p className="mt-3 text-muted">The link may be out of date.</p>
       <Link to="/" className={btn('primary', 'md', 'mt-6')}>
-        Back to library
+        Back home
       </Link>
     </div>
   );
@@ -52,7 +53,8 @@ function Legacy({ to }: { to: (id: string, rest?: string) => string }) {
 const router = createBrowserRouter(
   createRoutesFromElements(
     <Route element={<Layout />}>
-      <Route index element={<Library />} />
+      <Route index element={<Today />} />
+      <Route path="library" element={<Library />} />
       <Route path="new" element={<NewDeck />} />
       <Route path="cutter" element={<CutterTool />} />
       <Route path="settings" element={<SettingsPage />} />

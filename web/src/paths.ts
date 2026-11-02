@@ -7,13 +7,14 @@ const q = (params: Record<string, string | number | undefined | null>) => {
 };
 
 export const paths = {
-  library: () => '/',
+  today: () => '/',
+  library: () => '/library',
   newDeck: () => '/new',
   cutter: () => '/cutter',
   settings: () => '/settings',
   deck: (id: number) => `/deck/${id}`,
   practice: (id: number, o: { file?: number; concept?: number; mode?: string } = {}) => `/deck/${id}/practice${q(o)}`,
-  cards: (id: number) => `/deck/${id}/cards`,
+  cards: (id: number, o: { new?: number } = {}) => `/deck/${id}/cards${q({ new: o.new === undefined ? undefined : String(o.new) })}`,
   tests: (id: number) => `/deck/${id}/tests`,
   test: (id: number, testId: number) => `/deck/${id}/tests/${testId}`,
   guide: (id: number) => `/deck/${id}/guide`,

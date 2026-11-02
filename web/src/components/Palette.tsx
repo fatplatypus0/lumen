@@ -123,6 +123,7 @@ export function CommandPalette() {
       : [];
     const deckItems: Item[] = decks.map((d) => ({ key: `deck-${d.id}`, label: d.title, hint: 'Deck', to: paths.deck(d.id) }));
     const actions: Item[] = [
+      { key: 'a-today', label: 'Today', hint: 'Go', to: paths.today() },
       { key: 'a-lib', label: 'Library', hint: 'Go', to: paths.library() },
       { key: 'a-new', label: 'New deck', hint: 'Action', to: paths.newDeck() },
       { key: 'a-cut', label: 'PDF Cutter', hint: 'Tool', to: paths.cutter() },
