@@ -3,6 +3,7 @@ import { Md } from '../../components/Rich';
 import { api, type Doc } from '../../api';
 import { Button, Empty, Loading, Menu, Segmented, Select, useToast, ask } from '../../components/ui';
 import { downloadBytes } from '../../pdf';
+import { markdownToPdf } from '../../docPdf';
 import { useDeck, useScopeOptions } from './DeckLayout';
 import { MoreHorizontal, BookOpen, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { LogoMark } from '../../components/Layout';
@@ -231,8 +232,23 @@ export default function Guide() {
                     <Button size="sm" variant="ghost" onClick={() => setEditing(active.content)}>
                       Edit
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => window.print()}>
-                      Print / PDF
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={async () => {
+                        /* The PDF is drawn in-app (pdf-lib) rather than via window.print():
+                           browser print engines slice lines at page breaks inside the print
+                           frame (Firefox especially). Drawing our own pages guarantees every
+                           section starts on a fresh sheet and nothing is ever cut mid-line. */
+                        try {
+                          const bytes = await markdownToPdf(active.content, { title: fileName(active).replace(/\.md$/, '') });
+                          downloadBytes(bytes, fileName(active).replace(/\.md$/, '.pdf'));
+                        } catch (e) {
+                          toast(e instanceof Error ? e.message : 'PDF export failed');
+                        }
+                      }}
+                    >
+                      Download PDF
                     </Button>
                     <Menu
                       trigger={
@@ -249,6 +265,7 @@ export default function Guide() {
                           },
                         },
                         { label: 'Download .md', onClick: () => downloadBytes(new Blob([active.content], { type: 'text/markdown' }), fileName(active)) },
+                        { label: 'Print', onClick: () => window.print() },
                         {
                           label: 'Delete',
                           danger: true,
