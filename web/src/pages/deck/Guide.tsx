@@ -4,7 +4,8 @@ import { api, type Doc } from '../../api';
 import { Button, Empty, Loading, Menu, Segmented, Select, useToast, ask } from '../../components/ui';
 import { downloadBytes } from '../../pdf';
 import { useDeck, useScopeOptions } from './DeckLayout';
-import { MoreHorizontal, BookOpen } from 'lucide-react';
+import { MoreHorizontal, BookOpen, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { LogoMark } from '../../components/Layout';
 
 const slug = (s: string) =>
   s
@@ -25,6 +26,22 @@ export default function Guide() {
   const [instructions, setInstructions] = useState('');
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
+  // The creator/contents panel folds away so the guide can take the whole page.
+  const [panelOpen, setPanelOpen] = useState(() => {
+    try {
+      return localStorage.getItem('lumen-guide-panel') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const setPanel = (v: boolean) => {
+    setPanelOpen(v);
+    try {
+      localStorage.setItem('lumen-guide-panel', v ? '1' : '0');
+    } catch {
+      /* private mode */
+    }
+  };
 
   useEffect(() => {
     api<Doc[]>(`/decks/${deck.id}/docs`)
@@ -86,75 +103,79 @@ export default function Guide() {
   const label = (d: Doc) => `${d.kind === 'guide' ? 'Study guide' : 'Summary'}${d.material_id ? ` — ${deck.materials.find((m) => m.id === d.material_id)?.name ?? 'source'}` : ''}`;
   const fileName = (d: Doc) => `${deck.title} — ${d.kind === 'guide' ? 'Study guide' : 'Summary'}.md`.replace(/[\\/:*?"<>|]/g, '');
 
+  const showPanel = panelOpen || !active; // never hide the creator when there's nothing to read
+
   return (
-    <div className="mx-auto grid max-w-6xl gap-10 px-5 pb-24 pt-10 md:px-8 lg:grid-cols-[260px_1fr] [&>*]:min-w-0">
-      <aside className="no-print space-y-8 lg:sticky lg:top-6 lg:self-start">
-        <section className="space-y-3">
-          <div className="eyebrow">Create</div>
-          <Segmented
-            size="sm"
-            value={kind}
-            onChange={setKind}
-            options={[
-              { value: 'guide', label: 'Study guide' },
-              { value: 'summary', label: 'Summary' },
-            ]}
-          />
-          <Select aria-label="Source" value={materialId} onChange={setMaterialId} options={scope} />
-          {deck.ai && (
-            <textarea
-              className="input min-h-20 text-[13px]"
-              placeholder={kind === 'guide' ? 'Optional: “focus on section 4.5”, “add a timeline”…' : 'Optional: “one paragraph per section”…'}
-              value={instructions}
-              onChange={(e) => setInstructions(e.target.value)}
+    <div className={`mx-auto grid max-w-6xl gap-10 px-5 pb-24 pt-10 md:px-8 [&>*]:min-w-0 ${showPanel ? 'lg:grid-cols-[260px_1fr]' : ''}`}>
+      {showPanel && (
+        <aside className="no-print space-y-8 lg:sticky lg:top-6 lg:self-start">
+          <section className="space-y-3">
+            <div className="eyebrow">Create</div>
+            <Segmented
+              size="sm"
+              value={kind}
+              onChange={setKind}
+              options={[
+                { value: 'guide', label: 'Study guide' },
+                { value: 'summary', label: 'Summary' },
+              ]}
             />
+            <Select aria-label="Source" value={materialId} onChange={setMaterialId} options={scope} />
+            {deck.ai && (
+              <textarea
+                className="input min-h-20 text-[13px]"
+                placeholder={kind === 'guide' ? 'Optional: “focus on section 4.5”, “add a timeline”…' : 'Optional: “one paragraph per section”…'}
+                value={instructions}
+                onChange={(e) => setInstructions(e.target.value)}
+              />
+            )}
+            <Button variant="primary" className="w-full" loading={busy} onClick={generate} disabled={!canGenerate}>
+              Generate {kind === 'guide' ? 'guide' : 'summary'}
+            </Button>
+            {busy && deck.ai && <p className="text-[12px] text-muted">Long sources can take a minute.</p>}
+          </section>
+
+          {docs && docs.length > 0 && (
+            <section>
+              <div className="eyebrow mb-2">Documents</div>
+              <div className="border-t border-line">
+                {docs.map((d) => (
+                  <button
+                    key={d.id}
+                    onClick={() => {
+                      setActiveId(d.id);
+                      setEditing(null);
+                    }}
+                    className={`flex w-full items-baseline gap-2 border-b border-line py-2 text-left text-[13px] transition ${d.id === activeId ? 'font-medium text-ink' : 'text-muted hover:text-ink'}`}
+                  >
+                    {d.id === activeId && <span className="size-1.5 shrink-0 -translate-y-0.5 rounded-full bg-mark-strong" />}
+                    <span className="min-w-0 flex-1 truncate">{label(d)}</span>
+                    <span className="shrink-0 text-[11.5px] text-faint">{date(d.created_at)}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
           )}
-          <Button variant="primary" className="w-full" loading={busy} onClick={generate} disabled={!canGenerate}>
-            Generate {kind === 'guide' ? 'guide' : 'summary'}
-          </Button>
-          {busy && deck.ai && <p className="text-[12px] text-muted">Long sources can take a minute.</p>}
-        </section>
 
-        {docs && docs.length > 0 && (
-          <section>
-            <div className="eyebrow mb-2">Documents</div>
-            <div className="border-t border-line">
-              {docs.map((d) => (
-                <button
-                  key={d.id}
-                  onClick={() => {
-                    setActiveId(d.id);
-                    setEditing(null);
-                  }}
-                  className={`flex w-full items-baseline gap-2 border-b border-line py-2 text-left text-[13px] transition ${d.id === activeId ? 'font-medium text-ink' : 'text-muted hover:text-ink'}`}
-                >
-                  {d.id === activeId && <span className="size-1.5 shrink-0 -translate-y-0.5 rounded-full bg-mark-strong" />}
-                  <span className="min-w-0 flex-1 truncate">{label(d)}</span>
-                  <span className="shrink-0 text-[11.5px] text-faint">{date(d.created_at)}</span>
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {toc.length > 2 && editing === null && (
-          <section>
-            <div className="eyebrow mb-2">Contents</div>
-            <ol className="space-y-1.5 border-l border-line text-[13px]">
-              {toc.map((h) => {
-                const on = currentHead === slug(h);
-                return (
-                  <li key={h} className={`-ml-px border-l-2 pl-3 transition-colors ${on ? 'border-mark-strong' : 'border-transparent'}`}>
-                    <a href={`#${slug(h)}`} className={`transition-colors ${on ? 'font-medium text-ink' : 'text-muted hover:text-ink'}`}>
-                      {h}
-                    </a>
-                  </li>
-                );
-              })}
-            </ol>
-          </section>
-        )}
-      </aside>
+          {toc.length > 2 && editing === null && (
+            <section>
+              <div className="eyebrow mb-2">Contents</div>
+              <ol className="space-y-1.5 border-l border-line text-[13px]">
+                {toc.map((h) => {
+                  const on = currentHead === slug(h);
+                  return (
+                    <li key={h} className={`-ml-px border-l-2 pl-3 transition-colors ${on ? 'border-mark-strong' : 'border-transparent'}`}>
+                      <a href={`#${slug(h)}`} className={`transition-colors ${on ? 'font-medium text-ink' : 'text-muted hover:text-ink'}`}>
+                        {h}
+                      </a>
+                    </li>
+                  );
+                })}
+              </ol>
+            </section>
+          )}
+        </aside>
+      )}
 
       <div>
         {docs === null ? (
@@ -170,6 +191,15 @@ export default function Guide() {
             <div className="no-print flex h-12 items-center gap-1 border-b border-line px-4">
               {editing === null ? (
                 <>
+                  <button
+                    type="button"
+                    onClick={() => setPanel(!panelOpen)}
+                    className="mr-1 rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink"
+                    aria-label={panelOpen ? 'Hide the create panel' : 'Show the create panel'}
+                    title={panelOpen ? 'Hide panel — give the guide the whole page' : 'Show the create & contents panel'}
+                  >
+                    {panelOpen ? <PanelLeftClose className="size-4" strokeWidth={1.75} /> : <PanelLeftOpen className="size-4" strokeWidth={1.75} />}
+                  </button>
                   <span className="text-[12px] text-muted">
                     {label(active)} · {date(active.created_at)}
                   </span>
@@ -227,19 +257,51 @@ export default function Guide() {
             {editing !== null ? (
               <textarea className="h-[72vh] w-full resize-none bg-transparent p-8 font-mono text-[13px] leading-relaxed outline-none" value={editing} onChange={(e) => setEditing(e.target.value)} />
             ) : (
-              <div className="prose-doc mx-auto max-w-[68ch] px-6 py-10 md:px-12">
-                <Md
-                  components={{
-                    h2: ({ children }) => (
-                      <h2 id={slug(text(children))} className="scroll-mt-6">
-                        {children}
-                      </h2>
-                    ),
-                  }}
-                >
-                  {active.content}
-                </Md>
-              </div>
+              /* On screen this table renders as plain blocks; in print its header/footer
+                 groups repeat on every page, giving each sheet a top & bottom margin
+                 (the real @page vertical margin is 0 to kill the browser's URL header). */
+              <table role="presentation" className="print-frame w-full">
+                <thead>
+                  <tr>
+                    <td>
+                      <div aria-hidden className="print-frame-gap" />
+                    </td>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>
+                      <div className="prose-doc mx-auto max-w-[68ch] px-6 py-10 md:px-12">
+                        {/* A small mark of origin on the exported PDF — nothing else. */}
+                        <div className="print-only" aria-hidden>
+                          <span className="mb-8 flex items-center gap-2" style={{ color: '#000' }}>
+                            <LogoMark className="h-[16px] w-auto" />
+                            <span className="font-serif text-[15px] tracking-[-0.01em]">Lumen</span>
+                          </span>
+                        </div>
+                        <Md
+                          components={{
+                            h2: ({ children }) => (
+                              <h2 id={slug(text(children))} className="scroll-mt-6">
+                                {children}
+                              </h2>
+                            ),
+                          }}
+                        >
+                          {active.content}
+                        </Md>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td>
+                      <div aria-hidden className="print-frame-gap" />
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
             )}
           </article>
         )}
