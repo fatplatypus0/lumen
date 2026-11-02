@@ -60,7 +60,7 @@ export function publicQuestion(q: QuestionRow, conceptName?: string | null) {
 // ---------------------------------------------------------------- scheduler
 export interface DrillOptions {
   materialId?: number | null;
-  mode?: 'all' | 'mistakes' | 'new';
+  mode?: 'all' | 'mistakes' | 'new' | 'cram';
   difficulty?: 'mixed' | 'easy' | 'medium' | 'hard';
   conceptId?: number | null;
   exclude?: number[];
@@ -80,6 +80,11 @@ export function nextQuestion(deckId: number, o: DrillOptions) {
   }
   if (o.mode === 'mistakes') where.push('q.last_result = 0');
   if (o.mode === 'new') where.push('q.times_seen = 0');
+  if (o.mode === 'cram') {
+    // Exam day: no new material, and only instantly-gradable types for rapid-fire review.
+    where.push('q.times_seen > 0');
+    where.push("q.type <> 'short'");
+  }
   const all = db
     .prepare(
       `SELECT q.*, c.theta AS c_theta, c.attempts AS c_attempts, c.importance AS c_importance, c.stability AS c_stability, c.last_correct AS c_last_correct
@@ -96,7 +101,7 @@ export function nextQuestion(deckId: number, o: DrillOptions) {
 
   const unseen = all.filter((q) => q.times_seen === 0).length;
   let toppingUp = false;
-  if (o.mode !== 'mistakes' && all.length > 0 && unseen < 4) {
+  if (o.mode !== 'mistakes' && o.mode !== 'cram' && all.length > 0 && unseen < 4) {
     toppingUp = topUpQuestions(deckId, o.materialId ?? null, o.conceptId ? [o.conceptId] : []);
   }
 
@@ -107,7 +112,9 @@ export function nextQuestion(deckId: number, o: DrillOptions) {
   const nowMs = Date.now();
   for (const q of pool) {
     const retention = (q.c_attempts ?? 0) > 0 ? conceptRetention(q.c_last_correct, q.c_stability ?? 0, nowMs) : undefined;
-    const s = scoreCandidate(q, minutesSince(q.last_seen), o.lastConceptId, Math.random, retention);
+    // Exam day: weakest retention first, previous misses next, light shuffle, don't repeat a concept.
+    const cramScore = () => (1 - (retention ?? 0.6)) * 3 + (q.last_result === 0 ? 1 : 0) + (q.concept_id && q.concept_id === o.lastConceptId ? -0.6 : 0) + Math.random() * 0.25;
+    const s = o.mode === 'cram' ? cramScore() : scoreCandidate(q, minutesSince(q.last_seen), o.lastConceptId, Math.random, retention);
     if (s > bestScore) {
       bestScore = s;
       best = q;

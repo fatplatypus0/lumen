@@ -1,7 +1,7 @@
 import { Rich } from '../../components/Rich';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, Flame, X } from 'lucide-react';
+import { Check, Flame, X, Zap } from 'lucide-react';
 import { api, isBusy, pct } from '../../api';
 import { paths } from '../../paths';
 import { Info, Meter, Status, btn, stageTone } from '../../components/ui';
@@ -67,6 +67,19 @@ export default function Overview() {
           <span className="text-ink-2">{errors.map((m) => `${m.name}: ${m.error}`).join(' · ')}</span>{' '}
           <Link to={paths.sources(id)} className="link">
             Manage sources
+          </Link>
+        </div>
+      )}
+      {/* the final 48 hours get their own door: weakest material, rapid-fire, nothing new */}
+      {daysLeft !== null && daysLeft >= 0 && daysLeft <= 2 && s.questions.seen > 0 && (
+        <div className="mb-8 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-mark-strong/50 bg-mark/25 px-5 py-4">
+          <Zap aria-hidden className="size-5 shrink-0 text-ink" strokeWidth={2} />
+          <div className="min-w-0 flex-1">
+            <div className="text-[15px] font-semibold text-ink">{daysLeft === 0 ? 'Exam day is here.' : `Exam in ${daysLeft} day${daysLeft === 1 ? '' : 's'}.`}</div>
+            <p className="mt-0.5 text-[12.5px] text-ink-2">Switch to exam-day mode — your weakest material first, rapid-fire, nothing new.</p>
+          </div>
+          <Link to={paths.practice(id, { mode: 'cram' })} className={btn('primary', 'md')}>
+            Exam-day mode
           </Link>
         </div>
       )}

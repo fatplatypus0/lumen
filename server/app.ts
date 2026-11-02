@@ -50,6 +50,7 @@ import {
 } from './savant.ts';
 import { offlineGuide, offlineSummary } from './heuristic.ts';
 import { allCards, createTest, deckStats, dueCards, getTest, listTests, nextQuestion, overrideAttempt, questionHistory, reviewCard, submitAnswer, submitTest, undoReview } from './study.ts';
+import { searchAll } from './search.ts';
 import { deckInsights } from './insights.ts';
 import { createEmptyCard } from 'ts-fsrs';
 import type { PageText } from './types.ts';
@@ -694,6 +695,13 @@ app.delete(
     await deleteFile(m.file_name);
     return { ok: true };
   }),
+);
+
+// ------------------------------------------------------------------ full-text search
+// FTS5 over pages, cards, questions, concepts and guides (see db.ts migration 5).
+app.get(
+  '/api/search',
+  h((req) => ({ results: searchAll(String(req.query.q ?? ''), 20) })),
 );
 
 // ------------------------------------------------------------------ adaptive drill

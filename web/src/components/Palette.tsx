@@ -12,7 +12,40 @@ import { api, type DeckSummary } from '../api';
 import { paths } from '../paths';
 import { Modal } from './ui';
 
-type Item = { key: string; label: string; hint: string; to: string };
+type Item = { key: string; label: string; hint: string; to: string; snippet?: string };
+
+// ---------------------------------------------------------------- content search
+/** A full-text hit from /api/search. Matches are wrapped in \u0001…\u0002 markers. */
+type Hit = { kind: 'page' | 'card' | 'question' | 'concept' | 'guide'; ref: string; deckId: number; deckTitle: string; title: string; snippet: string };
+
+const KIND_LABEL: Record<Hit['kind'], string> = { page: 'Page', card: 'Flashcard', question: 'Question', concept: 'Concept', guide: 'Guide' };
+
+function hitPath(h: Hit): string {
+  if (h.kind === 'page') {
+    const [mid, page] = h.ref.split(':');
+    return paths.file(h.deckId, Number(mid), { page: Number(page) });
+  }
+  if (h.kind === 'card') return paths.cards(h.deckId);
+  if (h.kind === 'question') return paths.practice(h.deckId);
+  if (h.kind === 'guide') return paths.guide(h.deckId);
+  return paths.deck(h.deckId);
+}
+
+/** Render snippet text, turning \u0001…\u0002 marker pairs into highlighter <mark>s. */
+function marked(s: string) {
+  if (!s.includes('\u0001')) return s;
+  return s.split('\u0001').flatMap((part, i) => {
+    if (i === 0) return [part];
+    const end = part.indexOf('\u0002');
+    if (end === -1) return [part];
+    return [
+      <mark key={i} className="rounded-[2px] bg-mark px-px text-ink">
+        {part.slice(0, end)}
+      </mark>,
+      part.slice(end + 1),
+    ];
+  });
+}
 
 const typing = (e: KeyboardEvent) => ['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement)?.tagName);
 
@@ -53,6 +86,26 @@ export function CommandPalette() {
       .catch(() => {});
   }, [open]);
 
+  // Full-text content search, debounced; a sequence counter drops stale responses.
+  const [hits, setHits] = useState<Hit[]>([]);
+  const seq = useRef(0);
+  useEffect(() => {
+    const q = query.trim();
+    if (!open || q.length < 2) {
+      setHits([]);
+      return;
+    }
+    const mine = ++seq.current;
+    const t = setTimeout(() => {
+      api<{ results: Hit[] }>(`/search?q=${encodeURIComponent(q)}`)
+        .then((r) => {
+          if (seq.current === mine) setHits(r.results);
+        })
+        .catch(() => {});
+    }, 180);
+    return () => clearTimeout(t);
+  }, [open, query]);
+
   const items = useMemo<Item[]>(() => {
     const deckId = /^\/deck\/(\d+)/.exec(loc.pathname)?.[1];
     const here: Item[] = deckId
@@ -77,8 +130,16 @@ export function CommandPalette() {
     ];
     const all = [...here, ...deckItems, ...actions];
     const q = query.trim().toLowerCase();
-    return q ? all.filter((i) => i.label.toLowerCase().includes(q)) : all;
-  }, [decks, query, loc.pathname]);
+    const navItems = q ? all.filter((i) => i.label.toLowerCase().includes(q)) : all;
+    const content: Item[] = hits.map((h) => ({
+      key: `hit-${h.kind}-${h.ref}`,
+      label: h.title,
+      hint: `${KIND_LABEL[h.kind]} · ${h.deckTitle}`,
+      to: hitPath(h),
+      snippet: h.snippet,
+    }));
+    return [...navItems, ...content];
+  }, [decks, query, loc.pathname, hits]);
 
   const go = useCallback(
     (item: Item | undefined) => {
@@ -124,7 +185,7 @@ export function CommandPalette() {
               }
               if (e.key === 'Enter') go(items[sel]);
             }}
-            placeholder="Jump to a deck, tab or action…"
+            placeholder="Search your pages, cards, questions — or jump anywhere…"
             aria-label="Search decks and actions"
             className="h-12 w-full bg-transparent text-[14px] outline-none placeholder:text-faint"
           />
@@ -143,7 +204,10 @@ export function CommandPalette() {
                 onMouseMove={() => setSel(i)}
                 className={`flex w-full items-center justify-between gap-4 rounded-lg px-3 py-2 text-left text-[13.5px] ${i === sel ? 'bg-sunk text-ink' : 'text-ink-2'}`}
               >
-                <span className="min-w-0 truncate">{item.label}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">{marked(item.label)}</span>
+                  {item.snippet && <span className="mt-0.5 block truncate text-[12px] text-muted">{marked(item.snippet)}</span>}
+                </span>
                 <span className="shrink-0 text-[11.5px] uppercase tracking-wide text-faint">{item.hint}</span>
               </button>
             ))

@@ -1,7 +1,7 @@
 import { Rich } from '../../components/Rich';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { X, CircleCheck, FileQuestion, SlidersHorizontal } from 'lucide-react';
+import { X, CircleCheck, FileQuestion, SlidersHorizontal, Zap } from 'lucide-react';
 import { api, isBusy, pct, type Question, type Response, type Reveal } from '../../api';
 import { paths } from '../../paths';
 import { Button, Empty, Indeterminate, Loading, Segmented, Select, btn, useToast, askText } from '../../components/ui';
@@ -9,7 +9,7 @@ import { QuestionView, isAnswered } from '../../components/QuestionView';
 import { useDeck, useScopeOptions } from './DeckLayout';
 import { useCountUp } from '../../motion';
 
-type Mode = 'all' | 'new' | 'mistakes';
+type Mode = 'all' | 'new' | 'mistakes' | 'cram';
 type Difficulty = 'mixed' | 'easy' | 'medium' | 'hard';
 type Pool = { total: number; unseen: number; toppingUp: boolean };
 
@@ -23,7 +23,7 @@ export default function Practice() {
   // ?mode=mistakes etc. lets Overview deep-link straight into "clear your error log"
   const [mode, setMode] = useState<Mode>(() => {
     const m = params.get('mode');
-    return m === 'mistakes' || m === 'new' ? m : 'all';
+    return m === 'mistakes' || m === 'new' || m === 'cram' ? m : 'all';
   });
   const [difficulty, setDifficulty] = useState<Difficulty>('mixed');
   const [showFilters, setShowFilters] = useState(() => Number(params.get('file')) > 0);
@@ -177,6 +177,9 @@ export default function Practice() {
   const concept = conceptId ? deck.stats.concepts.find((c) => c.id === conceptId) : null;
   const seen = pool ? pool.total - pool.unseen : 0;
   const filtersActive = materialId !== 0 || difficulty !== 'mixed';
+  // The "Exam day" mode only surfaces when the exam is actually close (or it's already active).
+  const examDays = deck.exam_date ? Math.ceil((new Date(deck.exam_date + 'T23:59:59').getTime() - Date.now()) / 86400000) : null;
+  const examSoon = examDays !== null && examDays >= 0 && examDays <= 3;
 
   return (
     <div>
@@ -191,6 +194,7 @@ export default function Practice() {
               { value: 'all', label: 'Adaptive' },
               { value: 'new', label: 'Unseen' },
               { value: 'mistakes', label: 'Mistakes' },
+              ...(examSoon || mode === 'cram' ? [{ value: 'cram' as const, label: 'Exam day' }] : []),
             ]}
           />
           <button
@@ -266,6 +270,16 @@ export default function Practice() {
         )}
       </div>
 
+      {mode === 'cram' && (
+        <div className="border-b border-mark-strong/40 bg-mark/30">
+          <p className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-1.5 px-5 py-2 text-[12.5px] text-ink md:px-8">
+            <Zap aria-hidden className="size-3.5 shrink-0" strokeWidth={2} />
+            <b>Exam-day mode</b> — your weakest material first, rapid-fire, nothing new.
+            {examDays !== null && examDays >= 0 && <span className="text-ink-2">{examDays === 0 ? 'The exam is today.' : `${examDays} day${examDays === 1 ? '' : 's'} to go.`}</span>}
+          </p>
+        </div>
+      )}
+
       <div className="mx-auto max-w-[720px] px-5 pb-24 pt-10">
         {summary ? (
           <SessionSummary
@@ -293,6 +307,10 @@ export default function Practice() {
               <p className="mt-2 text-[13.5px] text-muted">This usually takes a few seconds. The first question will appear here automatically.</p>
               <Indeterminate className="mx-auto mt-6 max-w-48" />
             </div>
+          ) : mode === 'cram' ? (
+            <Empty icon={<Zap />} title="Nothing to cram yet" action={<Button onClick={() => setMode('all')}>Back to adaptive practice</Button>}>
+              Exam-day mode only replays questions you’ve already practiced — answer some in adaptive mode first, then come back.
+            </Empty>
           ) : mode === 'mistakes' ? (
             <Empty icon={<CircleCheck />} title="No mistakes to review" action={<Button onClick={() => setMode('all')}>Back to adaptive practice</Button>}>
               Every question you missed has since been answered correctly.
