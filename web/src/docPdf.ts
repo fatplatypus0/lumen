@@ -4,30 +4,43 @@
  * lines mid-glyph inside table-based print frames), so the Guide export draws
  * its own pages: every `##` section starts on a fresh sheet, list items and
  * code lines never split mid-line, and the only chrome is a small Lumen mark
- * on the first page. Pure module — no DOM — so it unit-tests in Node.
+ * on the first page.
+ *
+ * The typography mirrors the app's reading view (`.prose-doc`, 1px = 0.75pt):
+ * Newsreader 13.1pt body on a 22.3pt line, semibold runs in full ink, 18pt
+ * section headings over a hairline rule, uppercase Inter crossheads, faint
+ * list markers, amber quote bars. Pass the real font bytes via `opts.fonts`
+ * (see docFonts.ts); without them it falls back to the built-in Times family.
+ * Pure module — no DOM — so it unit-tests in Node.
  */
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { normalizeMath, segments } from './math-text';
 
-// ------------------------------------------------------------------ page geometry
+// ------------------------------------------------------------------ page geometry (from the print stylesheet)
 
 const PAGE_W = 612; // US Letter, points
 const PAGE_H = 792;
-const MARGIN_X = 70;
+const WIDTH = 464; // measured from the browser-print export: 463.5pt column
+const MARGIN_X = (PAGE_W - WIDTH) / 2;
 const MARGIN_TOP = 64;
-const MARGIN_BOTTOM = 64;
-const WIDTH = PAGE_W - MARGIN_X * 2;
+const MARGIN_BOTTOM = 70;
 
-const INK = rgb(0.08, 0.08, 0.08);
-const MUTED = rgb(0.4, 0.4, 0.4);
-const LINE = rgb(0.85, 0.85, 0.85);
-const CODE_BG = rgb(0.955, 0.955, 0.945);
+const INK = rgb(0, 0, 0); // headings & strong runs
+const INK2 = rgb(0.133, 0.133, 0.133); // body — #222, as the print stylesheet sets it
+const MUTED = rgb(0.333, 0.333, 0.333); // #555
+const LINE = rgb(0.867, 0.867, 0.867); // #ddd
+const FAINT = rgb(0.631, 0.616, 0.576); // #a19d93 — the app's warm list-marker tone
+const SUNK = rgb(0.937, 0.929, 0.906); // #efede7 — warm code background
+const AMBER = rgb(0.941, 0.773, 0.235); // #f0c53c — blockquote bar
+
+const BODY = 13.1; // 17.5px
+const BODY_LH = 22.3; // leading 1.7
 
 // ------------------------------------------------------------------ inline markdown → styled spans
 
 export type Span = { text: string; bold?: boolean; italic?: boolean; code?: boolean };
 
-const INLINE = /(`+)(.+?)\1|\*\*\*(.+?)\*\*\*|\*\*(.+?)\*\*|\*([^*\n]+)\*|___(.+?)___|__(.+?)__|(?<![a-zA-Z0-9])_([^_\n]+)_(?![a-zA-Z0-9])|~~(.+?)~~|!\[([^\]]*)\]\([^)]*\)|\[([^\]]+)\]\(([^)]*)\)/g;
+const INLINE = /(`+)(.+?)\1|\*\*\*(.+?)\*\*\*|\*\*(.+?)\*\*|\*([^*\n]+)\*|___(.+?)___|__(.+?)__|(?<![a-zA-Z0-9])_([^_\n]+)_(?![a-zA-Z0-9])|~~(.+?)~~|!\[([^\]]*)\]\([^)]*\)|\[([^\]]+)\]\(([^)]*)\)/;
 
 function inlineSpans(src: string, base: { bold?: boolean; italic?: boolean } = {}): Span[] {
   const out: Span[] = [];
@@ -186,7 +199,7 @@ export function parseBlocks(md: string): Block[] {
   return blocks;
 }
 
-// ------------------------------------------------------------------ WinAnsi sanitising
+// ------------------------------------------------------------------ charset sanitising
 
 const CHAR_MAP: Record<string, string> = {
   '\u2212': '-',
@@ -228,7 +241,6 @@ const CHAR_MAP: Record<string, string> = {
   '\u2713': '[x]',
   '\u2714': '[x]',
   '\u2717': '[ ]',
-  '\u2022': '\u2022',
   '\u25e6': '-',
   '\u2023': '-',
   '\u00a0': ' ',
@@ -245,7 +257,6 @@ const CHAR_MAP: Record<string, string> = {
   '\u2083': '3',
   '\u2084': '4',
   '\u2070': '0',
-  '\u00b9': '\u00b9',
   '\u2074': '4',
   '\u2075': '5',
   '\u2076': '6',
@@ -271,9 +282,29 @@ function makeSanitizer(charset: Set<number>): (s: string) => string {
 
 // ------------------------------------------------------------------ layout
 
-type Run = { text: string; font: PDFFont; size: number; color?: ReturnType<typeof rgb> };
+type Style = { font: PDFFont; size: number; color?: ReturnType<typeof rgb>; bg?: boolean };
+type Run = Style & { text: string };
 
-function wrapSpans(spans: Span[], pick: (s: Span) => { font: PDFFont; size: number }, width: number): Run[][] {
+/** Some fonts carry glyphs the engine cannot lay out (e.g. broken ligature
+ * tables crashing on "->"). Measuring char-by-char skips the ligature lookup,
+ * so a bad glyph can never take the whole export down. */
+function widthOf(font: PDFFont, text: string, size: number): number {
+  try {
+    return font.widthOfTextAtSize(text, size);
+  } catch {
+    let w = 0;
+    for (const ch of text) {
+      try {
+        w += font.widthOfTextAtSize(ch, size);
+      } catch {
+        w += size * 0.55;
+      }
+    }
+    return w;
+  }
+}
+
+function wrapSpans(spans: Span[], pick: (s: Span) => Style, width: number): Run[][] {
   const lines: Run[][] = [];
   let line: Run[] = [];
   let used = 0;
@@ -283,14 +314,15 @@ function wrapSpans(spans: Span[], pick: (s: Span) => { font: PDFFont; size: numb
     used = 0;
   };
   for (const span of spans) {
-    const { font, size } = pick(span);
+    const style = pick(span);
+    const { font, size } = style;
     for (const word of span.text.split(/(\s+)/)) {
       if (!word) continue;
-      let w = font.widthOfTextAtSize(word, size);
+      let w = widthOf(font, word, size);
       if (/^\s+$/.test(word)) {
         if (line.length) {
-          line.push({ text: ' ', font, size });
-          used += font.widthOfTextAtSize(' ', size);
+          line.push({ ...style, text: ' ', bg: false });
+          used += widthOf(font, ' ', size);
         }
         continue;
       }
@@ -299,41 +331,105 @@ function wrapSpans(spans: Span[], pick: (s: Span) => { font: PDFFont; size: numb
       let rest = word;
       while (w > width && rest.length > 1) {
         let cut = rest.length - 1;
-        while (cut > 1 && font.widthOfTextAtSize(rest.slice(0, cut), size) > width) cut--;
-        lines.push([{ text: rest.slice(0, cut), font, size }]);
+        while (cut > 1 && widthOf(font, rest.slice(0, cut), size) > width) cut--;
+        lines.push([{ ...style, text: rest.slice(0, cut) }]);
         rest = rest.slice(cut);
-        w = font.widthOfTextAtSize(rest, size);
+        w = widthOf(font, rest, size);
       }
-      line.push({ text: rest, font, size });
+      line.push({ ...style, text: rest });
       used += w;
     }
   }
   // drop a trailing space run
-  const lastLine = line;
-  while (lastLine.length && lastLine[lastLine.length - 1].text === ' ') lastLine.pop();
+  while (line.length && line[line.length - 1].text === ' ') line.pop();
   push();
   return lines;
 }
 
+// ------------------------------------------------------------------ fonts
+
+/** Raw font bytes for the app's reading typography (Newsreader/Inter/JetBrains Mono). */
+export type DocFontBytes = {
+  serif: Uint8Array;
+  serifItalic: Uint8Array;
+  serifSemi: Uint8Array;
+  serifSemiItalic: Uint8Array;
+  serifMedium: Uint8Array;
+  sans: Uint8Array;
+  sansSemi: Uint8Array;
+  mono: Uint8Array;
+};
+
+type FontSet = {
+  body: PDFFont; // regular body serif
+  italic: PDFFont;
+  semi: PDFFont; // strong runs & bold headings
+  semiItalic: PDFFont;
+  medium: PDFFont; // h1/h2 — the app's 450–500 weight
+  sans: PDFFont; // tables
+  sansSemi: PDFFont; // crossheads (h3), table headers
+  mono: PDFFont;
+};
+
+async function embedFonts(doc: PDFDocument, bytes?: DocFontBytes): Promise<FontSet> {
+  if (bytes) {
+    try {
+      const fontkit = (await import('@pdf-lib/fontkit')).default;
+      doc.registerFontkit(fontkit);
+      const embed = (b: Uint8Array) => doc.embedFont(b, { subset: true });
+      // Inter & JetBrains Mono build letters from composite glyphs, which the
+      // subsetter mangles (dropped glyphs in pdf.js) — embed those two whole.
+      const embedWhole = (b: Uint8Array) => doc.embedFont(b, { subset: false });
+      const [body, italic, semi, semiItalic, medium, sans, sansSemi, mono] = await Promise.all([
+        embed(bytes.serif),
+        embed(bytes.serifItalic),
+        embed(bytes.serifSemi),
+        embed(bytes.serifSemiItalic),
+        embed(bytes.serifMedium),
+        embedWhole(bytes.sans),
+        embedWhole(bytes.sansSemi),
+        embedWhole(bytes.mono),
+      ]);
+      return { body, italic, semi, semiItalic, medium, sans, sansSemi, mono };
+    } catch {
+      /* fall through to the standard family — a readable PDF beats a failed export */
+    }
+  }
+  const [body, italic, semi, semiItalic, sans, sansSemi, mono] = await Promise.all([
+    doc.embedFont(StandardFonts.TimesRoman),
+    doc.embedFont(StandardFonts.TimesRomanItalic),
+    doc.embedFont(StandardFonts.TimesRomanBold),
+    doc.embedFont(StandardFonts.TimesRomanBoldItalic),
+    doc.embedFont(StandardFonts.Helvetica),
+    doc.embedFont(StandardFonts.HelveticaBold),
+    doc.embedFont(StandardFonts.Courier),
+  ]);
+  return { body, italic, semi, semiItalic, medium: semi, sans, sansSemi, mono };
+}
+
 // ------------------------------------------------------------------ the generator
 
-export async function markdownToPdf(md: string, opts: { title?: string } = {}): Promise<Uint8Array> {
+export async function markdownToPdf(md: string, opts: { title?: string; fonts?: DocFontBytes } = {}): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   if (opts.title) doc.setTitle(opts.title);
   doc.setProducer('Lumen');
   doc.setCreator('Lumen');
 
-  const roman = await doc.embedFont(StandardFonts.TimesRoman);
-  const bold = await doc.embedFont(StandardFonts.TimesRomanBold);
-  const italic = await doc.embedFont(StandardFonts.TimesRomanItalic);
-  const boldItalic = await doc.embedFont(StandardFonts.TimesRomanBoldItalic);
-  const mono = await doc.embedFont(StandardFonts.Courier);
+  const F = await embedFonts(doc, opts.fonts);
 
-  const charset = new Set<number>(roman.getCharacterSet());
+  const charset = new Set<number>(F.body.getCharacterSet());
   const clean = makeSanitizer(charset);
   const sanitize = (spans: Span[]): Span[] => spans.map((s) => ({ ...s, text: clean(s.text) })).filter((s) => s.text.length > 0);
 
-  const bodyFont = (s: Span) => (s.code ? { font: mono, size: 9.5 } : { font: s.bold && s.italic ? boldItalic : s.bold ? bold : s.italic ? italic : roman, size: 11 });
+  /** Body text: strong runs step up to full ink, exactly like `.prose-doc strong`. */
+  const bodyFont = (s: Span): Style =>
+    s.code
+      ? { font: F.mono, size: 9.8, color: INK2, bg: true }
+      : {
+          font: s.bold && s.italic ? F.semiItalic : s.bold ? F.semi : s.italic ? F.italic : F.body,
+          size: BODY,
+          color: s.bold ? INK : INK2,
+        };
 
   let page: PDFPage = doc.addPage([PAGE_W, PAGE_H]);
   let y = PAGE_H - MARGIN_TOP;
@@ -351,7 +447,7 @@ export async function markdownToPdf(md: string, opts: { title?: string } = {}): 
 
   // --- the mark of origin: small logo + wordmark, first page only, nothing else
   {
-    const s = 15 / 102; // logo height ≈ 15pt
+    const s = 12 / 102; // logo height ≈ 12pt
     const top = y;
     for (const [rx, ry, rw, rh] of [
       [33, 0, 44, 6],
@@ -365,89 +461,135 @@ export async function markdownToPdf(md: string, opts: { title?: string } = {}): 
       page.drawRectangle({ x: MARGIN_X + rx * s, y: top - (ry + rh) * s, width: rw * s, height: rh * s, color: INK });
     }
     page.drawSvgPath('M23 38A10 10 0 1 1 13 28H97A10 10 0 1 1 87 38', { x: MARGIN_X, y: top, scale: s, borderWidth: 6 * s, borderColor: INK });
-    page.drawText('Lumen', { x: MARGIN_X + 110 * s + 7, y: top - 15 + 2.5, size: 13, font: roman, color: INK });
-    y -= 15 + 26;
+    page.drawText('Lumen', { x: MARGIN_X + 110 * s + 6, y: top - 12 + 2.2, size: 11, font: F.medium, color: INK });
+    y -= 12 + 30;
   }
 
-  const drawRuns = (runs: Run[], x: number, baseline: number) => {
+  const drawRuns = (runs: Run[], x: number, baseline: number, tracking = 0) => {
     let cx = x;
     for (const r of runs) {
-      // Courier sits taller than Times at the same size — nudge code runs onto the baseline
-      page.drawText(r.text, { x: cx, y: baseline, size: r.size, font: r.font, color: r.color ?? INK });
-      cx += r.font.widthOfTextAtSize(r.text, r.size);
+      if (r.bg && r.text.trim()) {
+        const w = widthOf(r.font, r.text, r.size);
+        page.drawRectangle({ x: cx - 1.5, y: baseline - 2.8, width: w + 3, height: r.size + 5.6, color: SUNK });
+      }
+      if (tracking === 0) {
+        try {
+          page.drawText(r.text, { x: cx, y: baseline, size: r.size, font: r.font, color: r.color ?? INK2 });
+          cx += widthOf(r.font, r.text, r.size);
+          continue;
+        } catch {
+          /* a glyph the font cannot lay out — fall through to per-char drawing,
+             which skips ligature lookups and drops only the one bad glyph */
+        }
+      }
+      for (const ch of r.text) {
+        try {
+          page.drawText(ch, { x: cx, y: baseline, size: r.size, font: r.font, color: r.color ?? INK2 });
+        } catch {
+          /* skip just this glyph */
+        }
+        cx += widthOf(r.font, ch, r.size) + tracking;
+      }
     }
   };
 
   /** Draw wrapped lines starting at the cursor, breaking pages between lines. */
-  const flowLines = (lines: Run[][], x: number, lh: number, firstLineExtraX = 0) => {
-    for (let i = 0; i < lines.length; i++) {
+  const flowLines = (lines: Run[][], x: number, lh: number, tracking = 0) => {
+    for (const runs of lines) {
       need(lh);
       y -= lh;
-      drawRuns(lines[i], i === 0 ? x + firstLineExtraX : x, y);
+      drawRuns(runs, x, y, tracking);
     }
   };
 
   const blocks = parseBlocks(md);
-  const H_SIZE = { 1: 20, 2: 15.5, 3: 12.5, 4: 11 } as const;
-  const H_BEFORE = { 1: 6, 2: 18, 3: 14, 4: 10 } as const;
-  const H_AFTER = { 1: 10, 2: 9, 3: 6, 4: 4 } as const;
-  const LH = 15.5; // body leading
 
   for (let bi = 0; bi < blocks.length; bi++) {
     const b = blocks[bi];
     switch (b.t) {
       case 'h': {
-        const size = H_SIZE[b.level];
-        const lh = size * 1.3;
         // every major section opens on a fresh sheet (a lone title above doesn't count)
         if (b.level === 2 && blocksOnPage.length && !(blocksOnPage.length === 1 && blocksOnPage[0] === 'h')) {
           newPage();
         }
-        const spans = sanitize(b.spans).map((s) => ({ ...s, bold: true, italic: b.level === 4 ? true : s.italic }));
-        const lines = wrapSpans(spans, (s) => ({ font: s.italic ? boldItalic : bold, size }), WIDTH);
-        if (blocksOnPage.length) y -= H_BEFORE[b.level];
-        need(lines.length * lh + 2.5 * LH); // keep the heading with its first lines
-        flowLines(lines, MARGIN_X, lh);
-        if (b.level <= 2) {
-          y -= 7;
-          need(1);
-          page.drawLine({ start: { x: MARGIN_X, y }, end: { x: MARGIN_X + WIDTH, y }, thickness: 0.7, color: LINE });
+        const spans = sanitize(b.spans);
+        if (b.level === 1) {
+          // .prose-doc h1 — 34px/25.5pt, weight 450, full ink
+          const lines = wrapSpans(
+            spans.map((s) => ({ ...s, bold: false })),
+            (s) => ({ font: s.italic ? F.semiItalic : F.medium, size: 25.5, color: INK }),
+            WIDTH,
+          );
+          if (blocksOnPage.length) y -= 8;
+          need(lines.length * 31 + 2 * BODY_LH);
+          flowLines(lines, MARGIN_X, 31, -0.3);
+          y -= 18; // mb-6
+        } else if (b.level === 2) {
+          // .prose-doc h2 — 24px/18pt medium over a hairline rule
+          const lines = wrapSpans(
+            spans.map((s) => ({ ...s, bold: false })),
+            (s) => ({ font: s.italic ? F.semiItalic : F.medium, size: 18, color: INK }),
+            WIDTH,
+          );
+          if (blocksOnPage.length) y -= 30; // mt-10
+          need(lines.length * 24 + 6 + 2 * BODY_LH);
+          flowLines(lines, MARGIN_X, 24);
+          y -= 6; // pb-2
+          page.drawLine({ start: { x: MARGIN_X, y }, end: { x: MARGIN_X + WIDTH, y }, thickness: 0.8, color: LINE });
+          y -= 9; // mb-3
+        } else if (b.level === 3) {
+          // .prose-doc h3 — uppercase Inter crosshead, letterspaced
+          const lines = wrapSpans(
+            spans.map((s) => ({ ...s, text: s.text.toUpperCase() })),
+            () => ({ font: F.sansSemi, size: 10.5, color: INK }),
+            WIDTH - 20,
+          );
+          if (blocksOnPage.length) y -= 21; // mt-7
+          need(lines.length * 15 + 2 * BODY_LH);
+          flowLines(lines, MARGIN_X, 15, 0.63);
+          y -= 6; // mb-2
+        } else {
+          const lines = wrapSpans(spans, (s) => ({ font: s.italic ? F.semiItalic : F.semi, size: BODY, color: INK }), WIDTH);
+          if (blocksOnPage.length) y -= 14;
+          need(lines.length * BODY_LH + 2 * BODY_LH);
+          flowLines(lines, MARGIN_X, BODY_LH);
+          y -= 4;
         }
-        y -= H_AFTER[b.level];
         break;
       }
       case 'p': {
         const lines = wrapSpans(sanitize(b.spans), bodyFont, WIDTH);
-        need(Math.min(lines.length, 2) * LH);
-        flowLines(lines, MARGIN_X, LH);
-        y -= 7;
+        need(Math.min(lines.length, 2) * BODY_LH);
+        flowLines(lines, MARGIN_X, BODY_LH);
+        y -= 10.5; // my-3.5
         break;
       }
       case 'li': {
-        const indent = 14 + b.depth * 16;
-        const markerText = clean(b.marker || (b.depth === 0 ? '\u2022' : '-'));
-        const hang = Math.max(15, roman.widthOfTextAtSize(markerText, 11) + 5);
-        const lines = wrapSpans(sanitize(b.spans), bodyFont, WIDTH - indent - hang);
-        const h = lines.length * LH;
+        const textX = MARGIN_X + 18 * (b.depth + 1); // pl-6 per level
+        const markerText = clean(b.marker || '\u2022');
+        const lines = wrapSpans(sanitize(b.spans), bodyFont, WIDTH - (textX - MARGIN_X));
+        const h = lines.length * BODY_LH;
         // keep the whole item on one page when it can fit on one
         if (h > remaining() && h <= PAGE_H - MARGIN_TOP - MARGIN_BOTTOM) newPage();
-        need(LH);
-        y -= LH;
-        drawRuns([{ text: markerText, font: roman, size: 11 }], MARGIN_X + indent, y);
-        drawRuns(lines[0] ?? [], MARGIN_X + indent + hang, y);
+        need(BODY_LH);
+        y -= BODY_LH;
+        // faint marker, hung outside the text like the app's list-disc
+        const mw = b.marker ? widthOf(F.body, markerText, BODY) : 0;
+        drawRuns([{ text: markerText, font: F.body, size: BODY, color: FAINT }], b.marker ? textX - mw - 7 : textX - 13, y);
+        drawRuns(lines[0] ?? [], textX, y);
         for (let i = 1; i < lines.length; i++) {
-          need(LH);
-          y -= LH;
-          drawRuns(lines[i], MARGIN_X + indent + hang, y);
+          need(BODY_LH);
+          y -= BODY_LH;
+          drawRuns(lines[i], textX, y);
         }
         const next = blocks[bi + 1];
-        y -= next && next.t === 'li' ? 3.5 : 8;
+        y -= next && next.t === 'li' ? 6 : 10.5; // space-y-1.5 within, my-3.5 after
         break;
       }
       case 'code': {
-        const size = 9;
-        const lh = 12;
-        const pad = 8;
+        const size = 9.8;
+        const lh = 14.5;
+        const pad = 10;
         const lines = b.lines.map((l) => clean(l.replace(/\t/g, '    ')));
         let idx = 0;
         while (idx < lines.length) {
@@ -455,60 +597,72 @@ export async function markdownToPdf(md: string, opts: { title?: string } = {}): 
           const fit = Math.max(1, Math.min(lines.length - idx, Math.floor((remaining() - pad * 2) / lh)));
           const chunk = lines.slice(idx, idx + fit);
           const boxH = chunk.length * lh + pad * 2;
-          page.drawRectangle({ x: MARGIN_X, y: y - boxH, width: WIDTH, height: boxH, color: CODE_BG });
+          page.drawRectangle({ x: MARGIN_X, y: y - boxH, width: WIDTH, height: boxH, color: SUNK });
           let by = y - pad;
           for (const l of chunk) {
             by -= lh;
             let text = l;
-            while (text && mono.widthOfTextAtSize(text, size) > WIDTH - pad * 2) text = text.slice(0, -1);
-            if (text) page.drawText(text, { x: MARGIN_X + pad, y: by + 2, size, font: mono, color: INK });
+            while (text && widthOf(F.mono, text, size) > WIDTH - pad * 2) text = text.slice(0, -1);
+            if (text) drawRuns([{ text, font: F.mono, size, color: INK2 }], MARGIN_X + pad, by + 3);
           }
           y -= boxH;
           idx += fit;
           if (idx < lines.length) newPage();
         }
-        y -= 9;
+        y -= 10.5;
         break;
       }
       case 'quote': {
-        const inset = 16;
+        // .prose-doc blockquote — amber bar, italic, muted
+        const inset = 12; // pl-4
         const lines = wrapSpans(
           sanitize(b.spans).map((s) => ({ ...s, italic: true })),
-          bodyFont,
+          (s) => ({ font: s.bold ? F.semiItalic : F.italic, size: BODY, color: MUTED }),
           WIDTH - inset,
         );
-        need(Math.min(lines.length, 2) * LH);
+        y -= 4.5; // part of my-5, on top of the previous block's own margin
+        need(Math.min(lines.length, 2) * BODY_LH);
         const startY = y;
         const pageBefore = page;
-        flowLines(lines, MARGIN_X + inset, LH);
+        flowLines(lines, MARGIN_X + inset, BODY_LH);
         // the side bar only makes sense when the quote stayed on one page
-        if (page === pageBefore) page.drawLine({ start: { x: MARGIN_X + 3, y: startY - 3 }, end: { x: MARGIN_X + 3, y: y - 2 }, thickness: 2, color: LINE });
-        y -= 9;
+        if (page === pageBefore) page.drawRectangle({ x: MARGIN_X, y: y - 3.5, width: 1.5, height: startY - y - 1, color: AMBER });
+        y -= 15; // my-5
         break;
       }
       case 'table': {
-        const size = 9.5;
-        const lh = 12.5;
-        const padX = 6;
-        const padY = 5;
+        // .prose-doc table — Inter, uppercase headers, hairline rows
+        const size = 10.1;
+        const lh = 14.5;
+        const padX = 9;
+        const padY = 7;
         const cols = Math.max(...b.rows.map((r) => r.length));
+        const cellStyle = (s: Span, head: boolean): Style =>
+          s.code ? { font: F.mono, size: size - 0.8, color: INK2 } : head ? { font: F.sansSemi, size: 8.3, color: MUTED } : { font: s.bold ? F.sansSemi : F.sans, size, color: INK2 };
         const natural = Array.from({ length: cols }, (_, c) =>
           Math.max(
-            24,
-            ...b.rows.map((r) => {
+            30,
+            ...b.rows.map((r, ri) => {
               const spans = sanitize(r[c] ?? []);
-              return spans.reduce((a, s) => a + bodyFont(s).font.widthOfTextAtSize(s.text, size), 0) + padX * 2;
+              return (
+                spans.reduce((a, s) => {
+                  const st = cellStyle(s, ri === 0);
+                  return a + widthOf(st.font, ri === 0 ? s.text.toUpperCase() : s.text, st.size);
+                }, 0) +
+                padX * 2
+              );
             }),
           ),
         );
         const total = natural.reduce((a, v) => a + v, 0);
         const colW = natural.map((wd) => (total > WIDTH ? (wd / total) * WIDTH : wd + (WIDTH - total) / cols));
+        y -= 7.5; // part of my-6
         for (let ri = 0; ri < b.rows.length; ri++) {
           const isHead = ri === 0;
           const cellLines = colW.map((wd, c) =>
             wrapSpans(
-              sanitize(b.rows[ri][c] ?? []).map((s) => ({ ...s, bold: isHead || s.bold })),
-              (s) => ({ font: s.code ? mono : s.bold && s.italic ? boldItalic : s.bold ? bold : s.italic ? italic : roman, size: s.code ? size - 0.5 : size }),
+              sanitize(b.rows[ri][c] ?? []).map((s) => (isHead ? { ...s, text: s.text.toUpperCase() } : s)),
+              (s) => cellStyle(s, isHead),
               wd - padX * 2,
             ),
           );
@@ -519,21 +673,21 @@ export async function markdownToPdf(md: string, opts: { title?: string } = {}): 
             let cy = y - padY;
             for (const runs of cellLines[c]) {
               cy -= lh;
-              drawRuns(runs, cx + padX, cy);
+              drawRuns(runs, cx + padX, cy + 3, isHead ? 0.5 : 0);
             }
             cx += colW[c];
           }
           y -= rowH;
-          page.drawLine({ start: { x: MARGIN_X, y }, end: { x: MARGIN_X + WIDTH, y }, thickness: isHead ? 0.9 : 0.5, color: isHead ? MUTED : LINE });
+          page.drawLine({ start: { x: MARGIN_X, y }, end: { x: MARGIN_X + WIDTH, y }, thickness: isHead ? 1.2 : 0.6, color: isHead ? INK : LINE });
         }
-        y -= 10;
+        y -= 18; // my-6
         break;
       }
       case 'hr': {
-        need(14);
-        y -= 7;
-        page.drawLine({ start: { x: MARGIN_X, y }, end: { x: MARGIN_X + WIDTH, y }, thickness: 0.7, color: LINE });
-        y -= 7;
+        need(30);
+        y -= 15; // my-8-ish, shared with neighbours
+        page.drawLine({ start: { x: MARGIN_X, y }, end: { x: MARGIN_X + WIDTH, y }, thickness: 0.8, color: LINE });
+        y -= 15;
         break;
       }
     }

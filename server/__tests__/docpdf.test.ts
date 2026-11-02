@@ -1,8 +1,22 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
-import { markdownToPdf, parseBlocks } from '../../web/src/docPdf';
+import { markdownToPdf, parseBlocks, type DocFontBytes } from '../../web/src/docPdf';
 
 const pages = async (bytes: Uint8Array) => (await PDFDocument.load(bytes)).getPageCount();
+
+/** The same Newsreader/Inter/Roboto Mono bytes the web app ships. */
+const F = (p: string) => new Uint8Array(readFileSync(`node_modules/@expo-google-fonts/${p}`));
+const realFonts = (): DocFontBytes => ({
+  serif: F('newsreader/400Regular/Newsreader_400Regular.ttf'),
+  serifItalic: F('newsreader/400Regular_Italic/Newsreader_400Regular_Italic.ttf'),
+  serifSemi: F('newsreader/600SemiBold/Newsreader_600SemiBold.ttf'),
+  serifSemiItalic: F('newsreader/600SemiBold_Italic/Newsreader_600SemiBold_Italic.ttf'),
+  serifMedium: F('newsreader/500Medium/Newsreader_500Medium.ttf'),
+  sans: F('inter/400Regular/Inter_400Regular.ttf'),
+  sansSemi: F('inter/600SemiBold/Inter_600SemiBold.ttf'),
+  mono: F('roboto-mono/400Regular/RobotoMono_400Regular.ttf'),
+});
 
 describe('guide PDF export', () => {
   it('starts every ## section on its own page', async () => {
@@ -79,6 +93,25 @@ describe('guide PDF export', () => {
     expect(lis).toHaveLength(5);
     expect(lis.map((l) => (l.t === 'li' ? l.depth : -1))).toEqual([0, 1, 2, 0, 0]);
     expect(lis.map((l) => (l.t === 'li' ? l.marker : ''))).toEqual(['', '', '', '1.', '2.']);
+  });
+
+  it('embeds the app typography and still paginates per section', async () => {
+    const md =
+      '# Guide\n\nIntro with **bold**, *italic* and `inline code`.\n\n## One\n\n- bullet with **term**\n\n### Crosshead\n\ncontent\n\n## Two\n\n| Term | Def |\n| --- | --- |\n| IV | changes |';
+    const bytes = await markdownToPdf(md, { fonts: realFonts() });
+    expect(await pages(bytes)).toBe(3);
+  });
+
+  it('survives ligature sequences in code with embedded fonts (-> => != //)', async () => {
+    // JetBrains Mono's ligature table crashed the font engine on these; the
+    // exporter now uses Roboto Mono plus per-glyph fallbacks, so this must pass.
+    const md = '# C\n\nUse `a -> b` and `x != y`.\n\n```\nIV -> DV // => <= :: ...\n```';
+    await expect(markdownToPdf(md, { fonts: realFonts() })).resolves.toBeTruthy();
+  });
+
+  it('survives exotic Unicode with embedded fonts too', async () => {
+    const md = '# Σ\n\nα β γ → ⇒ ≤ ≥ ≠ √2 🎉 H₂O x² — µmol\n\n## S\n\n- π ≈ 3.14159';
+    await expect(markdownToPdf(md, { fonts: realFonts() })).resolves.toBeTruthy();
   });
 
   it('produces a valid PDF with a title set, even for empty content', async () => {

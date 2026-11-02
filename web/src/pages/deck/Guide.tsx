@@ -4,6 +4,7 @@ import { api, type Doc } from '../../api';
 import { Button, Empty, Loading, Menu, Segmented, Select, useToast, ask } from '../../components/ui';
 import { downloadBytes } from '../../pdf';
 import { markdownToPdf } from '../../docPdf';
+import { loadDocFonts } from '../../docFonts';
 import { useDeck, useScopeOptions } from './DeckLayout';
 import { MoreHorizontal, BookOpen, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { LogoMark } from '../../components/Layout';
@@ -241,7 +242,8 @@ export default function Guide() {
                            frame (Firefox especially). Drawing our own pages guarantees every
                            section starts on a fresh sheet and nothing is ever cut mid-line. */
                         try {
-                          const bytes = await markdownToPdf(active.content, { title: fileName(active).replace(/\.md$/, '') });
+                          const fonts = await loadDocFonts(); // the app's own Newsreader/Inter — null falls back to built-ins
+                          const bytes = await markdownToPdf(active.content, { title: fileName(active).replace(/\.md$/, ''), fonts: fonts ?? undefined });
                           downloadBytes(bytes, fileName(active).replace(/\.md$/, '.pdf'));
                         } catch (e) {
                           toast(e instanceof Error ? e.message : 'PDF export failed');
