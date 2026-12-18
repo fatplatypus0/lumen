@@ -1,0 +1,26 @@
+# Render Blueprint — free test hosting while the Vercel team is paused.
+# Create via dashboard.render.com → New → Blueprint, select this repo/branch.
+# Docs: DEPLOY.md → "While Vercel is paused: free test hosting on Render".
+services:
+  - type: web
+    name: lumen
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: '22'
+      # Prompted at blueprint creation. Strongly recommended: without it
+      # anyone with the public *.onrender.com URL can use the instance.
+      - key: LUMEN_PASSWORD
+        sync: false
+      # Optional but recommended for a *persistent* test instance: without
+      # these, the free instance's local SQLite/uploads are wiped whenever
+      # it spins down (15 min idle) or redeploys.
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
