@@ -1,7 +1,26 @@
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigationType } from 'react-router-dom';
-import { Plus, Scissors, Search, Settings as Gear } from 'lucide-react';
-import { api, session, type Settings } from '../api';
+import {
+  BookOpen,
+  BookOpenCheck,
+  CalendarCheck,
+  Crosshair,
+  FileQuestion,
+  Files,
+  Layers,
+  LayoutDashboard,
+  Library as LibraryIcon,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  Scissors,
+  Search,
+  Settings as Gear,
+  TrendingUp,
+  X,
+} from 'lucide-react';
+import { api, session, type DeckSummary, type Settings } from '../api';
 import { paths } from '../paths';
 import { Loading, btn } from './ui';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -87,16 +106,204 @@ function modelFamily(id: string): string {
   return tail.length > 14 ? `${tail.slice(0, 14)}…` : tail;
 }
 
+// ---------------------------------------------------------------- sidebar
+
+const DECK_SECTION_LABELS: Record<string, string> = {
+  savant: 'Savant',
+  practice: 'Practice',
+  cards: 'Flashcards',
+  tests: 'Tests',
+  insights: 'Insights',
+  guide: 'Guide',
+  sources: 'Sources',
+};
+
+function SideItem({
+  to,
+  label,
+  icon: Icon,
+  badge,
+  end = false,
+  forceActive = false,
+  collapsed,
+  onNavigate,
+}: {
+  to: string;
+  label: string;
+  icon: typeof CalendarCheck;
+  badge?: number;
+  end?: boolean;
+  forceActive?: boolean;
+  collapsed: boolean;
+  onNavigate?: () => void;
+}) {
+  const showBadge = !!badge;
+  return (
+    <NavLink
+      to={to}
+      end={end}
+      onClick={onNavigate}
+      aria-label={collapsed ? `${label}${showBadge ? ` (${badge} waiting)` : ''}` : undefined}
+      title={collapsed ? label : undefined}
+      className={({ isActive }) => {
+        const active = isActive || forceActive;
+        return `relative flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] font-medium transition ${
+          active ? 'bg-sunk text-ink shadow-xs' : 'text-muted hover:bg-sunk/70 hover:text-ink'
+        } ${collapsed ? 'justify-center px-0' : ''}`;
+      }}
+    >
+      {({ isActive }) => (
+        <>
+          {(isActive || forceActive) && <span aria-hidden className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-full bg-mark-strong" />}
+          <span className="relative shrink-0">
+            <Icon className="size-4" strokeWidth={1.75} aria-hidden />
+            {collapsed && showBadge && <span aria-hidden className="absolute -right-1.5 -top-1.5 size-2 rounded-full bg-mark-strong ring-2 ring-surface" />}
+          </span>
+          {!collapsed && <span className="min-w-0 flex-1 truncate">{label}</span>}
+          {!collapsed && showBadge && <span className="num ml-auto rounded bg-mark px-1.5 text-[11px] font-semibold text-ink">{badge}</span>}
+        </>
+      )}
+    </NavLink>
+  );
+}
+
+/** Sidebar contents, shared by the desktop rail and the mobile drawer. */
+function SidebarContent({
+  collapsed,
+  deckId,
+  deckSummary,
+  settings,
+  onNavigate,
+  onToggleCollapse,
+  onClose,
+}: {
+  collapsed: boolean;
+  deckId: number | null;
+  deckSummary: DeckSummary | null;
+  settings: Settings | null;
+  onNavigate?: () => void;
+  onToggleCollapse?: () => void;
+  onClose?: () => void;
+}) {
+  const inDeck = deckId !== null;
+  const sections =
+    deckId !== null
+      ? [
+          { to: paths.deck(deckId), label: 'Overview', icon: LayoutDashboard, end: true },
+          { to: paths.savant(deckId), label: 'Savant', icon: BookOpenCheck, badge: deckSummary?.savantDue ?? 0 },
+          { to: paths.practice(deckId), label: 'Practice', icon: Crosshair },
+          { to: paths.cards(deckId), label: 'Flashcards', icon: Layers, badge: deckSummary?.cardsDue ?? 0 },
+          { to: paths.tests(deckId), label: 'Tests', icon: FileQuestion },
+          { to: paths.insights(deckId), label: 'Insights', icon: TrendingUp },
+          { to: paths.guide(deckId), label: 'Guide', icon: BookOpen },
+          { to: paths.sources(deckId), label: 'Sources', icon: Files, badge: deckSummary?.files ?? 0 },
+        ]
+      : [];
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className={`flex h-12 shrink-0 items-center border-b border-line ${collapsed ? 'justify-center px-2' : 'px-4'}`}>
+        <Link to={paths.today()} aria-label="Lumen home" onClick={onNavigate} className={`flex min-w-0 items-center gap-2 text-ink ${collapsed ? '' : 'flex-1'}`}>
+          <LogoMark className="h-[22px] w-auto shrink-0" />
+          {!collapsed && <span className="truncate font-serif text-[20px] font-medium tracking-[-0.01em]">Lumen</span>}
+        </Link>
+        {onClose && (
+          <button type="button" onClick={onClose} aria-label="Close menu" className="shrink-0 rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink">
+            <X className="size-4" strokeWidth={1.75} />
+          </button>
+        )}
+      </div>
+
+      <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2.5 py-3" aria-label="Main">
+        <SideItem to={paths.today()} label="Today" icon={CalendarCheck} end collapsed={collapsed} onNavigate={onNavigate} />
+        <SideItem to={paths.library()} label="Library" icon={LibraryIcon} forceActive={inDeck} collapsed={collapsed} onNavigate={onNavigate} />
+        <div className={collapsed ? 'px-1 py-1.5' : 'px-0.5 py-1.5'}>
+          <Link
+            to={paths.newDeck()}
+            onClick={onNavigate}
+            className={btn('primary', 'md', collapsed ? 'w-full justify-center px-0' : 'w-full justify-center')}
+            aria-label="New deck"
+            title={collapsed ? 'New deck' : undefined}
+          >
+            <Plus className="size-4" strokeWidth={2.5} aria-hidden />
+            {!collapsed && 'New deck'}
+          </Link>
+        </div>
+
+        {inDeck && (
+          <>
+            {collapsed ? (
+              <div className="mx-3 my-2 border-t border-line" />
+            ) : (
+              <div className="truncate px-2.5 pb-1 pt-3 text-[11px] font-medium uppercase tracking-[0.09em] text-faint" title={deckSummary?.title}>
+                {deckSummary?.title ?? 'This deck'}
+              </div>
+            )}
+            {sections.map((s) => (
+              <SideItem key={s.label} to={s.to} label={s.label} icon={s.icon} badge={'badge' in s ? s.badge : undefined} end={'end' in s} collapsed={collapsed} onNavigate={onNavigate} />
+            ))}
+          </>
+        )}
+      </nav>
+
+      <div className="shrink-0 space-y-0.5 border-t border-line px-2.5 py-2.5">
+        {settings && (
+          <div
+            className={`flex items-center gap-2.5 px-2.5 py-1.5 text-[11.5px] text-faint ${collapsed ? 'justify-center px-0' : ''}`}
+            title={
+              settings.ai
+                ? `AI: ${settings.llm_model}${settings.providers.filter((p) => p.usable).length > 1 ? ` (+${settings.providers.filter((p) => p.usable).length - 1} fallback)` : ''}`
+                : 'Offline generator — add an AI provider in Settings'
+            }
+          >
+            <span className={`size-1.5 shrink-0 rounded-full ${settings.ai ? 'bg-good' : 'bg-faint'}`} />
+            {!collapsed && <span className="truncate">{settings.ai && settings.llm_model ? `AI · ${modelFamily(settings.llm_model)}` : 'Offline mode'}</span>}
+          </div>
+        )}
+        <SideItem to={paths.cutter()} label="PDF Cutter" icon={Scissors} collapsed={collapsed} onNavigate={onNavigate} />
+        <SideItem to={paths.settings()} label="Settings" icon={Gear} collapsed={collapsed} onNavigate={onNavigate} />
+        {onToggleCollapse && (
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            className={`flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] font-medium text-muted transition hover:bg-sunk/70 hover:text-ink ${collapsed ? 'justify-center px-0' : ''}`}
+          >
+            {collapsed ? <PanelLeftOpen className="size-4 shrink-0" strokeWidth={1.75} aria-hidden /> : <PanelLeftClose className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />}
+            {!collapsed && 'Collapse'}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- layout
+
 export function Layout() {
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [deckList, setDeckList] = useState<DeckSummary[]>([]);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('lumen-sidebar-collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const loc = useLocation();
   const mainRef = useRef<HTMLElement>(null);
   useScrollRestore(mainRef);
   useEffect(() => {
-    const load = () =>
+    const load = () => {
       api<Settings>('/settings')
         .then(setSettings)
         .catch(() => {});
+      // Deck titles + due counts for the sidebar (refreshed on navigation/focus like settings).
+      api<DeckSummary[]>('/decks')
+        .then(setDeckList)
+        .catch(() => {});
+    };
     load();
     window.addEventListener('lumen-settings', load);
     window.addEventListener('focus', load);
@@ -107,16 +314,49 @@ export function Layout() {
       clearInterval(t);
     };
   }, [loc.pathname]);
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDrawerOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [drawerOpen]);
+  const toggleCollapse = () => {
+    setCollapsed((c) => {
+      try {
+        localStorage.setItem('lumen-sidebar-collapsed', c ? '0' : '1');
+      } catch {
+        /* ignore */
+      }
+      return !c;
+    });
+  };
   const [hiddenFor, setHiddenFor] = useState<string | null>(null);
   const dirty = settings?.backup?.dirtySince ?? null;
   const scrolled = useMainScrolled();
 
-  const item = ({ isActive }: { isActive: boolean }) =>
-    `whitespace-nowrap rounded-md px-2 py-1.5 text-[13px] font-medium transition sm:px-2.5 ${isActive ? 'text-ink bg-sunk' : 'text-muted hover:text-ink'}`;
-  const inDeck = loc.pathname.startsWith('/deck/');
+  const deckMatch = /^\/deck\/(\d+)/.exec(loc.pathname);
+  const deckId = deckMatch ? Number(deckMatch[1]) : null;
+  const deckSummary = deckId !== null ? (deckList.find((d) => d.id === deckId) ?? null) : null;
+  const seg = loc.pathname.split('/').filter(Boolean);
+  const contextLabel =
+    seg[0] === 'deck'
+      ? (DECK_SECTION_LABELS[seg[2] ?? ''] ?? 'Overview')
+      : seg[0] === 'library'
+        ? 'Library'
+        : seg[0] === 'new'
+          ? 'New deck'
+          : seg[0] === 'cutter'
+            ? 'PDF Cutter'
+            : seg[0] === 'settings'
+              ? 'Settings'
+              : 'Today';
+
+  const openPalette = () => window.dispatchEvent(new Event('lumen-palette'));
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full">
       <a
         href="#main"
         className="sr-only z-50 rounded-lg bg-ink px-4 py-2 text-[13px] font-medium text-on-ink focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
@@ -127,88 +367,75 @@ export function Layout() {
       >
         Skip to content
       </a>
-      <header className={`no-print sticky top-0 z-30 shrink-0 border-b border-line bg-paper/90 backdrop-blur transition-shadow duration-300 ${scrolled ? 'shadow-sm' : ''}`}>
-        <div className="flex h-14 items-center gap-3 px-4 sm:gap-6 md:px-8">
-          <Link to={paths.today()} aria-label="Lumen home">
-            <Logo />
-          </Link>
-          <nav className="flex items-center gap-1">
-            <NavLink to={paths.today()} end className={(s) => item(s)}>
-              Today
-            </NavLink>
-            <NavLink to={paths.library()} end className={(s) => item({ isActive: s.isActive || inDeck })}>
-              Library
-            </NavLink>
-          </nav>
-          <div className="ml-auto flex items-center gap-2">
-            {settings && (
-              <Link
-                to={paths.settings()}
-                className="hidden items-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] text-faint transition hover:text-ink lg:flex"
-                title={
-                  settings.ai
-                    ? `AI: ${settings.llm_model}${settings.providers.filter((p) => p.usable).length > 1 ? ` (+${settings.providers.filter((p) => p.usable).length - 1} fallback)` : ''}`
-                    : 'Offline generator — add an AI provider in Settings'
-                }
-              >
-                <span className={`size-1.5 rounded-full ${settings.ai ? 'bg-good' : 'bg-faint'}`} />
-                {settings.ai && settings.llm_model ? `AI · ${modelFamily(settings.llm_model)}` : 'Offline mode'}
-              </Link>
-            )}
-            {/* visible affordance for the palette — the app's best navigation was hiding behind an icon */}
-            <button
-              type="button"
-              onClick={() => window.dispatchEvent(new Event('lumen-palette'))}
-              className="hidden items-center gap-2 rounded-lg border border-line bg-surface py-1.5 pl-2.5 pr-1.5 text-[12.5px] text-muted shadow-xs transition hover:border-line-strong hover:text-ink md:flex"
-              aria-label="Search decks and actions (Ctrl+K)"
-            >
-              <Search className="size-3.5" strokeWidth={1.75} />
-              Search
-              <kbd className="kbd">{IS_MAC ? '⌘K' : 'Ctrl K'}</kbd>
-            </button>
-            <button
-              type="button"
-              onClick={() => window.dispatchEvent(new Event('lumen-palette'))}
-              className="rounded-md p-2 text-muted transition hover:text-ink md:hidden"
-              aria-label="Search decks and actions (Ctrl+K)"
-              title="Jump anywhere · Ctrl+K"
-            >
-              <Search className="size-4" strokeWidth={1.75} />
-            </button>
-            <NavLink
-              to={paths.cutter()}
-              className={({ isActive }) => `rounded-md p-2 transition ${isActive ? 'bg-sunk text-ink' : 'text-muted hover:text-ink'}`}
-              aria-label="PDF Cutter"
-              title="PDF Cutter — split a big PDF into chapters"
-            >
-              <Scissors className="size-4" strokeWidth={1.75} />
-            </NavLink>
-            <ThemeMenu />
-            <NavLink to={paths.settings()} className={({ isActive }) => `rounded-md p-2 transition ${isActive ? 'bg-sunk text-ink' : 'text-muted hover:text-ink'}`} aria-label="Settings">
-              <Gear className="size-4" strokeWidth={1.75} />
-            </NavLink>
-            <Link to={paths.newDeck()} className={btn('primary', 'sm')} aria-label="New deck">
-              <Plus className="size-3.5" strokeWidth={2.5} />
-              <span className="hidden sm:inline">New deck</span>
-            </Link>
+
+      {/* Sidebar (desktop) — collapses to an icon rail; on smaller screens it becomes a drawer. */}
+      <aside className={`no-print hidden shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-200 lg:flex ${collapsed ? 'w-[68px]' : 'w-[216px]'}`}>
+        <SidebarContent collapsed={collapsed} deckId={deckId} deckSummary={deckSummary} settings={settings} onToggleCollapse={toggleCollapse} />
+      </aside>
+      {drawerOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <button type="button" aria-label="Close menu" className="absolute inset-0 bg-ink/30 backdrop-blur-[2px]" onClick={() => setDrawerOpen(false)} />
+          <div className="rise absolute inset-y-0 left-0 w-[280px] max-w-[85vw] border-r border-line bg-surface shadow-lg">
+            <SidebarContent collapsed={false} deckId={deckId} deckSummary={deckSummary} settings={settings} onNavigate={() => setDrawerOpen(false)} onClose={() => setDrawerOpen(false)} />
           </div>
         </div>
-        {dirty && hiddenFor !== dirty && <UnsavedBar dirtySince={dirty} onHide={() => setHiddenFor(dirty)} />}
-        {session.problems.length > 0 && (
-          <div className="no-print border-b border-bad/30 bg-bad-bg px-4 py-2 text-[13px] text-bad md:px-8" role="alert">
-            <b>Setup problem:</b> {session.problems.join(' ')}
+      )}
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className={`no-print shrink-0 border-b border-line bg-paper/90 backdrop-blur transition-shadow duration-300 ${scrolled ? 'shadow-sm' : ''}`}>
+          <div className="flex h-12 items-center gap-2 px-3 sm:px-4">
+            <button type="button" onClick={() => setDrawerOpen(true)} className="rounded-md p-2 text-muted transition hover:bg-sunk hover:text-ink lg:hidden" aria-label="Open menu">
+              <Menu className="size-4" strokeWidth={1.75} />
+            </button>
+            <Link to={paths.today()} aria-label="Lumen home" className="lg:hidden">
+              <Logo />
+            </Link>
+            <span className="hidden text-[13px] font-medium text-muted lg:block">{contextLabel}</span>
+            <div className="ml-auto flex items-center gap-2">
+              {/* visible affordance for the palette — the app's best navigation was hiding behind an icon */}
+              <button
+                type="button"
+                onClick={openPalette}
+                className="hidden items-center gap-2 rounded-lg border border-line bg-surface py-1.5 pl-2.5 pr-1.5 text-[12.5px] text-muted shadow-xs transition hover:border-line-strong hover:text-ink md:flex"
+                aria-label="Search decks and actions (Ctrl+K)"
+              >
+                <Search className="size-3.5" strokeWidth={1.75} />
+                Search
+                <kbd className="kbd">{IS_MAC ? '⌘K' : 'Ctrl K'}</kbd>
+              </button>
+              <button
+                type="button"
+                onClick={openPalette}
+                className="rounded-md p-2 text-muted transition hover:text-ink md:hidden"
+                aria-label="Search decks and actions (Ctrl+K)"
+                title="Jump anywhere · Ctrl+K"
+              >
+                <Search className="size-4" strokeWidth={1.75} />
+              </button>
+              <ThemeMenu />
+              <Link to={paths.newDeck()} className={`${btn('primary', 'sm')} lg:hidden`} aria-label="New deck">
+                <Plus className="size-3.5" strokeWidth={2.5} />
+                <span className="hidden sm:inline">New deck</span>
+              </Link>
+            </div>
           </div>
-        )}
-      </header>
-      <CommandPalette />
-      <ShortcutHelp />
-      <main id="main" ref={mainRef} tabIndex={-1} className="min-h-0 flex-1 overflow-auto outline-none">
-        <ErrorBoundary resetKey={loc.pathname}>
-          <Suspense fallback={<Loading />}>
-            <Outlet />
-          </Suspense>
-        </ErrorBoundary>
-      </main>
+          {dirty && hiddenFor !== dirty && <UnsavedBar dirtySince={dirty} onHide={() => setHiddenFor(dirty)} />}
+          {session.problems.length > 0 && (
+            <div className="no-print border-b border-bad/30 bg-bad-bg px-4 py-2 text-[13px] text-bad md:px-8" role="alert">
+              <b>Setup problem:</b> {session.problems.join(' ')}
+            </div>
+          )}
+        </header>
+        <CommandPalette />
+        <ShortcutHelp />
+        <main id="main" ref={mainRef} tabIndex={-1} className="min-h-0 min-w-0 flex-1 overflow-auto outline-none">
+          <ErrorBoundary resetKey={loc.pathname}>
+            <Suspense fallback={<Loading />}>
+              <Outlet />
+            </Suspense>
+          </ErrorBoundary>
+        </main>
+      </div>
     </div>
   );
 }

@@ -1,5 +1,5 @@
-import { Suspense, createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Suspense, createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { Link, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { MoreHorizontal, Pencil } from 'lucide-react';
 import { api, isBusy, type DeckDetail } from '../../api';
 import { paths } from '../../paths';
@@ -54,21 +54,6 @@ export default function DeckLayout() {
 
   useTitle(SECTIONS[loc.pathname.split('/')[3] ?? ''], deck?.title);
 
-  // Sliding tab underline: one bar that glides between tabs instead of per-tab borders.
-  const navRef = useRef<HTMLElement>(null);
-  const [bar, setBar] = useState<{ left: number; width: number } | null>(null);
-  const seg = loc.pathname.split('/')[3] ?? '';
-  const activeIdx = Math.max(0, ['', 'savant', 'practice', 'cards', 'tests', 'insights', 'guide', 'sources'].indexOf(seg));
-  useLayoutEffect(() => {
-    const measure = () => {
-      const el = navRef.current?.querySelectorAll('a')[activeIdx];
-      setBar(el ? { left: (el as HTMLElement).offsetLeft, width: (el as HTMLElement).offsetWidth } : null);
-    };
-    measure();
-    window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
-  }, [activeIdx, deck]);
-
   if (error && !deck)
     return (
       <div className="mx-auto max-w-md px-6 py-24 text-center">
@@ -82,17 +67,9 @@ export default function DeckLayout() {
   if (!deck)
     return (
       <div className="flex min-h-full flex-col">
-        <div className="shrink-0 border-b border-line">
-          <div className="mx-auto max-w-6xl px-5 md:px-8">
-            <div className="pt-7">
-              <div className="text-[12.5px] text-muted">Library /</div>
-              <Skeleton className="mt-2 h-9 w-72 max-w-full" />
-            </div>
-            <div className="mt-5 flex gap-6 pb-2.5">
-              {['w-16', 'w-12', 'w-14', 'w-20', 'w-10', 'w-12', 'w-14'].map((w, i) => (
-                <Skeleton key={i} className={`h-4 ${w}`} />
-              ))}
-            </div>
+        <div className="flex h-11 shrink-0 items-center border-b border-line">
+          <div className="mx-auto w-full max-w-6xl px-5 md:px-8">
+            <Skeleton className="h-5 w-56 max-w-full" />
           </div>
         </div>
         <Loading />
@@ -102,16 +79,8 @@ export default function DeckLayout() {
   const busy = deck.materials.filter(isBusy);
   const viewer = /\/sources\/\d+/.test(loc.pathname);
   const id = deck.id;
-  const tabs = [
-    { to: paths.deck(id), label: 'Overview', end: true },
-    { to: paths.savant(id), label: 'Savant', count: deck.savant_due ?? 0 },
-    { to: paths.practice(id), label: 'Practice' },
-    { to: paths.cards(id), label: 'Flashcards', count: deck.stats.cards.due },
-    { to: paths.tests(id), label: 'Tests' },
-    { to: paths.insights(id), label: 'Insights' },
-    { to: paths.guide(id), label: 'Guide' },
-    { to: paths.sources(id), label: 'Sources', count: deck.materials.length, quiet: true },
-  ];
+  // Deck sections live in the app sidebar (see Layout); this header is one slim row —
+  // title + actions — so studying pages start near the top of the screen.
 
   const rename = async (title: string) => {
     setRenaming(false);
@@ -123,21 +92,15 @@ export default function DeckLayout() {
   return (
     <DeckCtx.Provider value={{ deck, reload }}>
       <div className={`flex flex-col ${viewer ? 'h-full' : 'min-h-full'}`}>
-        <div className="no-print shrink-0 border-b border-line">
-          <div className={`mx-auto px-5 md:px-8 ${viewer ? '' : 'max-w-6xl'}`}>
-            <div className={`flex items-start gap-4 ${viewer ? 'pt-4' : 'pt-7'}`}>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 text-[12.5px] text-muted">
-                  <Link to={paths.library()} className="hover:text-ink">
-                    Library
-                  </Link>
-                  <span className="text-faint">/</span>
-                </div>
+        {!viewer && (
+          <div className="no-print shrink-0 border-b border-line">
+            <div className="mx-auto flex h-11 w-full max-w-6xl items-center gap-2 px-5 md:px-8">
+              <div className="flex min-w-0 flex-1 items-center gap-1">
                 {renaming ? (
                   <input
                     autoFocus
                     defaultValue={deck.title}
-                    className={`mt-1 w-full max-w-xl rounded-md bg-surface px-1 font-serif font-[450] tracking-[-0.015em] outline-none ring-1 ring-line-strong ${viewer ? 'text-[22px]' : 'text-[30px]'}`}
+                    className="w-full max-w-xl rounded-md bg-surface px-1 font-serif text-[17px] font-[450] tracking-[-0.015em] outline-none ring-1 ring-line-strong"
                     onBlur={(e) => rename(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') void rename((e.target as HTMLInputElement).value);
@@ -145,9 +108,9 @@ export default function DeckLayout() {
                     }}
                   />
                 ) : (
-                  <div className="mt-1 flex min-w-0 items-center gap-1">
+                  <>
                     <h1
-                      className={`min-w-0 cursor-text truncate font-serif font-[450] leading-tight tracking-[-0.015em] ${viewer ? 'text-[22px]' : 'text-[30px]'}`}
+                      className="min-w-0 cursor-text truncate font-serif text-[17px] font-[470] leading-tight tracking-[-0.015em]"
                       onDoubleClick={() => setRenaming(true)}
                       title="Double-click to rename"
                     >
@@ -162,54 +125,42 @@ export default function DeckLayout() {
                     >
                       <Pencil className="size-3.5" strokeWidth={1.75} />
                     </button>
-                  </div>
+                  </>
                 )}
               </div>
-              <div className="flex items-center gap-2 pt-5">
-                <Link to={paths.sources(id)} className={btn('secondary', 'sm', 'hidden sm:inline-flex')}>
-                  Add sources
-                </Link>
-                <Menu
-                  trigger={
-                    <button className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink" aria-label="Deck options">
-                      <MoreHorizontal className="size-4" />
-                    </button>
-                  }
-                  items={[
-                    { label: 'Rename', onClick: () => setRenaming(true) },
-                    {
-                      label: 'Delete deck',
-                      danger: true,
-                      onClick: async () => {
-                        if (!(await ask(`Delete “${deck.title}”?`, { body: 'All its sources, questions, cards and progress are removed. This can’t be undone.', ok: 'Delete deck', danger: true })))
-                          return;
-                        await api(`/decks/${id}`, { method: 'DELETE' });
-                        toast('Deck deleted');
-                        nav(paths.library());
-                      },
+              <Link to={paths.sources(id)} className={btn('secondary', 'sm', 'hidden sm:inline-flex')}>
+                Add sources
+              </Link>
+              <Menu
+                trigger={
+                  <button className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink" aria-label="Deck options">
+                    <MoreHorizontal className="size-4" />
+                  </button>
+                }
+                items={[
+                  { label: 'Rename', onClick: () => setRenaming(true) },
+                  {
+                    label: 'Delete deck',
+                    danger: true,
+                    onClick: async () => {
+                      if (
+                        !(await ask(`Delete \u201c${deck.title}\u201d?`, {
+                          body: 'All its sources, questions, cards and progress are removed. This can’t be undone.',
+                          ok: 'Delete deck',
+                          danger: true,
+                        }))
+                      )
+                        return;
+                      await api(`/decks/${id}`, { method: 'DELETE' });
+                      toast('Deck deleted');
+                      nav(paths.library());
                     },
-                  ]}
-                />
-              </div>
+                  },
+                ]}
+              />
             </div>
-            <nav ref={navRef} className="scroll-fade-x relative -mb-px mt-4 flex gap-6 overflow-x-auto">
-              {tabs.map((t) => (
-                <NavLink
-                  key={t.label}
-                  to={t.to}
-                  end={t.end}
-                  className={({ isActive }) =>
-                    `flex shrink-0 items-center gap-1.5 pb-2.5 text-[13.5px] font-medium transition ${isActive || (t.label === 'Sources' && viewer) ? 'text-ink' : 'text-muted hover:text-ink'}`
-                  }
-                >
-                  {t.label}
-                  {!!t.count && <span className={`num rounded px-1 text-[11px] ${t.quiet ? 'text-faint' : 'bg-mark font-semibold text-ink'}`}>{t.count}</span>}
-                </NavLink>
-              ))}
-              {bar && <span aria-hidden className="absolute bottom-0 h-0.5 bg-ink transition-[left,width] duration-250 ease-out" style={{ left: bar.left, width: bar.width }} />}
-            </nav>
           </div>
-        </div>
+        )}
         {busy.length > 0 && !viewer && (
           <div className="no-print border-b border-line bg-surface">
             <div className="mx-auto flex max-w-6xl items-center gap-3 px-5 py-2.5 text-[12.5px] text-ink-2 md:px-8">

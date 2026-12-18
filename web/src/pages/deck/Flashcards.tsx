@@ -70,7 +70,7 @@ export default function Flashcards() {
           )}
         </div>
       </div>
-      <div className="mx-auto max-w-6xl px-5 pb-24 pt-10 md:px-8">
+      <div className="mx-auto max-w-6xl px-5 pb-10 pt-6 md:px-8">
         {all === null ? (
           <Loading />
         ) : tab === 'review' ? (

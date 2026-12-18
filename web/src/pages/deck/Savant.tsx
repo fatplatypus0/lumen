@@ -106,7 +106,7 @@ export default function Savant() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-5 pb-24 pt-8 md:px-8">
+    <div className="mx-auto max-w-6xl px-5 pb-10 pt-5 md:px-8">
       <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0">
           <div className="eyebrow">Savant Mode</div>

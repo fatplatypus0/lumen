@@ -115,7 +115,7 @@ export default function TestTake() {
     const score = test.score ?? 0;
     const shown = test.questions.filter((q) => filter === 'all' || !results.get(q.id)?.correct);
     return (
-      <div className="mx-auto max-w-[760px] px-5 pb-24 pt-8">
+      <div className="mx-auto max-w-[760px] px-5 pb-10 pt-6">
         <Link to={paths.tests(deck.id)} className="inline-flex items-center gap-1.5 text-[13px] text-muted hover:text-ink">
           <ArrowLeft className="size-3.5" /> All tests
         </Link>
