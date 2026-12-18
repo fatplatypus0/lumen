@@ -122,7 +122,7 @@ export function QuestionView({
       {q.type === 'multi' && !locked && <p className="mt-2 text-[13px] text-muted">Select {q.selectCount ? `${q.selectCount}` : 'all that apply'}.</p>}
 
       {q.type === 'short' ? (
-        <div className="mt-6">
+        <div className="mt-5">
           <textarea
             className={`input min-h-28 font-serif text-[17px] ${reveal ? (reveal.correct ? '!border-good/50 !bg-good-bg' : '!border-bad/40 !bg-bad-bg') : ''}`}
             placeholder="Type your answer"
@@ -152,13 +152,13 @@ export function QuestionView({
           )}
         </div>
       ) : (
-        <div className={`mt-6 ${q.type === 'tf' ? 'grid grid-cols-2 gap-2.5' : 'space-y-2'}`}>
+        <div className={`mt-5 ${q.type === 'tf' ? 'grid grid-cols-2 gap-2.5' : 'space-y-2'}`}>
           {options.map((o) => (
             <button
               key={o.key}
               disabled={locked}
               onClick={o.pick}
-              className={`flex w-full items-start gap-3.5 rounded-lg border px-4 py-3 text-left transition disabled:cursor-default ${ROW[o.st]} ${animate && o.st === 'wrong' ? 'shake' : ''}`}
+              className={`flex w-full items-start gap-3 rounded-lg border px-4 py-2.5 text-left transition disabled:cursor-default ${ROW[o.st]} ${animate && o.st === 'wrong' ? 'shake' : ''}`}
             >
               <span
                 className={`mt-px flex size-[22px] shrink-0 items-center justify-center border font-mono text-[11px] font-medium ${q.type === 'multi' ? 'rounded-[5px]' : 'rounded-full'} ${KEY[o.st]}`}

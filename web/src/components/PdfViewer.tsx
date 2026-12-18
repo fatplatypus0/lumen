@@ -1,12 +1,32 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Minus, Plus, ChevronUp, ChevronDown } from 'lucide-react';
+import { TextLayer } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { renderPage, usePdf, type PdfDoc, type PdfSource } from '../pdf';
 import { Spinner } from './ui';
 
-/** Lazily rendered page canvas (renders only near the viewport). */
-export function PdfPage({ doc, pageNo, width, aspect, rootMargin = '600px', className = '' }: { doc: PdfDoc; pageNo: number; width: number; aspect: number; rootMargin?: string; className?: string }) {
+/** Lazily rendered page canvas (renders only near the viewport). With textLayer, a pdf.js
+ *  text layer sits over the canvas so page text is selectable and readable by screen
+ *  readers (the canvas itself is hidden from assistive tech). Cutter thumbnails opt out. */
+export function PdfPage({
+  doc,
+  pageNo,
+  width,
+  aspect,
+  rootMargin = '600px',
+  className = '',
+  textLayer = false,
+}: {
+  doc: PdfDoc;
+  pageNo: number;
+  width: number;
+  aspect: number;
+  rootMargin?: string;
+  className?: string;
+  textLayer?: boolean;
+}) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const layerBox = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   const [ready, setReady] = useState(false);
   const [own, setOwn] = useState<number | null>(null);
@@ -38,9 +58,33 @@ export function PdfPage({ doc, pageNo, width, aspect, rootMargin = '600px', clas
     };
   }, [near, doc, pageNo, width]);
 
+  // Text layer over the canvas, aligned to the same CSS width. Rebuilt on zoom/resize;
+  // failures (scanned-image PDFs have no text items) simply leave the canvas as-is.
+  useEffect(() => {
+    if (!textLayer || !near || !layerBox.current || width < 20) return;
+    let cancelled = false;
+    let layer: TextLayer | null = null;
+    const box = layerBox.current;
+    (async () => {
+      const page = await doc.getPage(pageNo);
+      if (cancelled || !box.isConnected) return;
+      const base = page.getViewport({ scale: 1 });
+      const viewport = page.getViewport({ scale: width / base.width });
+      box.replaceChildren();
+      layer = new TextLayer({ textContentSource: page.streamTextContent(), container: box, viewport });
+      await layer.render();
+    })().catch(() => {});
+    return () => {
+      cancelled = true;
+      layer?.cancel();
+      box.replaceChildren();
+    };
+  }, [textLayer, near, doc, pageNo, width]);
+
   return (
     <div ref={wrap} className={`pdf-page relative overflow-hidden bg-white ${className}`} style={{ width, height: Math.round(width * (own ?? aspect)) }}>
-      <canvas ref={canvas} className={`block transition-opacity duration-300 ${ready ? 'opacity-100' : 'opacity-0'}`} />
+      <canvas ref={canvas} aria-hidden="true" className={`block transition-opacity duration-300 ${ready ? 'opacity-100' : 'opacity-0'}`} />
+      {textLayer && <div ref={layerBox} className="pdf-text-layer" role="group" aria-label={`Page ${pageNo} text`} />}
     </div>
   );
 }
@@ -176,6 +220,7 @@ export function PdfViewer({
                   pageNo={i + 1}
                   width={pageW}
                   aspect={aspect}
+                  textLayer
                   className="shadow-[0_1px_2px_rgba(var(--sh),calc(0.08*var(--sh-k))),0_8px_24px_-8px_rgba(var(--sh),calc(0.18*var(--sh-k)))]"
                 />
                 <div className="num font-mono text-[11px] text-muted">

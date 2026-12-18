@@ -185,7 +185,7 @@ export default function Practice() {
     <div>
       {/* controls: mode + session stats up front; source/difficulty filters fold away */}
       <div className="border-b border-line bg-surface/60">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2.5 px-5 py-3 md:px-8">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2.5 px-5 py-2 md:px-8">
           <Segmented
             size="sm"
             value={mode}
@@ -289,7 +289,7 @@ export default function Practice() {
         </div>
       )}
 
-      <div className="mx-auto max-w-[720px] px-5 pb-24 pt-10">
+      <div className="mx-auto max-w-[720px] px-5 pb-10 pt-5 md:pt-6">
         {summary ? (
           <SessionSummary
             deckId={deck.id}
@@ -349,7 +349,7 @@ export default function Practice() {
           <div key={q.id} className={`rise transition-opacity ${loading ? 'opacity-40' : ''}`}>
             <QuestionView q={q} deckId={deck.id} response={response} onChange={setResponse} reveal={reveal} onOverride={reveal?.attemptId ? override : undefined} onReport={report} animate />
 
-            <div className="mt-8 flex flex-wrap items-center gap-2">
+            <div className="mt-5 flex flex-wrap items-center gap-2">
               {!reveal ? (
                 <>
                   <Button variant="primary" size="lg" disabled={!isAnswered(q, response)} loading={submitting} onClick={() => submit('answer')}>
@@ -369,7 +369,7 @@ export default function Practice() {
               )}
             </div>
             {!reveal && q.type !== 'short' && (
-              <p className="kbd-hint mt-4 text-[12px] text-faint">
+              <p className="kbd-hint mt-2.5 text-[12px] text-faint">
                 Keys: <span className="kbd">{q.type === 'tf' ? 'T' : 'A'}</span>
                 {q.type === 'tf' ? (
                   <>
