@@ -196,6 +196,45 @@
   background: #1e1e1e;
 }
 
+/* PDF text layer: spans rendered by pdf.js TextLayer over the page canvas.
+   Ink is transparent (the canvas shows the glyphs); spans stay selectable and
+   screen-reader readable. Positioning/font metrics are set inline by pdf.js. */
+.pdf-text-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  line-height: 1;
+  opacity: 1;
+  text-size-adjust: 100%;
+  forced-color-adjust: auto;
+}
+.pdf-text-layer :is(span) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+}
+.pdf-text-layer span.markedContent {
+  top: 0;
+  height: 0;
+}
+.pdf-text-layer .endOfContent {
+  display: block;
+  position: absolute;
+  left: 0;
+  top: 100%;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  user-select: none;
+}
+.pdf-text-layer span::selection {
+  background: color-mix(in oklab, var(--color-mark-strong) 45%, transparent);
+  color: transparent;
+}
+
 /* deck covers: pastel on light, deep tone on dark */
 .cover {
   background: var(--cv-bg);
@@ -729,6 +768,60 @@ body {
   [role='menuitem'] {
     padding-top: 0.625rem;
     padding-bottom: 0.625rem;
+  }
+  /* ≥40px hit areas: compact buttons, icon buttons, button-links, nav tabs and
+     text inputs/selects grow; the few components whose visual *is* the small
+     control (switch track, ? popover dot, PDF-cutter slider handles) get
+     explicit sizes below so the blanket button rule doesn't distort them. */
+  button {
+    min-height: 40px;
+  }
+  button:has(> svg):not(.hidden) {
+    min-width: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  a.inline-flex {
+    min-height: 40px;
+  }
+  nav a {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+  }
+  input:not([type='range']),
+  select.input {
+    min-height: 40px;
+  }
+  .info-btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .switch-btn {
+    min-height: 26px;
+    height: 26px;
+    width: 48px;
+  }
+  .switch-btn > span {
+    top: 3px;
+    width: 20px;
+    height: 20px;
+  }
+  .switch-btn[aria-checked='true'] > span {
+    left: 25px;
+  }
+  .switch-btn[aria-checked='false'] > span {
+    left: 3px;
+  }
+  [role='slider'] {
+    min-width: 28px;
+    min-height: 28px;
+  }
+  .range::-webkit-slider-thumb,
+  .range::-moz-range-thumb {
+    width: 24px;
+    height: 24px;
   }
 }
 

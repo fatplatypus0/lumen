@@ -477,7 +477,7 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={`relative h-[18px] w-8 shrink-0 rounded-full transition ${checked ? 'bg-ink' : 'bg-line-strong'}`}
+        className={`switch-btn relative h-[18px] w-8 shrink-0 rounded-full transition ${checked ? 'bg-ink' : 'bg-line-strong'}`}
       >
         <span className={`absolute top-[2px] size-[14px] rounded-full bg-surface shadow transition-all ${checked ? 'left-[16px]' : 'left-[2px]'}`} />
       </button>
@@ -515,7 +515,7 @@ export function Info({ children, label = 'What does this mean?' }: { children: R
         aria-label={label}
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className={`inline-flex size-[18px] items-center justify-center rounded-full text-[11px] font-semibold transition ${open ? 'bg-ink text-on-ink' : 'bg-sunk text-muted hover:text-ink'}`}
+        className={`info-btn inline-flex size-[18px] items-center justify-center rounded-full text-[11px] font-semibold transition ${open ? 'bg-ink text-on-ink' : 'bg-sunk text-muted hover:text-ink'}`}
       >
         ?
       </button>
