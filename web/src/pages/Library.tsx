@@ -31,19 +31,18 @@ export default function Library() {
   if (decks === null) return <LibrarySkeleton />;
   if (decks.length === 0) return <Welcome />;
 
-  const due = decks.reduce((a, d) => a + d.cardsDue, 0);
-  const reviews = decks.reduce((a, d) => a + d.savantDue, 0);
-  const allClear = due === 0 && reviews === 0;
-  // The deck with the most waiting work is where "Start reviewing" sends you.
-  const busiest = decks.reduce((a, d) => (d.cardsDue + d.savantDue > a.cardsDue + a.savantDue ? d : a), decks[0]);
-  const minutes = Math.max(1, Math.round(due * 0.4 + reviews * 4));
+  // Library is the shelf only. The daily plan (due counts, "start here", all-clear)
+  // lives on Today — one surface owns it, so the two pages don't compete.
   return (
     <div className="mx-auto max-w-5xl px-5 pb-20 pt-10 md:px-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="title">Library</h1>
           <p className="mt-2 text-[14px] text-muted">
-            {decks.length} deck{decks.length === 1 ? '' : 's'}
+            {decks.length} deck{decks.length === 1 ? '' : 's'} ·{' '}
+            <Link to={paths.today()} className="font-medium text-ink underline decoration-line-strong underline-offset-[3px] hover:decoration-ink">
+              Today’s plan
+            </Link>
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -59,47 +58,6 @@ export default function Library() {
         </div>
       </div>
 
-      {/* the day's plan, promoted to a real object: what's due, roughly how long, one way in */}
-      {!allClear && (
-        <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-xl border border-line bg-surface px-5 py-4 shadow-xs">
-          <div className="min-w-0 flex-1">
-            <div className="eyebrow">Today</div>
-            <p className="mt-1 text-[13.5px] text-ink-2">
-              {due > 0 && (
-                <b className="text-ink">
-                  {due} card{due === 1 ? '' : 's'}
-                </b>
-              )}
-              {due > 0 && reviews > 0 && ' and '}
-              {reviews > 0 && (
-                <b className="text-ink">
-                  {reviews} chapter review{reviews === 1 ? '' : 's'}
-                </b>
-              )}{' '}
-              waiting · about {minutes} min
-            </p>
-          </div>
-          <Link to={busiest.cardsDue > 0 ? paths.cards(busiest.id) : paths.savant(busiest.id)} className={btn('primary', 'sm')}>
-            Start reviewing <ArrowRight className="size-3.5" />
-          </Link>
-        </div>
-      )}
-      {/* the day's reward, promoted to a real moment: the loop closed, say so properly */}
-      {allClear && decks.some((d) => d.questions > 0) && (
-        <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-xl border border-line bg-surface px-5 py-5 shadow-xs">
-          <span className="pop relative flex size-11 shrink-0 items-center justify-center rounded-full bg-ink text-on-ink shadow-md">
-            <span aria-hidden className="halo absolute inset-0 rounded-full border-2 border-mark-strong" />
-            <Check className="draw-check size-5" strokeWidth={2.5} />
-          </span>
-          <div className="rise min-w-0 flex-1" style={{ animationDelay: '0.1s' }}>
-            <div className="font-serif text-[22px] leading-tight text-ink">All clear for today.</div>
-            <p className="mt-0.5 text-[13px] text-muted">Every card and review is done. Spaced repetition does the rest — come back tomorrow, or get ahead now.</p>
-          </div>
-          <Link to={paths.practice(busiest.id)} className={btn('secondary', 'sm')}>
-            Practice anyway
-          </Link>
-        </div>
-      )}
       {session.backups && decks.length === 1 && decks[0].title.endsWith('— Sample') && (
         <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-surface px-5 py-4 shadow-xs">
           <p className="min-w-0 flex-1 text-[13.5px] leading-relaxed text-ink-2">
