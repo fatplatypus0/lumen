@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Monitor, Moon, Sun } from 'lucide-react';
-import { THEMES, chooseTheme, setPrefs, useTheme, type Mode, type PdfLook, type ThemeId } from '../theme';
+import { THEMES, chooseTheme, setPrefs, useTheme, type Mode, type PdfLook, type TextSize, type ThemeId } from '../theme';
 import { paths } from '../paths';
 import { Segmented } from './ui';
 
@@ -88,6 +88,22 @@ export function AppearanceSettings() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Segmented value={prefs.mode} onChange={(m) => setPrefs({ mode: m })} options={MODE_OPTIONS} />
         {prefs.mode === 'system' && <span className="text-[12.5px] text-muted">Following your device — currently {mode}.</span>}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="text-[13.5px] font-medium">Text size</div>
+          <div className="mt-1 text-[12.5px] leading-relaxed text-muted">Scales text across the whole interface. Layout and controls stay put.</div>
+        </div>
+        <Segmented<TextSize>
+          value={prefs.textSize}
+          onChange={(v) => setPrefs({ textSize: v })}
+          options={[
+            { value: 'standard', label: 'Standard' },
+            { value: 'large', label: 'Large · 112%' },
+            { value: 'xlarge', label: 'Extra large · 125%' },
+          ]}
+        />
       </div>
 
       {(['dark', 'light'] as const).map((m) => (

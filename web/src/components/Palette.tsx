@@ -188,11 +188,16 @@ export function CommandPalette() {
             }}
             placeholder="Search your pages, cards, questions — or jump anywhere…"
             aria-label="Search decks and actions"
+            role="combobox"
+            aria-expanded={true}
+            aria-controls="palette-list"
+            aria-activedescendant={items.length ? `palette-item-${sel}` : undefined}
+            autoComplete="off"
             className="h-12 w-full bg-transparent text-[14px] outline-none placeholder:text-faint"
           />
           <span className="kbd shrink-0">esc</span>
         </div>
-        <div ref={listRef} className="min-h-0 flex-1 overflow-auto p-1.5">
+        <div ref={listRef} id="palette-list" role="listbox" aria-label="Results" className="min-h-0 flex-1 overflow-auto p-1.5">
           {items.length === 0 ? (
             <p className="px-3 py-6 text-center text-[13px] text-muted">Nothing matches “{query}”.</p>
           ) : (
@@ -200,6 +205,9 @@ export function CommandPalette() {
               <button
                 key={item.key}
                 type="button"
+                id={`palette-item-${i}`}
+                role="option"
+                aria-selected={i === sel}
                 data-idx={i}
                 onClick={() => go(item)}
                 onMouseMove={() => setSel(i)}

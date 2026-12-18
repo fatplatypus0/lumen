@@ -1,6 +1,6 @@
 import { Suspense, createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { MoreHorizontal } from 'lucide-react';
+import { MoreHorizontal, Pencil } from 'lucide-react';
 import { api, isBusy, type DeckDetail } from '../../api';
 import { paths } from '../../paths';
 import { Indeterminate, Loading, Menu, Skeleton, btn, useToast, ask } from '../../components/ui';
@@ -145,13 +145,24 @@ export default function DeckLayout() {
                     }}
                   />
                 ) : (
-                  <h1
-                    className={`mt-1 cursor-text truncate font-serif font-[450] leading-tight tracking-[-0.015em] ${viewer ? 'text-[22px]' : 'text-[30px]'}`}
-                    onDoubleClick={() => setRenaming(true)}
-                    title="Double-click to rename"
-                  >
-                    {deck.title}
-                  </h1>
+                  <div className="mt-1 flex min-w-0 items-center gap-1">
+                    <h1
+                      className={`min-w-0 cursor-text truncate font-serif font-[450] leading-tight tracking-[-0.015em] ${viewer ? 'text-[22px]' : 'text-[30px]'}`}
+                      onDoubleClick={() => setRenaming(true)}
+                      title="Double-click to rename"
+                    >
+                      {deck.title}
+                    </h1>
+                    <button
+                      type="button"
+                      onClick={() => setRenaming(true)}
+                      className="shrink-0 rounded-md p-1.5 text-faint transition hover:bg-sunk hover:text-ink"
+                      aria-label="Rename deck"
+                      title="Rename deck"
+                    >
+                      <Pencil className="size-3.5" strokeWidth={1.75} />
+                    </button>
+                  </div>
                 )}
               </div>
               <div className="flex items-center gap-2 pt-5">
