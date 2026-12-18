@@ -4,6 +4,7 @@ import { db } from './db.ts';
 import { aiEnabled } from './llm.ts';
 import { resumePending } from './ingest.ts';
 import { resumeSavant } from './savant.ts';
+import { seedDemoDeckIfEmpty } from './seedDemo.ts';
 import { CLOUD_DB } from './env.ts';
 
 // keep the main database file current, so a copy of the data folder is always complete
@@ -20,6 +21,7 @@ if (!CLOUD_DB) {
 const port = Number(process.env.PORT || 3000);
 app.listen(port, '0.0.0.0', () => {
   console.log(`Lumen running on http://0.0.0.0:${port}  (AI: ${aiEnabled() ? 'on' : 'offline generator'}${CLOUD_DB ? ', cloud database' : ''})`);
+  seedDemoDeckIfEmpty(); // first run on an empty database: drop in the demo deck so there's something to practice with
   resumePending();
   resumeSavant();
 });
