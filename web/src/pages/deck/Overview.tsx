@@ -244,7 +244,10 @@ export default function Overview() {
                     <Meter value={c.mastery} tone={stageTone(c.label)} />
                     <span className="num w-8 text-right text-[11.5px] text-muted">{pct(c.mastery)}</span>
                   </div>
-                  <Link to={paths.practice(id, { concept: c.id })} className="justify-self-end text-[12.5px] font-medium text-muted transition hover:text-ink sm:opacity-0 sm:group-hover:opacity-100">
+                  <Link
+                    to={paths.practice(id, { concept: c.id })}
+                    className="justify-self-end text-[12.5px] font-medium text-muted transition hover:text-ink focus-visible:opacity-100 sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100"
+                  >
                     Practice →
                   </Link>
                 </div>

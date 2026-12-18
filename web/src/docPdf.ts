@@ -29,7 +29,7 @@ const INK = rgb(0, 0, 0); // headings & strong runs
 const INK2 = rgb(0.133, 0.133, 0.133); // body — #222, as the print stylesheet sets it
 const MUTED = rgb(0.333, 0.333, 0.333); // #555
 const LINE = rgb(0.867, 0.867, 0.867); // #ddd
-const FAINT = rgb(0.631, 0.616, 0.576); // #a19d93 — the app's warm list-marker tone
+const FAINT = rgb(0.431, 0.416, 0.392); // #6e6a64 — the app's warm list-marker tone (matches --color-faint)
 const SUNK = rgb(0.937, 0.929, 0.906); // #efede7 — warm code background
 const AMBER = rgb(0.941, 0.773, 0.235); // #f0c53c — blockquote bar
 

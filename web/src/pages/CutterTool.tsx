@@ -68,6 +68,14 @@ export default function CutterTool() {
             void open(e.dataTransfer.files[0]);
           }}
           onClick={() => input.current?.click()}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              input.current?.click();
+            }
+          }}
           className={`mt-10 cursor-pointer rounded-xl border border-dashed px-6 py-16 text-center transition ${drag ? 'border-ink bg-surface' : 'border-line-strong bg-surface/60 hover:border-faint hover:bg-surface'}`}
         >
           <div className="text-[15px] font-medium">Drop a PDF here, or click to choose</div>

@@ -108,6 +108,14 @@ export function UploadList({ uploads, compact }: { uploads: ReturnType<typeof us
           uploads.add(e.dataTransfer.files);
         }}
         onClick={() => input.current?.click()}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            input.current?.click();
+          }
+        }}
         className={`cursor-pointer rounded-lg border border-dashed text-center transition ${compact ? 'px-4 py-6' : 'px-6 py-10'} ${
           drag ? 'border-ink bg-paper' : 'border-line-strong hover:border-faint hover:bg-paper'
         }`}

@@ -16,8 +16,8 @@
   --color-line-strong: #cfcbc1;
   --color-ink: #161514;
   --color-ink-2: #3a3835;
-  --color-muted: #6f6b64;
-  --color-faint: #a19d93;
+  --color-muted: #605d57;
+  --color-faint: #6e6a64;
   --color-mark: #fbe18a;
   --color-mark-strong: #f0c53c;
   --color-good: #2c7a4b;
@@ -40,7 +40,10 @@
 
 /* ================================================================ themes
    Every theme sets the same tokens. Light defaults above = "paper".
-   Attributes work on any element, which is how theme previews render. */
+   Attributes work on any element, which is how theme previews render.
+   Contrast contract: --color-faint and --color-muted must each reach ≥4.5:1
+   against paper, surface AND sunk in every theme (they carry real text:
+   placeholders, hints, timestamps, counts) — check before tuning a theme. */
 :root {
   --sh: 22, 21, 20;
   --sh-k: 1;
@@ -84,8 +87,8 @@
   --color-line-strong: #cfcbc1;
   --color-ink: #161514;
   --color-ink-2: #3a3835;
-  --color-muted: #6f6b64;
-  --color-faint: #a19d93;
+  --color-muted: #605d57;
+  --color-faint: #6e6a64;
 }
 [data-theme='snow'] {
   --color-paper: #f8f8f9;
@@ -96,8 +99,8 @@
   --color-line-strong: #cdcdd3;
   --color-ink: #131316;
   --color-ink-2: #35353b;
-  --color-muted: #6a6a73;
-  --color-faint: #a0a0a9;
+  --color-muted: #5e5e67;
+  --color-faint: #6c6c74;
   --color-mark: #fde68a;
   --color-mark-strong: #f2c230;
 }
@@ -110,8 +113,8 @@
   --color-line-strong: #c9b99d;
   --color-ink: #2a2017;
   --color-ink-2: #4a3c2d;
-  --color-muted: #7b6a56;
-  --color-faint: #ab9a83;
+  --color-muted: #625342;
+  --color-faint: #6f604e;
   --color-mark: #f6d98a;
   --color-mark-strong: #e2b23a;
   --color-good-bg: #e6eedb;
@@ -127,8 +130,8 @@
   --color-line-strong: #4a4a4f;
   --color-ink: #ededee;
   --color-ink-2: #cfcfd2;
-  --color-muted: #9b9ba1;
-  --color-faint: #6e6e74;
+  --color-muted: #a7a7ac;
+  --color-faint: #96969b;
 }
 [data-theme='graphite'] {
   --color-paper: #0e0e0f;
@@ -139,8 +142,8 @@
   --color-line-strong: #333336;
   --color-ink: #efefef;
   --color-ink-2: #cbcbcd;
-  --color-muted: #8c8c91;
-  --color-faint: #5c5c61;
+  --color-muted: #909095;
+  --color-faint: #808084;
 }
 [data-theme='midnight'] {
   --color-paper: #0e1320;
@@ -151,8 +154,8 @@
   --color-line-strong: #303a51;
   --color-ink: #e7ebf3;
   --color-ink-2: #c4cbd9;
-  --color-muted: #8791a7;
-  --color-faint: #586279;
+  --color-muted: #8a94a9;
+  --color-faint: #7b8498;
   --color-mark: #4f4a26;
 }
 [data-theme='espresso'] {
@@ -164,8 +167,8 @@
   --color-line-strong: #453a32;
   --color-ink: #f1e9df;
   --color-ink-2: #d6cabd;
-  --color-muted: #a19283;
-  --color-faint: #6f6257;
+  --color-muted: #a39586;
+  --color-faint: #928579;
   --color-mark: #66501c;
 }
 [data-theme='forest'] {
@@ -178,7 +181,7 @@
   --color-ink: #e6efe9;
   --color-ink-2: #c4d2c9;
   --color-muted: #8b9d92;
-  --color-faint: #5b6c62;
+  --color-faint: #7b8b81;
   --color-mark: #545020;
 }
 
@@ -227,6 +230,208 @@ body {
   /* A whisper of paper grain (one tiled data-URI, ~4% alpha). Surfaces cover it, so it
      only textures the page background; print styles override it with plain white. */
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='0.04'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* ---------- text-size preference (Settings → Appearance)
+   Most sizes in this app are arbitrary Tailwind px utilities, which root font-size
+   cannot scale — so each size used in the UI is re-declared here scaled by --ts.
+   New text-[Npx] sizes must be added below or they won't scale. The two md:
+   sizes that exist today are replicated inside their media query at the end. */
+html[data-textsize='large'] {
+  --ts: 1.125;
+}
+html[data-textsize='xlarge'] {
+  --ts: 1.25;
+}
+html[data-textsize='large'] body,
+html[data-textsize='xlarge'] body {
+  font-size: calc(14px * var(--ts));
+}
+html[data-textsize='large'] .eyebrow,
+html[data-textsize='xlarge'] .eyebrow {
+  font-size: calc(11px * var(--ts));
+}
+html[data-textsize='large'] .title,
+html[data-textsize='xlarge'] .title {
+  font-size: calc(34px * var(--ts));
+}
+html[data-textsize='large'] .input,
+html[data-textsize='xlarge'] .input {
+  font-size: calc(13.5px * var(--ts));
+}
+html[data-textsize='large'] .kbd,
+html[data-textsize='xlarge'] .kbd {
+  font-size: calc(10px * var(--ts));
+}
+html[data-textsize='large'] .prose-doc,
+html[data-textsize='xlarge'] .prose-doc {
+  font-size: calc(17.5px * var(--ts));
+}
+html[data-textsize='large'] .prose-doc h1,
+html[data-textsize='xlarge'] .prose-doc h1 {
+  font-size: calc(34px * var(--ts));
+}
+html[data-textsize='large'] .prose-doc h2,
+html[data-textsize='xlarge'] .prose-doc h2 {
+  font-size: calc(24px * var(--ts));
+}
+html[data-textsize='large'] .prose-doc h3,
+html[data-textsize='xlarge'] .prose-doc h3 {
+  font-size: calc(14px * var(--ts));
+}
+html[data-textsize='large'] .prose-doc table,
+html[data-textsize='xlarge'] .prose-doc table {
+  font-size: calc(13.5px * var(--ts));
+}
+html[data-textsize='large'] .prose-doc th,
+html[data-textsize='xlarge'] .prose-doc th {
+  font-size: calc(11px * var(--ts));
+}
+html[data-textsize='large'] .prose-doc code,
+html[data-textsize='xlarge'] .prose-doc code {
+  font-size: calc(13px * var(--ts));
+}
+html[data-textsize='large'] .text-\[9\.5px\],
+html[data-textsize='xlarge'] .text-\[9\.5px\] {
+  font-size: calc(9.5px * var(--ts));
+}
+html[data-textsize='large'] .text-\[10px\],
+html[data-textsize='xlarge'] .text-\[10px\] {
+  font-size: calc(10px * var(--ts));
+}
+html[data-textsize='large'] .text-\[10\.5px\],
+html[data-textsize='xlarge'] .text-\[10\.5px\] {
+  font-size: calc(10.5px * var(--ts));
+}
+html[data-textsize='large'] .text-\[11px\],
+html[data-textsize='xlarge'] .text-\[11px\] {
+  font-size: calc(11px * var(--ts));
+}
+html[data-textsize='large'] .text-\[11\.5px\],
+html[data-textsize='xlarge'] .text-\[11\.5px\] {
+  font-size: calc(11.5px * var(--ts));
+}
+html[data-textsize='large'] .text-\[12px\],
+html[data-textsize='xlarge'] .text-\[12px\] {
+  font-size: calc(12px * var(--ts));
+}
+html[data-textsize='large'] .text-\[12\.5px\],
+html[data-textsize='xlarge'] .text-\[12\.5px\] {
+  font-size: calc(12.5px * var(--ts));
+}
+html[data-textsize='large'] .text-\[13px\],
+html[data-textsize='xlarge'] .text-\[13px\] {
+  font-size: calc(13px * var(--ts));
+}
+html[data-textsize='large'] .text-\[13\.5px\],
+html[data-textsize='xlarge'] .text-\[13\.5px\] {
+  font-size: calc(13.5px * var(--ts));
+}
+html[data-textsize='large'] .text-\[14px\],
+html[data-textsize='xlarge'] .text-\[14px\] {
+  font-size: calc(14px * var(--ts));
+}
+html[data-textsize='large'] .text-\[15px\],
+html[data-textsize='xlarge'] .text-\[15px\] {
+  font-size: calc(15px * var(--ts));
+}
+html[data-textsize='large'] .text-\[16px\],
+html[data-textsize='xlarge'] .text-\[16px\] {
+  font-size: calc(16px * var(--ts));
+}
+html[data-textsize='large'] .text-\[17px\],
+html[data-textsize='xlarge'] .text-\[17px\] {
+  font-size: calc(17px * var(--ts));
+}
+html[data-textsize='large'] .text-\[17\.5px\],
+html[data-textsize='xlarge'] .text-\[17\.5px\] {
+  font-size: calc(17.5px * var(--ts));
+}
+html[data-textsize='large'] .text-\[19px\],
+html[data-textsize='xlarge'] .text-\[19px\] {
+  font-size: calc(19px * var(--ts));
+}
+html[data-textsize='large'] .text-\[20px\],
+html[data-textsize='xlarge'] .text-\[20px\] {
+  font-size: calc(20px * var(--ts));
+}
+html[data-textsize='large'] .text-\[22px\],
+html[data-textsize='xlarge'] .text-\[22px\] {
+  font-size: calc(22px * var(--ts));
+}
+html[data-textsize='large'] .text-\[24px\],
+html[data-textsize='xlarge'] .text-\[24px\] {
+  font-size: calc(24px * var(--ts));
+}
+html[data-textsize='large'] .text-\[25px\],
+html[data-textsize='xlarge'] .text-\[25px\] {
+  font-size: calc(25px * var(--ts));
+}
+html[data-textsize='large'] .text-\[26px\],
+html[data-textsize='xlarge'] .text-\[26px\] {
+  font-size: calc(26px * var(--ts));
+}
+html[data-textsize='large'] .text-\[27px\],
+html[data-textsize='xlarge'] .text-\[27px\] {
+  font-size: calc(27px * var(--ts));
+}
+html[data-textsize='large'] .text-\[28px\],
+html[data-textsize='xlarge'] .text-\[28px\] {
+  font-size: calc(28px * var(--ts));
+}
+html[data-textsize='large'] .text-\[30px\],
+html[data-textsize='xlarge'] .text-\[30px\] {
+  font-size: calc(30px * var(--ts));
+}
+html[data-textsize='large'] .text-\[32px\],
+html[data-textsize='xlarge'] .text-\[32px\] {
+  font-size: calc(32px * var(--ts));
+}
+html[data-textsize='large'] .text-\[34px\],
+html[data-textsize='xlarge'] .text-\[34px\] {
+  font-size: calc(34px * var(--ts));
+}
+html[data-textsize='large'] .text-\[38px\],
+html[data-textsize='xlarge'] .text-\[38px\] {
+  font-size: calc(38px * var(--ts));
+}
+html[data-textsize='large'] .text-\[40px\],
+html[data-textsize='xlarge'] .text-\[40px\] {
+  font-size: calc(40px * var(--ts));
+}
+html[data-textsize='large'] .text-\[44px\],
+html[data-textsize='xlarge'] .text-\[44px\] {
+  font-size: calc(44px * var(--ts));
+}
+html[data-textsize='large'] .text-\[52px\],
+html[data-textsize='xlarge'] .text-\[52px\] {
+  font-size: calc(52px * var(--ts));
+}
+html[data-textsize='large'] .text-\[56px\],
+html[data-textsize='xlarge'] .text-\[56px\] {
+  font-size: calc(56px * var(--ts));
+}
+html[data-textsize='large'] .text-\[64px\],
+html[data-textsize='xlarge'] .text-\[64px\] {
+  font-size: calc(64px * var(--ts));
+}
+html[data-textsize='large'] .text-\[76px\],
+html[data-textsize='xlarge'] .text-\[76px\] {
+  font-size: calc(76px * var(--ts));
+}
+html[data-textsize='large'] .text-\[80px\],
+html[data-textsize='xlarge'] .text-\[80px\] {
+  font-size: calc(80px * var(--ts));
+}
+@media (min-width: 768px) {
+  html[data-textsize='large'] .md\:text-\[27px\],
+  html[data-textsize='xlarge'] .md\:text-\[27px\] {
+    font-size: calc(27px * var(--ts));
+  }
+  html[data-textsize='large'] .md\:text-\[52px\],
+  html[data-textsize='xlarge'] .md\:text-\[52px\] {
+    font-size: calc(52px * var(--ts));
+  }
 }
 
 /* ---------- scrollbars

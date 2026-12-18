@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-mode="light" data-theme="paper">
+<html lang="en" data-mode="light" data-theme="paper" data-textsize="standard">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -26,6 +26,7 @@
           d.dataset.mode = dark ? 'dark' : 'light';
           d.dataset.theme = dark ? p.dark || 'graphite' : p.light || 'paper';
           d.dataset.pdf = p.pdf || 'original';
+          d.dataset.textsize = p.textSize === 'large' || p.textSize === 'xlarge' ? p.textSize : 'standard';
         } catch (e) {}
       })();
     </script>

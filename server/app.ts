@@ -302,6 +302,7 @@ const MODES = ['light', 'dark', 'system'];
 const LIGHT = ['paper', 'snow', 'sepia'];
 const DARK = ['gray', 'graphite', 'midnight', 'espresso', 'forest'];
 const PDF_LOOKS = ['original', 'dim', 'invert'];
+const TEXT_SIZES = ['standard', 'large', 'xlarge'];
 function readAppearance(): Record<string, string> | null {
   try {
     const v = JSON.parse(getSetting('appearance') ?? 'null');
@@ -321,10 +322,11 @@ app.put(
     const pick = (v: unknown, ok: string[], d: string) => (typeof v === 'string' && ok.includes(v) ? v : d);
     const cur = readAppearance() ?? {};
     const next = {
-      mode: pick(b.mode, MODES, cur.mode ?? 'light'),
+      mode: pick(b.mode, MODES, cur.mode ?? 'system'),
       light: pick(b.light, LIGHT, cur.light ?? 'paper'),
       dark: pick(b.dark, DARK, cur.dark ?? 'graphite'),
       pdf: pick(b.pdf, PDF_LOOKS, cur.pdf ?? 'original'),
+      textSize: pick(b.textSize, TEXT_SIZES, cur.textSize ?? 'standard'),
     };
     setSetting('appearance', JSON.stringify(next));
     return next;

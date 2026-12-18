@@ -211,6 +211,8 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
     const onKey = (e: KeyboardEvent) => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement).tagName)) return;
       if (e.code === 'Space') {
+        // The focused card surface handles Space itself (see its onKeyDown) — don't toggle twice.
+        if ((e.target as HTMLElement).dataset?.flipCard !== undefined) return;
         e.preventDefault();
         setFlipped((f) => !f);
         return;
@@ -340,10 +342,22 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
 
       <div
         className="flip relative cursor-pointer select-none touch-pan-y"
+        role="button"
+        tabIndex={0}
+        data-flip-card=""
+        aria-describedby="flashcard-hint"
         style={dx ? { transform: `translateX(${dx}px) rotate(${dx / 22}deg)` } : { transition: 'transform 0.25s cubic-bezier(0.2, 0.7, 0.2, 1)' }}
         onClick={() => {
           if (suppressClick.current) return;
           setFlipped((f) => !f);
+        }}
+        onKeyDown={(e) => {
+          // Only when the surface itself is focused — keys from the source-page link inside must not flip.
+          if (e.target !== e.currentTarget) return;
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setFlipped((f) => !f);
+          }
         }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -369,7 +383,7 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
           </>
         )}
         <div className={`flip-inner relative h-[340px] ${flipped ? 'flipped' : ''}`}>
-          <div className="flip-face absolute inset-0 flex flex-col overflow-hidden rounded-xl border border-line bg-surface p-8 shadow-md">
+          <div className="flip-face absolute inset-0 flex flex-col overflow-hidden rounded-xl border border-line bg-surface p-8 shadow-md" inert={flipped} aria-hidden={flipped || undefined}>
             <span aria-hidden className={`absolute inset-x-0 top-0 h-[2.5px] ${stageBg}`} />
             <span className="eyebrow">Term</span>
             <div className="flex flex-1 items-center justify-center text-center font-serif text-[32px] font-[430] leading-tight tracking-[-0.01em]">
@@ -377,11 +391,15 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
                 <Rich text={card.front} />
               </span>
             </div>
-            <span className="text-center text-[12px] text-faint">
+            <span id="flashcard-hint" className="text-center text-[12px] text-faint">
               Click or press <span className="kbd">Space</span> to flip
             </span>
           </div>
-          <div className="flip-face flip-back absolute inset-0 flex flex-col overflow-hidden rounded-xl border border-line bg-surface p-8 shadow-md">
+          <div
+            className="flip-face flip-back absolute inset-0 flex flex-col overflow-hidden rounded-xl border border-line bg-surface p-8 shadow-md"
+            inert={!flipped}
+            aria-hidden={!flipped || undefined}
+          >
             <span aria-hidden className={`absolute inset-x-0 top-0 h-[2.5px] ${stageBg}`} />
             <div className="flex items-center justify-between">
               <span className="eyebrow">
@@ -416,7 +434,7 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
                 title={`${b.label} — next in ${b.iv} (press ${b.r})`}
                 className={`group relative flex flex-col items-center gap-0.5 rounded-lg border border-line bg-surface py-2 shadow-xs transition-[color,background-color,border-color,box-shadow,transform] active:scale-[0.96] ${b.hov}`}
               >
-                <span aria-hidden className="kbd absolute right-1.5 top-1.5 hidden px-1 py-0 text-[10px] opacity-0 transition-opacity group-hover:opacity-100 sm:block">
+                <span aria-hidden className="kbd absolute right-1.5 top-1.5 hidden px-1 py-0 text-[10px] opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 sm:block">
                   {b.r}
                 </span>
                 <span className={`text-[13px] font-semibold ${b.cls}`}>{b.label}</span>
@@ -511,7 +529,7 @@ function Browse({ deckId, cards, onChange }: { deckId: number; cards: Flashcard[
                       Leech
                     </span>
                   )}
-                  <span className="flex gap-2 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100">
+                  <span className="flex gap-2 opacity-100 transition sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
                     <button
                       className="text-muted hover:text-ink"
                       onClick={() => {

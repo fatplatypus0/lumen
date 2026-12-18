@@ -13,6 +13,28 @@ You'll need about 20 minutes and:
 
 ---
 
+## While Vercel is paused: free test hosting on Render
+
+If your Vercel team is paused (e.g. the Hobby fair-use Edge Requests pause), you can test Lumen on **Render's free web service** in about five minutes. The repo root has a `render.yaml` Blueprint, so Render does the setup for you:
+
+1. Create a free account at <https://render.com> (sign in with GitHub).
+2. In the dashboard choose **New → Blueprint**, select the `lumen` repository, and pick the branch you want to deploy (e.g. `arena/cced862c-lumen` for work in progress, or `main` once merged).
+3. Render reads `render.yaml`: it installs with `npm ci`, builds the UI (`npm run build`), and starts the server (`npm start`, health check at `/api/health`).
+4. When prompted, set **`LUMEN_PASSWORD`** — strongly recommended, since the `*.onrender.com` URL is public and anyone with it could otherwise open the app. You can also paste `TURSO_DATABASE_URL` / `TURSO_AUTH_TOKEN` here (see the caveat below).
+5. Click **Deploy**. When it finishes you get `https://lumen-xxxx.onrender.com` → sign in with your password → **Try it with a sample chapter**.
+
+Free-tier caveats (per Render's docs):
+
+- The service **spins down after 15 minutes** without traffic and takes about a minute to wake on the next visit (Render shows a loading page meanwhile). It shares **750 free instance-hours per month** per workspace; spun-down time doesn't count.
+- The filesystem is **ephemeral**: the local SQLite database and uploaded files are wiped on spin-down, restart, or redeploy. To keep decks and progress between restarts, paste your Turso variables in step 4 (uploads stay local-only unless `BLOB_READ_WRITE_TOKEN` is also set). For testing the UI, the defaults are fine.
+- Every push to the deployed branch auto-deploys (`autoDeploy`).
+
+Prefer a container host (Koyeb, Fly.io, …)? The repo's `Dockerfile` builds the same app (`npm run build` + `npm start`, port from `PORT`, default 3000).
+
+When the Vercel pause lifts, just return to the steps below — nothing about Lumen changes, only the host.
+
+---
+
 ## 1. Push the code to GitHub
 
 1. On GitHub, click **New repository**. Name it `lumen`, select **Private**, and **don't** add a README or .gitignore. Click **Create repository**.

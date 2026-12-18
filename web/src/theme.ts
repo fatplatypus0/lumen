@@ -8,6 +8,7 @@ import { useSyncExternalStore } from 'react';
 export type Mode = 'light' | 'dark';
 export type ThemeId = 'paper' | 'snow' | 'sepia' | 'gray' | 'graphite' | 'midnight' | 'espresso' | 'forest';
 export type PdfLook = 'original' | 'dim' | 'invert';
+export type TextSize = 'standard' | 'large' | 'xlarge';
 
 export const THEMES: { id: ThemeId; name: string; mode: Mode; note: string }[] = [
   { id: 'paper', name: 'Paper', mode: 'light', note: 'Warm off-white' },
@@ -25,10 +26,13 @@ export interface ThemePrefs {
   light: ThemeId;
   dark: ThemeId;
   pdf: PdfLook;
+  textSize: TextSize;
 }
 
 const KEY = 'lumen-theme';
-const DEFAULTS: ThemePrefs = { mode: 'light', light: 'paper', dark: 'graphite', pdf: 'original' };
+/* First visit follows the device (system mode) instead of always booting light —
+   an explicit choice is still saved and honoured from then on. */
+const DEFAULTS: ThemePrefs = { mode: 'system', light: 'paper', dark: 'graphite', pdf: 'original', textSize: 'standard' };
 const media = typeof window !== 'undefined' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
 function read(): ThemePrefs {
@@ -38,6 +42,7 @@ function read(): ThemePrefs {
     const ok = (id: string, mode: Mode) => THEMES.some((t) => t.id === id && t.mode === mode);
     if (!ok(p.light, 'light')) p.light = DEFAULTS.light;
     if (!ok(p.dark, 'dark')) p.dark = DEFAULTS.dark;
+    if (!(['standard', 'large', 'xlarge'] as string[]).includes(p.textSize)) p.textSize = DEFAULTS.textSize;
     return p;
   } catch {
     return DEFAULTS;
@@ -80,6 +85,7 @@ function apply() {
   el.dataset.mode = mode;
   el.dataset.theme = activeTheme();
   el.dataset.pdf = prefs.pdf;
+  el.dataset.textsize = prefs.textSize;
   const paper = getComputedStyle(el).getPropertyValue('--color-paper').trim();
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', paper || '#f6f5f1');
 }

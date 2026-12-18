@@ -1,0 +1,8 @@
+node_modules
+web/dist
+data
+.git
+.vercel
+.env
+.env*.local
+*.lumen
