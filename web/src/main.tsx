@@ -1,4 +1,4 @@
-import { StrictMode, lazy } from 'react';
+import { StrictMode, lazy, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Link, Navigate, Route, RouterProvider, createBrowserRouter, createRoutesFromElements, useParams } from 'react-router-dom';
 import './index.css';
@@ -10,27 +10,59 @@ import { Layout } from './components/Layout';
 import { AuthGate } from './components/AuthGate';
 import { useTitle } from './title';
 
+/** A deploy swaps in new hashed chunks and deletes the old ones, so a tab left open
+ *  across a deploy 404s on its next lazy load. Reload once (throttled) to pick up the
+ *  new build instead of surfacing a scary chunk error. */
+const CHUNK_RELOAD_KEY = 'lumen-chunk-reload-at';
+function reloadForNewBuild(): boolean {
+  try {
+    const last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) ?? 0);
+    if (Date.now() - last < 30_000) return false;
+    sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
+  } catch {
+    /* storage unavailable — reload once anyway below */
+  }
+  location.reload();
+  return true;
+}
+window.addEventListener(
+  'vite:preloadError' as string,
+  ((e: Event) => {
+    e.preventDefault();
+    reloadForNewBuild();
+  }) as EventListener,
+);
+
+function lazyPage<P extends object>(load: () => Promise<{ default: ComponentType<P> }>) {
+  return lazy(() =>
+    load().catch((e) => {
+      if (reloadForNewBuild()) return new Promise<{ default: ComponentType<P> }>(() => {});
+      throw e;
+    }),
+  );
+}
+
 // Every page is lazy-loaded so the first paint only ships the app shell —
 // heavyweights (pdf.js, KaTeX, markdown) download when a page actually needs them.
-const Today = lazy(() => import('./pages/Today'));
-const Library = lazy(() => import('./pages/Library'));
-const NewDeck = lazy(() => import('./pages/NewDeck'));
-const CutterTool = lazy(() => import('./pages/CutterTool'));
-const SettingsPage = lazy(() => import('./pages/Settings'));
-const DeckLayout = lazy(() => import('./pages/deck/DeckLayout'));
-const Overview = lazy(() => import('./pages/deck/Overview'));
-const Practice = lazy(() => import('./pages/deck/Practice'));
-const Flashcards = lazy(() => import('./pages/deck/Flashcards'));
-const Tests = lazy(() => import('./pages/deck/Tests'));
-const TestTake = lazy(() => import('./pages/deck/TestTake'));
-const Guide = lazy(() => import('./pages/deck/Guide'));
-const Insights = lazy(() => import('./pages/deck/Insights'));
-const Sources = lazy(() => import('./pages/deck/Sources'));
-const FileView = lazy(() => import('./pages/deck/FileView'));
-const Walkthrough = lazy(() => import('./pages/deck/Walkthrough'));
-const WalkthroughHub = lazy(() => import('./pages/deck/WalkthroughHub'));
-const Savant = lazy(() => import('./pages/deck/Savant'));
-const SavantCourse = lazy(() => import('./pages/deck/SavantCourse'));
+const Today = lazyPage(() => import('./pages/Today'));
+const Library = lazyPage(() => import('./pages/Library'));
+const NewDeck = lazyPage(() => import('./pages/NewDeck'));
+const CutterTool = lazyPage(() => import('./pages/CutterTool'));
+const SettingsPage = lazyPage(() => import('./pages/Settings'));
+const DeckLayout = lazyPage(() => import('./pages/deck/DeckLayout'));
+const Overview = lazyPage(() => import('./pages/deck/Overview'));
+const Practice = lazyPage(() => import('./pages/deck/Practice'));
+const Flashcards = lazyPage(() => import('./pages/deck/Flashcards'));
+const Tests = lazyPage(() => import('./pages/deck/Tests'));
+const TestTake = lazyPage(() => import('./pages/deck/TestTake'));
+const Guide = lazyPage(() => import('./pages/deck/Guide'));
+const Insights = lazyPage(() => import('./pages/deck/Insights'));
+const Sources = lazyPage(() => import('./pages/deck/Sources'));
+const FileView = lazyPage(() => import('./pages/deck/FileView'));
+const Walkthrough = lazyPage(() => import('./pages/deck/Walkthrough'));
+const WalkthroughHub = lazyPage(() => import('./pages/deck/WalkthroughHub'));
+const Savant = lazyPage(() => import('./pages/deck/Savant'));
+const SavantCourse = lazyPage(() => import('./pages/deck/SavantCourse'));
 
 function NotFound() {
   useTitle('Not found');

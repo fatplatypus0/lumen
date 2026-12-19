@@ -32,12 +32,18 @@ export class ErrorBoundary extends Component<Props, State> {
   render() {
     const { error } = this.state;
     if (!error) return this.props.children;
+    // A tab left open across a deploy points at chunk files that no longer exist.
+    const stale = /dynamically imported|Loading chunk|ChunkLoadError/i.test(error.message ?? '');
     return (
       <div className="mx-auto max-w-md px-6 py-24 text-center">
-        <div className="eyebrow">Something broke</div>
-        <h1 className="title mt-2">This page crashed.</h1>
-        <p className="mt-3 text-[13.5px] leading-relaxed text-muted">Your decks and progress are safe — this is a display error, not lost data. Reloading usually fixes it.</p>
-        {error.message && <code className="mt-4 inline-block max-w-full overflow-x-auto rounded-md bg-sunk px-3 py-2 text-left font-mono text-[12px] text-ink-2">{error.message}</code>}
+        <div className="eyebrow">{stale ? 'Lumen was updated' : 'Something broke'}</div>
+        <h1 className="title mt-2">{stale ? 'This tab is on the old version.' : 'This page crashed.'}</h1>
+        <p className="mt-3 text-[13.5px] leading-relaxed text-muted">
+          {stale
+            ? 'A new version was deployed while this tab was open, and the files it was looking for have been replaced. Reload to switch to the new version — your decks and progress are safe.'
+            : 'Your decks and progress are safe — this is a display error, not lost data. Reloading usually fixes it.'}
+        </p>
+        {!stale && error.message && <code className="mt-4 inline-block max-w-full overflow-x-auto rounded-md bg-sunk px-3 py-2 text-left font-mono text-[12px] text-ink-2">{error.message}</code>}
         <div className="mt-6 flex justify-center gap-2">
           <button type="button" onClick={() => location.reload()} className="inline-flex h-9 items-center justify-center rounded-lg bg-ink px-3.5 text-[13px] font-medium text-on-ink hover:bg-ink-2">
             Reload
