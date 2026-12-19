@@ -37,6 +37,9 @@ interface WalkPage {
   explained: number;
   proved_at: string | null;
   last_attempt_at: string | null;
+  text_chars: number;
+  target_questions: number;
+  coverage: 'covered' | 'few' | 'none' | 'low_text';
   complete: boolean;
   read_only: boolean;
   in_progress: boolean;
@@ -52,10 +55,13 @@ type Phase = 'predict' | 'read' | 'prove' | 'done';
 
 const STATE_LABEL: Record<WalkState, string> = { visited: 'read, not proven yet', verified: 'verified', shaky: 'shaky — revisit advised' };
 const pageComplete = (p: WalkPage) => p.complete ?? (p.read_only ? p.state === 'visited' || p.state === 'verified' : p.state === 'verified');
+const pageNeedsQuestions = (p: WalkPage) => p.coverage === 'none' || p.coverage === 'few';
 const pageStateLabel = (p: WalkPage) => {
   if (p.run_state) return `questions in progress — ${p.run_state.correctIds.length + p.run_state.wrongIds.length} of ${p.questions} answered`;
-  if (p.read_only) return p.state ? 'read — complete (no questions on this page)' : 'not visited yet (no questions on this page)';
-  return p.state ? STATE_LABEL[p.state] : 'not visited yet';
+  if (p.coverage === 'low_text') return p.state ? 'read — complete (almost no readable text on this page)' : 'not visited yet (almost no readable text on this page)';
+  if (p.read_only) return p.state ? `read — complete (${p.questions} of ${p.target_questions} questions, needs more)` : `not visited yet — needs questions (${p.questions} of ${p.target_questions})`;
+  const base = p.state ? STATE_LABEL[p.state] : 'not visited yet';
+  return p.coverage === 'few' ? `${base} — needs more questions (${p.questions} of ${p.target_questions})` : base;
 };
 const dateLabel = (iso: string | null) => {
   if (!iso) return '';
@@ -134,7 +140,10 @@ export default function Walkthrough() {
   const [recap, setRecap] = useState<'idle' | 'run' | 'done'>('idle');
   const [recapResult, setRecapResult] = useState<{ correct: number; total: number; wrongIds: number[] } | null>(null);
   const [progressBusy, setProgressBusy] = useState(false);
+  const [genBusyPage, setGenBusyPage] = useState<number | null>(null);
+  const [fillProgress, setFillProgress] = useState<{ done: number; total: number; page: number } | null>(null);
   const partialFailedRef = useRef(false);
+  const fillCancelRef = useRef(false);
   const leftRef = useRef<HTMLDivElement>(null);
 
   const predKey = `lumen-walk-predict-${materialId}`;
@@ -287,6 +296,69 @@ export default function Walkthrough() {
     [postWalkProgress, toast],
   );
 
+  const refreshWalk = useCallback(async () => {
+    const w = await api<WalkData>(`/decks/${deckId}/walk/${materialId}`);
+    setData(w);
+    return w;
+  }, [deckId, materialId]);
+
+  const makeQuestionsForPage = useCallback(
+    async (pageNo: number) => {
+      setGenBusyPage(pageNo);
+      try {
+        const res = await api<{ ok: true; added: number; page: WalkPage; message?: string }>(`/decks/${deckId}/walk/${materialId}/pages/${pageNo}/questions`, { body: {} });
+        await refreshWalk();
+        toast(
+          res.added > 0 ? `Made ${res.added} question${res.added === 1 ? '' : 's'} for page ${pageNo}` : (res.message ?? 'No new questions could be added to this page.'),
+          res.added > 0 ? 'ok' : 'err',
+        );
+        return res.added;
+      } catch (e) {
+        toast((e as Error).message, 'err');
+        return 0;
+      } finally {
+        setGenBusyPage(null);
+      }
+    },
+    [deckId, materialId, refreshWalk, toast],
+  );
+
+  /** Fill every none/few page one at a time; safe to run again for whatever remains. */
+  const fillMissingPages = useCallback(async () => {
+    const targets = pages.filter(pageNeedsQuestions).map((p) => p.page);
+    if (!targets.length) return;
+    fillCancelRef.current = false;
+    let made = 0;
+    let failed = 0;
+    for (let i = 0; i < targets.length; i++) {
+      if (fillCancelRef.current) break;
+      const pageNo = targets[i];
+      setFillProgress({ done: i, total: targets.length, page: pageNo });
+      setGenBusyPage(pageNo);
+      try {
+        const res = await api<{ added: number }>(`/decks/${deckId}/walk/${materialId}/pages/${pageNo}/questions`, { body: {} });
+        if (res.added > 0) made++;
+        else failed++;
+      } catch {
+        failed++;
+      } finally {
+        setGenBusyPage(null);
+      }
+    }
+    setFillProgress(null);
+    await refreshWalk().catch(() => undefined);
+    if (fillCancelRef.current) toast('Stopped — run it again any time to fill the rest.', 'err');
+    else if (made > 0) toast(`Questions made for ${made} page${made === 1 ? '' : 's'}${failed ? ` · ${failed} could not be filled` : ''}`);
+    else toast('No new questions could be made. Try again in a bit.', 'err');
+  }, [deckId, materialId, pages, refreshWalk, toast]);
+
+  useEffect(
+    () => () => {
+      fillCancelRef.current = true;
+    },
+    [],
+  );
+
   const resetWalk = useCallback(async () => {
     const ok = await ask('Reset this walk?', {
       body: 'This clears every page tick and any half-finished question run for this source. Your answers in Practice and your cards stay.',
@@ -402,6 +474,29 @@ export default function Walkthrough() {
   };
 
   const renderRight = () => {
+    if (fillProgress)
+      return (
+        <div className="rise">
+          <div className="eyebrow">Making questions</div>
+          <h2 className="mt-2 font-serif text-[24px] font-[450] leading-tight">Filling the missing pages…</h2>
+          <p className="mt-2 max-w-md text-[14px] leading-relaxed text-ink-2">
+            Page {fillProgress.page} · {fillProgress.done} of {fillProgress.total} done. You can navigate away and run this again later — finished pages are kept.
+          </p>
+          <div className="mt-4 h-2 max-w-[240px] overflow-hidden rounded-full bg-line" aria-hidden>
+            <div className="h-full rounded-full bg-mark-strong transition-[width] duration-500" style={{ width: `${fillProgress.total ? (fillProgress.done / fillProgress.total) * 100 : 0}%` }} />
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="mt-5"
+            onClick={() => {
+              fillCancelRef.current = true;
+            }}
+          >
+            Stop
+          </Button>
+        </div>
+      );
     if (warmup === 'intro')
       return (
         <div className="rise">
@@ -582,6 +677,7 @@ export default function Walkthrough() {
 
     // read phase
     const checkedHere = cur.run_state ? cur.run_state.correctIds.length + cur.run_state.wrongIds.length : 0;
+    const missingCount = pages.filter(pageNeedsQuestions).length;
     return (
       <div className="rise">
         <h2 className="font-serif text-[24px] font-[450] leading-tight">
@@ -592,8 +688,28 @@ export default function Walkthrough() {
             ? `You answered ${checkedHere} of ${curQuestions.length} questions on this page. Continue the same run, or reread first.`
             : curQuestions.length > 0
               ? `${curQuestions.length} question${curQuestions.length === 1 ? '' : 's'} waiting on the right. The tick for this page only turns green when you can answer them — reading alone leaves it pale.`
-              : 'No questions were made from this page yet. Reading still counts — marking it read completes this page.'}
+              : cur.coverage === 'low_text'
+                ? 'This page has almost no readable text, so questions cannot be made from it yet. Reading still counts — marking it read completes this page.'
+                : 'No questions were made from this page yet. Reading still counts — marking it read completes this page for now.'}
         </p>
+        {pageNeedsQuestions(cur) && cur.coverage !== 'low_text' && (
+          <div className="mt-4 rounded-xl border border-line bg-surface px-4 py-3.5">
+            <p className="text-[13.5px] leading-relaxed text-ink-2">
+              This page needs questions ({cur.questions} of {cur.target_questions}).
+              {missingCount > 1 ? ` ${missingCount} pages in this source need questions.` : ''}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button variant="secondary" size="sm" loading={genBusyPage === cur.page} disabled={fillProgress != null} onClick={() => void makeQuestionsForPage(cur.page)}>
+                Make questions for this page
+              </Button>
+              {missingCount > 1 && (
+                <Button variant="ghost" size="sm" disabled={genBusyPage != null} onClick={() => void fillMissingPages()}>
+                  Make questions for all missing pages ({missingCount})
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
         {curQuestions.length > 0 ? (
           <Button variant="primary" size="lg" className="mt-5" onClick={() => setPhase('prove')}>
             {cur.run_state ? 'Continue questions' : 'Start questions'}
@@ -604,6 +720,7 @@ export default function Walkthrough() {
             size="lg"
             className="mt-5"
             loading={progressBusy}
+            disabled={genBusyPage === cur.page}
             onClick={() =>
               void (async () => {
                 if (await markPageRead(cur.page)) setPhase('done');

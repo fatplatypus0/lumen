@@ -1,13 +1,14 @@
 import { fsrs, Rating, State, type Card, type Grade } from 'ts-fsrs';
 import { db } from './db.ts';
 import { aiEnabled } from './llm.ts';
-import { gradeShortAI } from './ai.ts';
+import { generatePageQuestionsAI, gradeShortAI } from './ai.ts';
+import { generateOffline } from './heuristic.ts';
 import { topUpQuestions } from './ingest.ts';
-import { findQuotePage, type PageTextRow } from './store.ts';
+import { findQuotePage, storeGenerated, type PageTextRow } from './store.ts';
 import { HttpError } from './pdf.ts';
 import { gradeLocal, masteryLabel, masteryOf, minutesSince, scoreCandidate, sigmoid, type Response } from './grading.ts';
 import { calibration, conceptRetention, deckReadiness, effectiveMastery, nextStability, parseUtc, shouldRetire } from './memory.ts';
-import type { QuestionPayload, QType } from './types.ts';
+import type { GenQuestion, QuestionPayload, QType } from './types.ts';
 
 export { masteryLabel, masteryOf, type Response };
 
@@ -717,6 +718,9 @@ export interface WalkPageRow {
   explained: number;
   proved_at: string | null;
   last_attempt_at: string | null;
+  text_chars: number;
+  target_questions: number;
+  coverage: 'covered' | 'few' | 'none' | 'low_text';
   /** Complete means verified for a questions page, or read for a read-only page. */
   complete: boolean;
   read_only: boolean;
@@ -812,7 +816,22 @@ function parseWalkRunState(raw: string | null, page: number, expectedIds: number
   }
 }
 
-function serializeWalkPage(page: number, questionCount: number, row: WalkProgressRow | undefined, expectedIds: number[]): WalkPageRow {
+export const WALK_LOW_TEXT_CHARS = 80;
+
+export function walkTargetQuestions(textChars: number): number {
+  if (textChars < WALK_LOW_TEXT_CHARS) return 0;
+  if (textChars < 1800) return 2;
+  if (textChars < 3000) return 3;
+  return 4;
+}
+
+export function walkCoverageFor(textChars: number, questionCount: number): WalkPageRow['coverage'] {
+  if (textChars < WALK_LOW_TEXT_CHARS) return 'low_text';
+  if (questionCount === 0) return 'none';
+  return questionCount < walkTargetQuestions(textChars) ? 'few' : 'covered';
+}
+
+function serializeWalkPage(page: number, questionCount: number, row: WalkProgressRow | undefined, expectedIds: number[], textChars = 0): WalkPageRow {
   const runState = row?.run_state ? parseWalkRunState(row.run_state, page, expectedIds) : null;
   const state = row && (row.state === 'visited' || row.state === 'verified' || row.state === 'shaky') ? (row.state as WalkCompletionState) : null;
   const readOnly = questionCount === 0;
@@ -826,6 +845,9 @@ function serializeWalkPage(page: number, questionCount: number, row: WalkProgres
     explained: row?.explained ?? 0,
     proved_at: row?.proved_at ?? null,
     last_attempt_at: row?.last_attempt_at ?? null,
+    text_chars: textChars,
+    target_questions: walkTargetQuestions(textChars),
+    coverage: walkCoverageFor(textChars, questionCount),
     complete,
     read_only: readOnly,
     in_progress: !!runState,
@@ -894,6 +916,7 @@ export function getWalkthrough(deckId: number, materialId: number) {
   }
   const bucketOf = (q: QuestionRow) => resolved.get(q.id) ?? pageNos[0] ?? 1;
 
+  const textCharsByPage = new Map(pageTexts.map((p) => [p.page_no, p.text.trim().length]));
   const counts = new Map<number, number>();
   const idsByPage = new Map<number, number[]>();
   for (const q of qs) {
@@ -923,7 +946,7 @@ export function getWalkthrough(deckId: number, materialId: number) {
       r.run_state = null;
       r.run_id = null;
     }
-    return serializeWalkPage(page, counts.get(page) ?? 0, r, expectedIds);
+    return serializeWalkPage(page, counts.get(page) ?? 0, r, expectedIds, textCharsByPage.get(page) ?? 0);
   });
   const questions = qs.map((q) => ({ ...publicQuestion(q, q.concept_id ? (conceptNames.get(q.concept_id) ?? null) : null), source_page: bucketOf(q) }));
   return { material: mat, pages, questions };
@@ -996,7 +1019,7 @@ export function saveWalkPartial(deckId: number, materialId: number, pageNo: numb
        updated_at = excluded.updated_at`,
   ).run(materialId, pageNo, checkedIds.length ? now : null, snapshot.runId, JSON.stringify(snapshot), now);
   const row = getWalkProgressRow(materialId, pageNo);
-  return { ok: true, page: serializeWalkPage(page.page, expectedIds.length, row, expectedIds) };
+  return { ok: true, page: serializeWalkPage(page.page, expectedIds.length, row, expectedIds, page.text_chars) };
 }
 
 /**
@@ -1018,7 +1041,7 @@ export function finishWalkPage(deckId: number, materialId: number, pageNo: numbe
          run_id = NULL, run_state = NULL, updated_at = excluded.updated_at`,
     ).run(materialId, pageNo, now);
     const row = getWalkProgressRow(materialId, pageNo);
-    return { ok: true, page: serializeWalkPage(page.page, 0, row, []) };
+    return { ok: true, page: serializeWalkPage(page.page, 0, row, [], page.text_chars) };
   }
   const results = latestRunResults(deckId, walkRunContext(materialId, pageNo, runId), expectedIds);
   if (expectedIds.some((id) => !results.has(id))) throw new HttpError(409, 'Some answers from this run have not been saved yet. Finish the questions, then try again.');
@@ -1039,7 +1062,7 @@ export function finishWalkPage(deckId: number, materialId: number, pageNo: numbe
        updated_at = excluded.updated_at`,
   ).run(materialId, pageNo, state, correct, total, state === 'verified' ? now : null, now, now);
   const row = getWalkProgressRow(materialId, pageNo);
-  return { ok: true, page: serializeWalkPage(page.page, total, row, expectedIds) };
+  return { ok: true, page: serializeWalkPage(page.page, total, row, expectedIds, page.text_chars) };
 }
 
 /** Mark a questions-free page read. That completes the page. */
@@ -1055,7 +1078,7 @@ export function markWalkPageRead(deckId: number, materialId: number, pageNo: num
        run_id = NULL, run_state = NULL, updated_at = excluded.updated_at`,
   ).run(materialId, pageNo, now);
   const row = getWalkProgressRow(materialId, pageNo);
-  return { ok: true, page: serializeWalkPage(page.page, 0, row, []) };
+  return { ok: true, page: serializeWalkPage(page.page, 0, row, [], page.text_chars) };
 }
 
 /** Record only the self-explanation flag; proof timestamps/scores are left untouched. */
@@ -1070,7 +1093,7 @@ export function markWalkExplained(deckId: number, materialId: number, pageNo: nu
        updated_at = excluded.updated_at`,
   ).run(materialId, pageNo, expectedIds.length, now);
   const row = getWalkProgressRow(materialId, pageNo);
-  return { ok: true, page: serializeWalkPage(page.page, expectedIds.length, row, expectedIds) };
+  return { ok: true, page: serializeWalkPage(page.page, expectedIds.length, row, expectedIds, page.text_chars) };
 }
 
 /** Clear every page's walk standing for one source (ticks and partial runs). */
@@ -1083,6 +1106,56 @@ export function resetWalkthrough(deckId: number, materialId: number) {
 /** Invalidate all walk progress for a material (used when its content is regenerated). */
 export function clearWalkProgress(materialId: number) {
   db.prepare('DELETE FROM walk_progress WHERE material_id = ?').run(materialId);
+}
+
+/**
+ * Backfill questions for one page whose coverage is "none" or "few". Generation
+ * sees only that page (AI when configured, otherwise the offline generator), so
+ * new questions are grounded in the page being repaired and deduplicated against
+ * the whole source. Low-text pages refuse plainly instead of inventing questions.
+ */
+export async function generateWalkPageQuestions(deckId: number, materialId: number, pageNo: number) {
+  const { w, page, expectedIds } = walkPageOrThrow(deckId, materialId, pageNo);
+  if (page.coverage === 'low_text') throw new HttpError(400, 'This page has almost no readable text, so questions cannot be made from it yet. You can still mark it read.');
+  if (page.coverage === 'covered') return { ok: true, added: 0, page, message: 'This page already has enough questions.' };
+
+  const pg = db.prepare('SELECT page_no, text FROM pages WHERE material_id = ? AND page_no = ?').get(materialId, pageNo) as PageTextRow | undefined;
+  if (!pg || pg.text.trim().length < WALK_LOW_TEXT_CHARS) throw new HttpError(400, 'This page has almost no readable text, so questions cannot be made from it yet. You can still mark it read.');
+
+  const needed = Math.min(4, Math.max(2, page.target_questions - expectedIds.length + 1));
+  const stems = w.questions.map((q) => q.stem);
+  const focus = [
+    ...new Set(
+      w.questions
+        .filter((q) => q.source_page === pageNo)
+        .map((q) => q.concept)
+        .filter((c): c is string => !!c),
+    ),
+  ];
+
+  let qs: GenQuestion[] = [];
+  if (aiEnabled()) {
+    try {
+      qs = await generatePageQuestionsAI(pg, needed, focus, stems);
+    } catch (e) {
+      console.warn('[walk-backfill] page generation failed, falling back to offline:', e);
+    }
+  }
+  // Offline fallback keeps backfill working when no AI is configured — or when the
+  // configured providers are unreachable/quota-exhausted right now.
+  if (!qs.length) qs = generateOffline([pg]).questions;
+  qs = qs.map((q) => ({ ...q, page: pageNo })).slice(0, needed);
+  if (!qs.length) throw new HttpError(503, 'Questions could not be made from this page yet. Please try again in a bit.');
+
+  const stored = storeGenerated(deckId, materialId, { concepts: [], cards: [], questions: qs });
+  const refreshed = getWalkthrough(deckId, materialId);
+  const newPage = refreshed?.pages.find((p) => p.page === pageNo) ?? page;
+  return {
+    ok: true,
+    added: stored.questions,
+    page: newPage,
+    message: stored.questions ? undefined : 'Those questions already existed, so nothing new was added.',
+  };
 }
 
 /** Hub listing for the Walkthrough tab: every ready source with its walk standing. */
@@ -1111,6 +1184,7 @@ export function listWalkthroughs(deckId: number) {
       counts.set(pg, (counts.get(pg) ?? 0) + 1);
     }
     const pages = [...union].sort((a, b) => a - b);
+    const textCharsByPage = new Map(pageTexts.map((p) => [p.page_no, p.text.trim().length]));
     const prog = new Map((progStmt.all(m.id) as { page_no: number; state: string; run_state: string | null }[]).map((r) => [r.page_no, r]));
     const questionCount = (pg: number) => counts.get(pg) ?? 0;
     const isComplete = (pg: number) => {
@@ -1128,6 +1202,11 @@ export function listWalkthroughs(deckId: number) {
       completePages,
       complete: pages.length > 0 && completePages === pages.length,
       inProgress: pages.filter((pg) => !!prog.get(pg)?.run_state).length,
+      needsQuestions: pages.filter((pg) => {
+        const c = walkCoverageFor(textCharsByPage.get(pg) ?? 0, counts.get(pg) ?? 0);
+        return c === 'none' || c === 'few';
+      }).length,
+      lowTextPages: pages.filter((pg) => walkCoverageFor(textCharsByPage.get(pg) ?? 0, counts.get(pg) ?? 0) === 'low_text').length,
       visited: pages.filter((pg) => questionCount(pg) > 0 && prog.get(pg)?.state === 'visited').length,
       shaky: pages.filter((pg) => questionCount(pg) > 0 && prog.get(pg)?.state === 'shaky').length,
       currentPage: pages.find((pg) => !isComplete(pg)) ?? pages[0] ?? null,
