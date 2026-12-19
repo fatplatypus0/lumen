@@ -143,6 +143,51 @@ describe('walkthrough mobile workflow', () => {
   });
 });
 
+describe('alternate practice', () => {
+  it('keeps the source closed and finishes without changing page progress', async () => {
+    const checked = { ...basePage, state: 'verified', correct: 1, complete: true, explained: 1 };
+    mockedApi.mockImplementation(async (url: string, options?: { body?: unknown }) => {
+      if (url === '/decks/1/walk/2' && !options) return { material, pages: [checked], questions: [question] } as never;
+      if (url === '/materials/2/pages') return { pages: [{ page_no: 1, text: 'The source text is here.' }] } as never;
+      if (url.endsWith('/alternatives')) return { questions: [{ ...question, id: 12, stem: 'A different question?' }], message: null } as never;
+      if (url === '/questions/12/submit') return { correct: true, score: 1, answer: true, source: {} } as never;
+      throw new Error(`Unexpected ${url}`);
+    });
+    const user = userEvent.setup();
+    renderWalk();
+    await screen.findByRole('button', { name: 'Try different questions' });
+    await user.click(screen.getByRole('button', { name: 'Try different questions' }));
+    await screen.findByText('A different question?');
+    expect(screen.queryByText('The source text is here.')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /I don’t know — show choices/ }));
+    await user.click(screen.getByRole('button', { name: /True/ }));
+    await user.click(screen.getByRole('button', { name: /Check answer/ }));
+    await user.click(await screen.findByRole('button', { name: /Finish/ }));
+    expect(screen.getByText(/Alternate practice: 1 of 1 correct. This did not change your page check/)).toBeTruthy();
+    expect(mockedApi.mock.calls.some(([url]) => url.endsWith('/progress'))).toBe(false);
+    const submission = mockedApi.mock.calls.find(([url]) => url === '/questions/12/submit');
+    expect(submission?.[1]?.body).toMatchObject({ context: 'walk-extra' });
+  });
+
+  it('ends practice when the learner shows the page', async () => {
+    const checked = { ...basePage, state: 'verified', correct: 1, complete: true, explained: 1 };
+    mockedApi.mockImplementation(async (url: string, options?: { body?: unknown }) => {
+      if (url === '/decks/1/walk/2' && !options) return { material, pages: [checked], questions: [question] } as never;
+      if (url === '/materials/2/pages') return { pages: [{ page_no: 1, text: 'The source text is here.' }] } as never;
+      if (url.endsWith('/alternatives')) return { questions: [{ ...question, id: 12, stem: 'A different question?' }], message: null } as never;
+      throw new Error(`Unexpected ${url}`);
+    });
+    const user = userEvent.setup();
+    renderWalk();
+    await user.click(await screen.findByRole('button', { name: 'Try different questions' }));
+    await screen.findByText('A different question?');
+    await user.click(screen.getByRole('button', { name: 'Page 1 (closed)' }));
+    await user.click(screen.getByRole('button', { name: 'Show the page — end practice' }));
+    await screen.findByText('The source text is here.');
+    expect(screen.queryByText('A different question?')).toBeNull();
+  });
+});
+
 describe('walkthrough hub loading errors', () => {
   it('offers a retry instead of treating a failed request as an empty list', async () => {
     mockedApi.mockRejectedValueOnce(new Error('Network unavailable')).mockResolvedValueOnce([] as never);

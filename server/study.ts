@@ -1394,6 +1394,92 @@ export async function generateWalkPageQuestions(deckId: number, materialId: numb
   };
 }
 
+/**
+ * Optional alternate practice. Variants live outside the active page-check pool:
+ * generating or answering them never changes a page's saved check or its question set.
+ * Quotes must match the source; stem matching filters obvious repeats, not semantic duplicates.
+ */
+export async function generateWalkAlternatives(deckId: number, materialId: number, pageNo: number) {
+  const { page } = walkPageOrThrow(deckId, materialId, pageNo);
+  if (page.run_state) throw new HttpError(409, 'Finish or exit the saved page check before starting alternate practice.');
+  const pg = db.prepare('SELECT page_no, text FROM pages WHERE material_id = ? AND page_no = ?').get(materialId, pageNo) as PageTextRow | undefined;
+  if (!pg || pg.text.trim().length < WALK_LOW_TEXT_CHARS) throw new HttpError(400, 'This page has too little readable text to create alternate questions.');
+  const list = () =>
+    db
+      .prepare("SELECT * FROM questions WHERE deck_id = ? AND material_id = ? AND source_page = ? AND status = 'walk_extra' AND times_seen = 0 ORDER BY id LIMIT 2")
+      .all(deckId, materialId, pageNo) as QuestionRow[];
+  const publicRows = (rows: QuestionRow[]) => rows.map((q) => ({ ...publicQuestion(q, null), source_page: pageNo }));
+  const unused = list();
+  if (unused.length) return { questions: publicRows(unused), message: null };
+
+  const all = db.prepare('SELECT payload, status FROM questions WHERE material_id = ?').all(materialId) as { payload: string; status: string }[];
+  const count = (db.prepare("SELECT COUNT(*) AS n FROM questions WHERE material_id = ? AND source_page = ? AND status = 'walk_extra'").get(materialId, pageNo) as { n: number }).n;
+  if (count >= 12) return { questions: [], message: 'No unused alternate questions remain for this page. Use the regular page check instead.' };
+  const stems = all
+    .map((row) => {
+      try {
+        return (JSON.parse(row.payload) as QuestionPayload).stem;
+      } catch {
+        return '';
+      }
+    })
+    .filter(Boolean);
+  let generated: GenQuestion[] = [];
+  if (aiEnabled()) {
+    try {
+      generated = await generatePageQuestionsAI(pg, 3, [], stems);
+    } catch (e) {
+      console.warn('[walk-alternatives] AI unavailable:', e);
+    }
+  }
+  if (!generated.length) generated = generateOffline([pg]).questions;
+  const prep = preparePages([pg]);
+  const insert =
+    db.prepare(`INSERT INTO questions(deck_id, material_id, concept_id, type, level, payload, source_page, source_quote, attribution, attribution_confidence, evidence_offset, difficulty, status)
+    VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'walk_extra')`);
+  db.transaction(() => {
+    // Another request may have generated questions while this one awaited the model.
+    if (list().length) return;
+    const latest = db.prepare('SELECT payload FROM questions WHERE material_id = ?').all(materialId) as { payload: string }[];
+    const latestStems = latest
+      .map((row) => {
+        try {
+          return (JSON.parse(row.payload) as QuestionPayload).stem;
+        } catch {
+          return '';
+        }
+      })
+      .filter(Boolean);
+    const currentCount = (db.prepare("SELECT COUNT(*) AS n FROM questions WHERE material_id = ? AND source_page = ? AND status = 'walk_extra'").get(materialId, pageNo) as { n: number }).n;
+    let added = 0;
+    if (currentCount >= 12) return;
+    for (const q of generated) {
+      const attr = q.quote ? findQuoteAttributionPrepared(prep, q.quote, pageNo) : null;
+      if (!attr || attr.page !== pageNo || (attr.method !== 'exact' && attr.method !== 'exact_loose')) continue;
+      const normalizedStem = q.stem.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g, ' ').trim();
+      if (!normalizedStem || latestStems.some((stem) => stem.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g, ' ').trim() === normalizedStem || jaccard(stem, q.stem) >= 0.82)) continue;
+      const { stem, options, answer, answers, accept, explanation, option_explanations } = q;
+      insert.run(
+        deckId,
+        materialId,
+        q.type,
+        q.level,
+        JSON.stringify({ stem, options, answer, answers, accept, explanation, option_explanations }),
+        pageNo,
+        q.quote,
+        attr.method,
+        attr.confidence,
+        attr.offset,
+        (q.level - 3) * 0.6,
+      );
+      latestStems.push(q.stem);
+      if (++added >= Math.min(2, 12 - currentCount)) break;
+    }
+  })();
+  const fresh = list();
+  return { questions: publicRows(fresh), message: fresh.length ? null : 'No distinct, source-matched alternatives could be made. Try the regular page check instead.' };
+}
+
 /** Hub listing for the Walkthrough tab: every ready source with its walk standing. */
 export function listWalkthroughs(deckId: number) {
   const mats = db.prepare("SELECT id, name, kind, page_count FROM materials WHERE deck_id = ? AND status = 'ready' ORDER BY id").all(deckId) as {

@@ -100,6 +100,9 @@ export default function Walkthrough() {
   useTitle('Walkthrough', deck.title);
 
   const [data, setData] = useState<WalkData | null>(null);
+  const [alternatives, setAlternatives] = useState<WalkQ[] | null>(null);
+  const [alternativesBusy, setAlternativesBusy] = useState(false);
+  const [alternativeResult, setAlternativeResult] = useState<{ correct: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pageTexts, setPageTexts] = useState<Record<number, string>>({});
   const [textsLoaded, setTextsLoaded] = useState(false);
@@ -528,9 +531,9 @@ export default function Walkthrough() {
   // question or result. Switching panes never opens a closed-book source.
   const makingQuestions = fillProgress !== null;
   useEffect(() => {
-    const showWork = phase !== 'read' || warmup === 'intro' || warmup === 'run' || recap !== 'idle' || !!remed || makingQuestions;
+    const showWork = phase !== 'read' || warmup === 'intro' || warmup === 'run' || recap !== 'idle' || !!remed || !!alternatives || makingQuestions;
     setMobilePane(showWork ? 'work' : 'page');
-  }, [phase, warmup, recap, remed, makingQuestions]);
+  }, [phase, warmup, recap, remed, alternatives, makingQuestions]);
 
   /** +/- reading size: PDF zoom in PDF mode, text size in extracted-text mode. */
   const stepReading = useCallback(
@@ -557,7 +560,7 @@ export default function Walkthrough() {
         toggleFitPage();
         return;
       }
-      if (mode !== 'walk' || phase === 'prove' || warmup === 'run' || recap === 'run' || remed) return;
+      if (mode !== 'walk' || phase === 'prove' || warmup === 'run' || recap === 'run' || remed || alternatives || alternativesBusy) return;
       if (e.key === 'ArrowRight' || e.key === 'PageDown') {
         if (current < pages.length - 1) {
           e.preventDefault();
@@ -597,7 +600,11 @@ export default function Walkthrough() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [current, pages.length, phase, mode, warmup, recap, remed, goToPage, goToNextAttention, stepReading, toggleChrome, toggleFitPage]);
+  }, [current, pages.length, phase, mode, warmup, recap, remed, alternatives, alternativesBusy, goToPage, goToNextAttention, stepReading, toggleChrome, toggleFitPage]);
+
+  useEffect(() => {
+    setAlternativeResult(null);
+  }, [current]);
 
   const doneFocusKeyRef = useRef('');
   useEffect(() => {
@@ -719,8 +726,28 @@ export default function Walkthrough() {
     setPhase(initialPhase(w?.pages.find((p) => p.page === pageNo)));
   };
 
-  const closedKind: 'predict' | 'prove' | 'warmup' | 'recap' | 'remed' | 'explain' | null =
-    recap === 'run'
+  // Results are local to the page where the practice took place.
+  // The question attempts are still stored for feedback/history.
+  const startAlternatives = async () => {
+    if (!cur || alternativesBusy) return;
+    setAlternativesBusy(true);
+    try {
+      const result = await api<{ questions: WalkQ[]; message: string | null }>(`/decks/${deckId}/walk/${materialId}/pages/${cur.page}/alternatives`, { body: {} });
+      if (!result.questions.length) toast(result.message ?? 'No new alternatives could be made.', 'err');
+      else {
+        setAlternativeResult(null);
+        setAlternatives(result.questions);
+      }
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setAlternativesBusy(false);
+    }
+  };
+
+  const closedKind: 'predict' | 'prove' | 'warmup' | 'recap' | 'remed' | 'extra' | 'explain' | null = alternatives
+    ? 'extra'
+    : recap === 'run'
       ? 'recap'
       : remed
         ? 'remed'
@@ -733,9 +760,10 @@ export default function Walkthrough() {
               : phase === 'done' && !!cur && cur.explained !== 1
                 ? 'explain'
                 : null;
-  const navLocked = phase === 'prove' || warmup === 'run' || recap === 'run' || !!remed;
+  const navLocked = phase === 'prove' || warmup === 'run' || recap === 'run' || !!remed || !!alternatives || alternativesBusy;
   const onPeekClosed = () => {
-    if (closedKind === 'prove') void peekAbandonRun();
+    if (closedKind === 'extra') setAlternatives(null);
+    else if (closedKind === 'prove') void peekAbandonRun();
     else if (closedKind === 'predict') {
       if (cur) markPredicted(cur.page);
       setPhase('read');
@@ -747,6 +775,28 @@ export default function Walkthrough() {
   };
 
   const renderRight = () => {
+    if (alternativesBusy)
+      return (
+        <div role="status" className="rise text-sm text-muted">
+          Making alternate questions for this page…
+        </div>
+      );
+    if (alternatives)
+      return (
+        <QuizRunner
+          recallFirst
+          deckId={deckId}
+          title="Alternate practice"
+          questions={alternatives}
+          runContext="walk-extra"
+          afterSubmit={() => void reload()}
+          onDone={(r) => {
+            setAlternativeResult({ correct: r.correct, total: r.total });
+            setAlternatives(null);
+          }}
+          onExit={() => setAlternatives(null)}
+        />
+      );
     if (fillProgress)
       return (
         <div className="rise">
@@ -987,7 +1037,20 @@ export default function Walkthrough() {
             </div>
           )}
 
+          {!cur.read_only && cur.total > 0 && (
+            <p className="mt-4 text-[13px] text-muted">Try different source-matched questions for extra practice. They may test similar ideas, and do not change your page check.</p>
+          )}
+          {alternativeResult && (
+            <p className="mt-4 text-[13px] text-ink-2">
+              Alternate practice: {alternativeResult.correct} of {alternativeResult.total} correct. This did not change your page check.
+            </p>
+          )}
           <div className="mt-6 flex flex-wrap items-center gap-2">
+            {!cur.read_only && cur.total > 0 && (
+              <Button variant="secondary" size="lg" loading={alternativesBusy} onClick={() => void startAlternatives()}>
+                Try different questions
+              </Button>
+            )}
             {!cur.read_only && cur.total > 0 && (
               <Button
                 variant="ghost"
@@ -1430,7 +1493,7 @@ export default function Walkthrough() {
   );
 }
 
-type ClosedKind = 'predict' | 'prove' | 'warmup' | 'recap' | 'remed' | 'explain';
+type ClosedKind = 'predict' | 'prove' | 'warmup' | 'recap' | 'remed' | 'extra' | 'explain';
 
 /**
  * The left half while the book is shut (predict, prove, warm-up, recap, say-it-back):
@@ -1464,6 +1527,7 @@ function ClosedBookPanel({ kind, page, onPeek }: { kind: ClosedKind; page: numbe
       body: 'Retry the missed questions with the page shut — showing it just ends the retry.',
       peek: 'Show the page — end retry',
     },
+    extra: { title: 'From memory', body: 'The page stays shut during alternate practice. This does not change your page check.', peek: 'Show the page — end practice' },
     explain: {
       title: 'Say it back first',
       body: 'Explain this page in your own words while it’s still shut — then the page opens so you can check yourself against it.',
