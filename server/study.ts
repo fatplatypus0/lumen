@@ -3,6 +3,7 @@ import { db } from './db.ts';
 import { aiEnabled } from './llm.ts';
 import { gradeShortAI } from './ai.ts';
 import { topUpQuestions } from './ingest.ts';
+import { findQuotePage, type PageTextRow } from './store.ts';
 import { HttpError } from './pdf.ts';
 import { gradeLocal, masteryLabel, masteryOf, minutesSince, scoreCandidate, sigmoid, type Response } from './grading.ts';
 import { calibration, conceptRetention, deckReadiness, effectiveMastery, nextStability, parseUtc, shouldRetire } from './memory.ts';
@@ -713,10 +714,31 @@ interface WalkProgressRow {
 }
 
 /**
+ * The page a question really belongs to. Generator-claimed page numbers can be badly
+ * wrong (out-of-range claims clamp to a chunk's first page), so trust order is:
+ * (1) the page actually containing the question's verbatim quote, (2) the claimed
+ * page if it exists in this material, (3) its concept's page (same material),
+ * (4) the first page. Stray out-of-range numbers never create phantom pages.
+ */
+function resolveQuestionPage(
+  q: Pick<QuestionRow, 'source_page' | 'source_quote' | 'concept_id'>,
+  pageTexts: PageTextRow[],
+  conceptPageById: Map<number, number | null>,
+): { page: number; quotePage: number | null } {
+  const quotePage = q.source_quote ? findQuotePage(pageTexts, q.source_quote, q.source_page) : null;
+  if (quotePage != null) return { page: quotePage, quotePage };
+  const valid = (n: number | null | undefined) => n != null && (pageTexts.length === 0 || pageTexts.some((p) => p.page_no === n));
+  if (valid(q.source_page)) return { page: q.source_page!, quotePage };
+  const cp = q.concept_id ? (conceptPageById.get(q.concept_id) ?? null) : null;
+  if (valid(cp)) return { page: cp!, quotePage };
+  return { page: pageTexts[0]?.page_no ?? q.source_page ?? 1, quotePage };
+}
+
+/**
  * Everything the Walkthrough split view needs for one source: its pages (from the extracted
- * text), its active questions bucketed by source page (page-less questions ride along on the
- * first page rather than vanishing), and the saved per-page completion. Null if the material
- * doesn't belong to this deck.
+ * text), its active questions bucketed by verified source page, and the saved per-page
+ * completion. Quote-verified corrections are persisted back to the questions table so
+ * citations elsewhere heal too. Null if the material doesn't belong to this deck.
  */
 export function getWalkthrough(deckId: number, materialId: number) {
   const mat = db.prepare('SELECT id, name, kind, page_count, page_from, page_to, status FROM materials WHERE id = ? AND deck_id = ?').get(materialId, deckId) as
@@ -725,9 +747,26 @@ export function getWalkthrough(deckId: number, materialId: number) {
 
   const conceptNames = new Map((db.prepare('SELECT id, name FROM concepts WHERE deck_id = ?').all(deckId) as { id: number; name: string }[]).map((c) => [c.id, c.name]));
   const qs = db.prepare("SELECT * FROM questions WHERE deck_id = ? AND material_id = ? AND status = 'active' ORDER BY id").all(deckId, materialId) as QuestionRow[];
-  const pageNos = (db.prepare('SELECT page_no FROM pages WHERE material_id = ? ORDER BY page_no').all(materialId) as { page_no: number }[]).map((r) => r.page_no);
-  const firstPage = pageNos[0] ?? 1;
-  const bucketOf = (q: QuestionRow) => q.source_page ?? firstPage;
+  const pageTexts = db.prepare('SELECT page_no, text FROM pages WHERE material_id = ? ORDER BY page_no').all(materialId) as PageTextRow[];
+  const pageNos = pageTexts.map((p) => p.page_no);
+  const conceptPageById = new Map(
+    (db.prepare('SELECT id, source_page FROM concepts WHERE material_id = ?').all(materialId) as { id: number; source_page: number | null }[]).map((c) => [c.id, c.source_page]),
+  );
+
+  // Resolve each question's real page once; persist quote-verified corrections.
+  const resolved = new Map<number, number>();
+  for (const q of qs) {
+    const r = resolveQuestionPage(q, pageTexts, conceptPageById);
+    resolved.set(q.id, r.page);
+    if (r.quotePage != null && r.quotePage !== q.source_page) {
+      try {
+        db.prepare('UPDATE questions SET source_page = ? WHERE id = ?').run(r.quotePage, q.id);
+      } catch {
+        /* best-effort repair; bucketing above already uses the corrected page */
+      }
+    }
+  }
+  const bucketOf = (q: QuestionRow) => resolved.get(q.id) ?? pageNos[0] ?? 1;
 
   const counts = new Map<number, number>();
   for (const q of qs) counts.set(bucketOf(q), (counts.get(bucketOf(q)) ?? 0) + 1);
@@ -744,7 +783,7 @@ export function getWalkthrough(deckId: number, materialId: number) {
       explained: r?.explained ?? 0,
     };
   });
-  const questions = qs.map((q) => ({ ...publicQuestion(q, q.concept_id ? (conceptNames.get(q.concept_id) ?? null) : null), source_page: q.source_page }));
+  const questions = qs.map((q) => ({ ...publicQuestion(q, q.concept_id ? (conceptNames.get(q.concept_id) ?? null) : null), source_page: bucketOf(q) }));
   return { material: mat, pages, questions };
 }
 
@@ -766,17 +805,19 @@ export function listWalkthroughs(deckId: number) {
     kind: string;
     page_count: number | null;
   }[];
-  const pageNosStmt = db.prepare('SELECT page_no FROM pages WHERE material_id = ? ORDER BY page_no');
-  const qPagesStmt = db.prepare("SELECT source_page FROM questions WHERE deck_id = ? AND material_id = ? AND status = 'active'");
+  const pageTextsStmt = db.prepare('SELECT page_no, text FROM pages WHERE material_id = ? ORDER BY page_no');
+  const qPagesStmt = db.prepare("SELECT source_page, source_quote, concept_id FROM questions WHERE deck_id = ? AND material_id = ? AND status = 'active'");
+  const conceptStmt = db.prepare('SELECT id, source_page FROM concepts WHERE material_id = ?');
   const progStmt = db.prepare('SELECT page_no, state FROM walk_progress WHERE material_id = ?');
   return mats.map((m) => {
-    const pageNos = (pageNosStmt.all(m.id) as { page_no: number }[]).map((r) => r.page_no);
-    const first = pageNos[0] ?? 1;
+    const pageTexts = pageTextsStmt.all(m.id) as PageTextRow[];
+    const pageNos = pageTexts.map((p) => p.page_no);
+    const conceptPageById = new Map((conceptStmt.all(m.id) as { id: number; source_page: number | null }[]).map((c) => [c.id, c.source_page]));
     const union = new Set(pageNos);
     let questions = 0;
-    for (const r of qPagesStmt.all(deckId, m.id) as { source_page: number | null }[]) {
+    for (const r of qPagesStmt.all(deckId, m.id) as Pick<QuestionRow, 'source_page' | 'source_quote' | 'concept_id'>[]) {
       questions++;
-      union.add(r.source_page ?? first);
+      union.add(resolveQuestionPage(r, pageTexts, conceptPageById).page);
     }
     const pages = [...union].sort((a, b) => a - b);
     const prog = new Map((progStmt.all(m.id) as { page_no: number; state: string }[]).map((r) => [r.page_no, r.state]));

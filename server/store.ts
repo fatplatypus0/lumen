@@ -45,6 +45,10 @@ export function storeGenerated(deckId: number, materialId: number | null, gen: G
   const insQ = db.prepare('INSERT INTO questions(deck_id, material_id, concept_id, type, level, payload, source_page, source_quote, difficulty) VALUES (?,?,?,?,?,?,?,?,?)');
   const insC = db.prepare('INSERT INTO cards(deck_id, material_id, concept_id, front, back, source_page, fsrs, due, state) VALUES (?,?,?,?,?,?,?,?,0)');
 
+  // Page texts for quote-verified attribution (loaded lazily, once per call).
+  let matPages: PageTextRow[] | null = null;
+  const pagesOf = (): PageTextRow[] => (matPages ??= materialId ? (db.prepare('SELECT page_no, text FROM pages WHERE material_id = ? ORDER BY page_no').all(materialId) as PageTextRow[]) : []);
+
   let nq = 0;
   let nc = 0;
   const tx = db.transaction(() => {
@@ -60,12 +64,37 @@ export function storeGenerated(deckId: number, materialId: number | null, gen: G
     for (const q of gen.questions) {
       if (existingStems.some((s) => s && jaccard(s, q.stem) >= 0.82)) continue;
       existingStems.push(q.stem);
-      insQ.run(deckId, materialId, concepts.ensure(q.concept), q.type, q.level, JSON.stringify(payloadOf(q)), q.page ?? null, q.quote ?? null, (q.level - 3) * 0.6);
+      const verifiedPage = q.quote ? findQuotePage(pagesOf(), q.quote, q.page ?? null) : null;
+      insQ.run(deckId, materialId, concepts.ensure(q.concept), q.type, q.level, JSON.stringify(payloadOf(q)), verifiedPage ?? q.page ?? null, q.quote ?? null, (q.level - 3) * 0.6);
       nq++;
     }
   });
   tx();
   return { questions: nq, cards: nc };
+}
+
+export interface PageTextRow {
+  page_no: number;
+  text: string;
+}
+
+const normSearchText = (t: string) => t.toLowerCase().replace(/\s+/g, ' ').trim();
+
+/**
+ * Which page actually contains this verbatim quote? Generator-claimed page numbers are
+ * unreliable (an out-of-range claim gets clamped to the chunk's first page upstream),
+ * so the quote — required to be verbatim from the supporting page — is the ground truth.
+ * Nearest to the claimed page wins when a quote appears on several pages.
+ */
+export function findQuotePage(pages: PageTextRow[], quote: string, claimed: number | null): number | null {
+  const needle = normSearchText(quote);
+  if (needle.length < 12) return null;
+  const hits = pages.filter((p) => normSearchText(p.text).includes(needle)).map((p) => p.page_no);
+  if (!hits.length) return null;
+  if (claimed != null && hits.includes(claimed)) return claimed;
+  let best = hits[0];
+  for (const h of hits) if (claimed == null || Math.abs(h - claimed) < Math.abs(best - claimed)) best = h;
+  return best;
 }
 
 function payloadOf(q: GenQuestion) {
