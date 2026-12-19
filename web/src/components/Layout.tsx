@@ -4,6 +4,7 @@ import {
   BookOpen,
   BookOpenCheck,
   CalendarCheck,
+  ChevronRight,
   Crosshair,
   FileQuestion,
   Files,
@@ -167,11 +168,64 @@ function SideItem({
   );
 }
 
+/** A deck in the quick-switcher (shown when not inside a deck): cover, mastery bar, due badges. */
+function DeckRow({ d, collapsed, onNavigate }: { d: DeckSummary; collapsed: boolean; onNavigate?: () => void }) {
+  const pct = Math.round((d.mastery ?? 0) * 100);
+  const due = d.cardsDue + d.savantDue;
+  if (collapsed)
+    return (
+      <NavLink
+        to={paths.deck(d.id)}
+        onClick={onNavigate}
+        title={d.title}
+        aria-label={d.title}
+        className="relative mx-auto flex size-10 items-center justify-center rounded-lg text-[17px] transition hover:bg-sunk"
+      >
+        <span aria-hidden>{d.emoji}</span>
+        {due > 0 && <span aria-hidden className="absolute right-1 top-1 size-2 rounded-full bg-mark-strong ring-2 ring-surface" />}
+      </NavLink>
+    );
+  return (
+    <NavLink to={paths.deck(d.id)} onClick={onNavigate} className="group flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition hover:bg-sunk/70">
+      <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-sunk text-[16px]">
+        {d.emoji}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[13px] font-medium text-ink-2 transition group-hover:text-ink">{d.title}</span>
+        <span className="mt-1 flex items-center gap-1.5">
+          <span className="h-1 w-14 shrink-0 overflow-hidden rounded-full bg-line" aria-hidden>
+            <span className="block h-full rounded-full bg-mark-strong transition-[width] duration-500" style={{ width: `${pct}%` }} />
+          </span>
+          {d.processing ? (
+            <span className="inline-flex items-center gap-1 text-[10.5px] text-faint">
+              <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-mark-strong" /> Preparing
+            </span>
+          ) : (
+            <span className="num text-[10.5px] text-faint">{d.questions ? `${pct}%` : 'New'}</span>
+          )}
+          {d.cardsDue > 0 && (
+            <span className="num rounded bg-mark px-1 text-[10px] font-semibold text-ink" title={`${d.cardsDue} flashcards due`}>
+              {d.cardsDue}
+            </span>
+          )}
+          {d.savantDue > 0 && (
+            <span className="num rounded bg-mark px-1 text-[10px] font-semibold text-ink" title={`${d.savantDue} lessons to re-check in Savant`}>
+              {d.savantDue}
+            </span>
+          )}
+        </span>
+      </span>
+      <ChevronRight className="size-3.5 shrink-0 text-faint opacity-0 transition group-hover:opacity-100" strokeWidth={2} aria-hidden />
+    </NavLink>
+  );
+}
+
 /** Sidebar contents, shared by the desktop rail and the mobile drawer. */
 function SidebarContent({
   collapsed,
   deckId,
   deckSummary,
+  deckList,
   settings,
   onNavigate,
   onToggleCollapse,
@@ -180,6 +234,7 @@ function SidebarContent({
   collapsed: boolean;
   deckId: number | null;
   deckSummary: DeckSummary | null;
+  deckList: DeckSummary[];
   settings: Settings | null;
   onNavigate?: () => void;
   onToggleCollapse?: () => void;
@@ -228,6 +283,36 @@ function SidebarContent({
             {!collapsed && 'New deck'}
           </Link>
         </div>
+
+        {!inDeck && (
+          <>
+            {collapsed ? (
+              <div className="mx-3 my-2 border-t border-line" />
+            ) : (
+              <div className="flex items-baseline justify-between px-2.5 pb-1 pt-3">
+                <span className="text-[11px] font-medium uppercase tracking-[0.09em] text-faint">Your decks</span>
+                {deckList.length > 0 && <span className="num text-[11px] text-faint">{deckList.length}</span>}
+              </div>
+            )}
+            {deckList.length === 0 ? (
+              !collapsed && (
+                <div className="px-3 py-5 text-center">
+                  <BookOpen className="mx-auto size-5 text-faint" strokeWidth={1.5} aria-hidden />
+                  <p className="mt-2 text-[12.5px] font-medium text-muted">No decks yet</p>
+                  <p className="mt-0.5 text-[11.5px] leading-snug text-faint">
+                    Create one above — or open Library <br /> and try the sample chapter.
+                  </p>
+                </div>
+              )
+            ) : (
+              <div className="space-y-0.5">
+                {deckList.map((d) => (
+                  <DeckRow key={d.id} d={d} collapsed={collapsed} onNavigate={onNavigate} />
+                ))}
+              </div>
+            )}
+          </>
+        )}
 
         {inDeck && (
           <>
@@ -370,13 +455,21 @@ export function Layout() {
 
       {/* Sidebar (desktop) — collapses to an icon rail; on smaller screens it becomes a drawer. */}
       <aside className={`no-print hidden shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-200 lg:flex ${collapsed ? 'w-[68px]' : 'w-[216px]'}`}>
-        <SidebarContent collapsed={collapsed} deckId={deckId} deckSummary={deckSummary} settings={settings} onToggleCollapse={toggleCollapse} />
+        <SidebarContent collapsed={collapsed} deckId={deckId} deckSummary={deckSummary} deckList={deckList} settings={settings} onToggleCollapse={toggleCollapse} />
       </aside>
       {drawerOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <button type="button" aria-label="Close menu" className="absolute inset-0 bg-ink/30 backdrop-blur-[2px]" onClick={() => setDrawerOpen(false)} />
           <div className="rise absolute inset-y-0 left-0 w-[280px] max-w-[85vw] border-r border-line bg-surface shadow-lg">
-            <SidebarContent collapsed={false} deckId={deckId} deckSummary={deckSummary} settings={settings} onNavigate={() => setDrawerOpen(false)} onClose={() => setDrawerOpen(false)} />
+            <SidebarContent
+              collapsed={false}
+              deckId={deckId}
+              deckSummary={deckSummary}
+              deckList={deckList}
+              settings={settings}
+              onNavigate={() => setDrawerOpen(false)}
+              onClose={() => setDrawerOpen(false)}
+            />
           </div>
         </div>
       )}
