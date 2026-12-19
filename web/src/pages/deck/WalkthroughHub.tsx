@@ -17,6 +17,11 @@ interface HubItem {
   totalPages: number;
   questions: number;
   verified: number;
+  readOnlyPages: number;
+  readComplete: number;
+  completePages: number;
+  complete: boolean;
+  inProgress: number;
   visited: number;
   shaky: number;
   currentPage: number | null;
@@ -43,8 +48,8 @@ export default function WalkthroughHub() {
       <div className="eyebrow">Walkthrough</div>
       <h1 className="mt-1.5 font-serif text-[28px] font-[450] leading-tight tracking-[-0.015em]">Every page, proven.</h1>
       <p className="mt-2 max-w-xl text-[14px] leading-relaxed text-muted">
-        Read a source page by page and answer its questions before moving on — so nothing slips through untested. Ticks mean <b className="text-ink-2">verified today</b>; Practice and Savant keep
-        cycling the material afterwards.
+        Read a source page by page and answer its questions before moving on — so nothing slips through untested. A green tick means you proved that page; pages with no questions count complete once
+        read. Practice and Savant keep cycling the material afterwards.
       </p>
 
       <div className="mt-8 space-y-3">
@@ -52,10 +57,13 @@ export default function WalkthroughHub() {
           const h = byId.get(m.id);
           const total = h?.totalPages ?? 0;
           const verified = h?.verified ?? 0;
+          const readComplete = h?.readComplete ?? 0;
+          const completePages = h?.completePages ?? verified + readComplete;
           const visited = h?.visited ?? 0;
           const shaky = h?.shaky ?? 0;
-          const started = verified + visited + shaky > 0;
-          const complete = total > 0 && verified === total;
+          const inProgress = h?.inProgress ?? 0;
+          const started = verified + readComplete + visited + shaky + inProgress > 0;
+          const complete = h?.complete ?? (total > 0 && completePages === total);
           const pct = (n: number) => (total ? `${Math.round((n / total) * 100)}%` : '0%');
           return (
             <div key={m.id} className="flex items-center gap-4 rounded-xl border border-line bg-surface px-5 py-4 shadow-xs">
@@ -70,22 +78,29 @@ export default function WalkthroughHub() {
                 </div>
                 {started && (
                   <>
-                    <div className="mt-2.5 flex h-2 max-w-sm overflow-hidden rounded-full bg-line" role="img" aria-label={`${verified} of ${total} pages verified`}>
+                    <div className="mt-2.5 flex h-2 max-w-sm overflow-hidden rounded-full bg-line" role="img" aria-label={`${completePages} of ${total} pages complete`}>
                       {verified > 0 && <span className="h-full bg-good transition-[width] duration-500" style={{ width: pct(verified) }} />}
+                      {readComplete > 0 && <span className="h-full bg-good/35 transition-[width] duration-500" style={{ width: pct(readComplete) }} />}
                       {visited > 0 && <span className="h-full bg-mark-strong transition-[width] duration-500" style={{ width: pct(visited) }} />}
                       {shaky > 0 && <span className="h-full bg-bad transition-[width] duration-500" style={{ width: pct(shaky) }} />}
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[12px] text-muted">
                       {complete ? (
                         <span className="inline-flex items-center gap-1 font-medium text-good">
-                          <Check className="size-3.5" strokeWidth={2.5} aria-hidden /> Complete — every page verified
+                          <Check className="size-3.5" strokeWidth={2.5} aria-hidden /> Complete — every page proved or read
                         </span>
                       ) : (
                         <>
                           <span>
-                            <span className="num font-semibold text-ink-2">{verified}</span> of {total} verified
+                            <span className="num font-semibold text-ink-2">{completePages}</span> of {total} complete
+                          </span>
+                          <span className="num">
+                            · {verified} verified
+                            {readComplete > 0 ? ` · ${readComplete} read-only` : ''}
+                            {visited > 0 ? ` · ${visited} read` : ''}
                           </span>
                           {shaky > 0 && <span className="num text-bad">· {shaky} shaky</span>}
+                          {inProgress > 0 && <span>· questions in progress</span>}
                           {h?.currentPage != null && <span>· resumes at page {h.currentPage}</span>}
                         </>
                       )}

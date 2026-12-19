@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, ChevronsDown, ChevronsUp, Maximize, Minus, Monitor, Plus, RotateCcw, Shuffle, Sparkles } from 'lucide-react';
 import { api, fileIsMissing, pickFile, restoreOriginalFile, type Question, type Response, type Reveal } from '../../api';
 import { paths } from '../../paths';
-import { Button, Loading, btn, useToast } from '../../components/ui';
+import { Button, Loading, ask, btn, useToast } from '../../components/ui';
 import { QuestionView, isAnswered } from '../../components/QuestionView';
 import { PdfPageView } from '../../components/PdfPage';
 import { useDeck } from './DeckLayout';
@@ -17,6 +17,17 @@ import { useTitle } from '../../title';
  * verified once its questions have been answered; reading alone leaves it pale.
  */
 type WalkState = 'visited' | 'verified' | 'shaky';
+interface WalkRunState {
+  runId: string;
+  page: number;
+  questionIds: number[];
+  idx: number;
+  response: Response | null;
+  reveal: Reveal | null;
+  correctIds: number[];
+  wrongIds: number[];
+  updatedAt?: string;
+}
 interface WalkPage {
   page: number;
   questions: number;
@@ -24,6 +35,12 @@ interface WalkPage {
   correct: number;
   total: number;
   explained: number;
+  proved_at: string | null;
+  last_attempt_at: string | null;
+  complete: boolean;
+  read_only: boolean;
+  in_progress: boolean;
+  run_state: WalkRunState | null;
 }
 type WalkQ = Question & { source_page: number | null };
 interface WalkData {
@@ -34,6 +51,17 @@ interface WalkData {
 type Phase = 'predict' | 'read' | 'prove' | 'done';
 
 const STATE_LABEL: Record<WalkState, string> = { visited: 'read, not proven yet', verified: 'verified', shaky: 'shaky — revisit advised' };
+const pageComplete = (p: WalkPage) => p.complete ?? (p.read_only ? p.state === 'visited' || p.state === 'verified' : p.state === 'verified');
+const pageStateLabel = (p: WalkPage) => {
+  if (p.run_state) return `questions in progress — ${p.run_state.correctIds.length + p.run_state.wrongIds.length} of ${p.questions} answered`;
+  if (p.read_only) return p.state ? 'read — complete (no questions on this page)' : 'not visited yet (no questions on this page)';
+  return p.state ? STATE_LABEL[p.state] : 'not visited yet';
+};
+const dateLabel = (iso: string | null) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+};
 const meterColor = (pct: number) => (pct >= 70 ? 'bg-good' : pct >= 40 ? 'bg-mark-strong' : 'bg-bad');
 const shuffle = <T,>(arr: T[]) => {
   const a = [...arr];
@@ -105,6 +133,8 @@ export default function Walkthrough() {
   const [warmup, setWarmup] = useState<'off' | 'intro' | 'run' | 'done'>('off');
   const [recap, setRecap] = useState<'idle' | 'run' | 'done'>('idle');
   const [recapResult, setRecapResult] = useState<{ correct: number; total: number; wrongIds: number[] } | null>(null);
+  const [progressBusy, setProgressBusy] = useState(false);
+  const partialFailedRef = useRef(false);
   const leftRef = useRef<HTMLDivElement>(null);
 
   const predKey = `lumen-walk-predict-${materialId}`;
@@ -131,6 +161,7 @@ export default function Walkthrough() {
   const initialPhase = useCallback(
     (p: WalkPage | undefined): Phase => {
       if (!p) return 'read';
+      if (p.run_state) return 'read'; // offer Continue questions rather than forcing the run open
       if (p.state === 'verified' || p.state === 'shaky') return 'done';
       if (p.questions > 0 && p.state === null && !predictedSet().has(p.page)) return 'predict';
       return 'read';
@@ -145,7 +176,7 @@ export default function Walkthrough() {
         const w = await api<WalkData>(`/decks/${deckId}/walk/${materialId}`);
         if (!alive) return;
         setData(w);
-        const resume = w.pages.findIndex((p) => p.state !== 'verified');
+        const resume = w.pages.findIndex((p) => !pageComplete(p));
         const start = resume === -1 ? 0 : resume;
         setCurrent(start);
         setPhase(initialPhase(w.pages[start]));
@@ -178,7 +209,10 @@ export default function Walkthrough() {
 
   const cur = pages[current];
   const curQuestions = cur ? (pageQ.get(cur.page) ?? []) : [];
-  const verifiedCount = pages.filter((p) => p.state === 'verified').length;
+  const verifiedCount = pages.filter((p) => !p.read_only && p.state === 'verified').length;
+  const readCompleteCount = pages.filter((p) => p.read_only && pageComplete(p)).length;
+  const shakyCount = pages.filter((p) => !p.read_only && p.state === 'shaky').length;
+  const completeCount = pages.filter(pageComplete).length;
   const recapPool = useMemo(() => shuffle(data?.questions.filter((q) => pages.find((p) => p.page === (q.source_page ?? pages[0]?.page))?.state === 'verified') ?? []).slice(0, 8), [data, pages]);
   const warmupPool = useMemo(
     () =>
@@ -193,18 +227,117 @@ export default function Walkthrough() {
     [data, pages, current],
   );
 
-  const saveProgress = useCallback(
-    (page: number, state: WalkState, correct: number, total: number, explained = false) => {
-      setData((d) => (d ? { ...d, pages: d.pages.map((p) => (p.page === page ? { ...p, state, correct, total, explained: explained ? 1 : p.explained } : p)) } : d));
-      void api(`/decks/${deckId}/walk/${materialId}/progress`, { body: { page, state, correct, total, explained } }).catch(() => {});
+  const applyWalkPage = useCallback((row: WalkPage) => {
+    setData((d) => (d ? { ...d, pages: d.pages.map((p) => (p.page === row.page ? row : p)) } : d));
+  }, []);
+
+  const postWalkProgress = useCallback(
+    async (body: Record<string, unknown>) => {
+      const res = await api<{ ok: true; page: WalkPage }>(`/decks/${deckId}/walk/${materialId}/progress`, { body });
+      applyWalkPage(res.page);
+      return res.page;
     },
-    [deckId, materialId],
+    [deckId, materialId, applyWalkPage],
   );
+
+  /** Persist a partial prove run. Failures are shown once per run, not swallowed. */
+  const savePartial = useCallback(
+    async (snapshot: WalkRunState | null) => {
+      if (!snapshot) return true;
+      setData((d) => (d ? { ...d, pages: d.pages.map((p) => (p.page === snapshot.page ? { ...p, in_progress: true, run_state: snapshot } : p)) } : d));
+      try {
+        await api(`/decks/${deckId}/walk/${materialId}/progress`, { body: { action: 'partial', page: snapshot.page, snapshot } });
+        partialFailedRef.current = false;
+        return true;
+      } catch {
+        if (!partialFailedRef.current) {
+          partialFailedRef.current = true;
+          toast('Couldn’t save where you stopped. Stay on this page and try Exit again.', 'err');
+        }
+        return false;
+      }
+    },
+    [deckId, materialId, toast],
+  );
+
+  const markPageRead = useCallback(
+    async (page: number) => {
+      setProgressBusy(true);
+      try {
+        await postWalkProgress({ action: 'read', page });
+        return true;
+      } catch (e) {
+        toast((e as Error).message, 'err');
+        return false;
+      } finally {
+        setProgressBusy(false);
+      }
+    },
+    [postWalkProgress, toast],
+  );
+
+  const saveExplained = useCallback(
+    async (page: number) => {
+      try {
+        await postWalkProgress({ action: 'explain', page });
+      } catch (e) {
+        toast((e as Error).message, 'err');
+      }
+    },
+    [postWalkProgress, toast],
+  );
+
+  const resetWalk = useCallback(async () => {
+    const ok = await ask('Reset this walk?', {
+      body: 'This clears every page tick and any half-finished question run for this source. Your answers in Practice and your cards stay.',
+      ok: 'Reset walk',
+      danger: true,
+    });
+    if (!ok) return;
+    setProgressBusy(true);
+    try {
+      await api(`/decks/${deckId}/walk/${materialId}/progress`, { body: { action: 'reset' } });
+      setData((d) =>
+        d
+          ? {
+              ...d,
+              pages: d.pages.map((p) => ({
+                ...p,
+                state: null,
+                correct: 0,
+                total: p.questions,
+                explained: 0,
+                proved_at: null,
+                last_attempt_at: null,
+                complete: false,
+                in_progress: false,
+                run_state: null,
+              })),
+            }
+          : d,
+      );
+      setRedoNonce(0);
+      setCurrent(0);
+      setWarmup('off');
+      setRecap('idle');
+      setRecapResult(null);
+      setData((d) => {
+        if (d?.pages[0]) setPhase(initialPhase({ ...d.pages[0], state: null, run_state: null, complete: false }));
+        return d;
+      });
+      toast('Walk reset');
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setProgressBusy(false);
+    }
+  }, [deckId, materialId, toast, initialPhase]);
 
   const goToPage = useCallback(
     (idx: number) => {
       const clamped = Math.max(0, Math.min(idx, pages.length - 1));
       setCurrent(clamped);
+      setRedoNonce(0);
       setPdfFailed(false);
       setRecap('idle');
       setRecapResult(null);
@@ -247,10 +380,20 @@ export default function Walkthrough() {
     );
   if (!data) return <Loading />;
 
-  const finishPage = (r: { correct: number; total: number }) => {
-    const state: WalkState = r.total === 0 ? 'visited' : r.correct / r.total >= 0.7 ? 'verified' : 'shaky';
-    saveProgress(cur.page, state, r.correct, r.total);
-    setPhase('done');
+  const finishPage = async (r: { correct: number; total: number; wrongIds: number[]; runId?: string }) => {
+    if (!r.runId) {
+      toast('This run could not be saved. Please answer the page again.', 'err');
+      return;
+    }
+    setProgressBusy(true);
+    try {
+      await postWalkProgress({ action: 'finish', page: cur.page, runId: r.runId });
+      setPhase('done');
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setProgressBusy(false);
+    }
   };
 
   const startRecap = () => {
@@ -356,9 +499,20 @@ export default function Walkthrough() {
           deckId={deckId}
           title={`Page ${cur.page}`}
           questions={curQuestions}
+          materialId={materialId}
+          page={cur.page}
+          initialRun={redoNonce === 0 ? cur.run_state : null}
+          onSnapshot={savePartial}
           afterSubmit={() => void reload()}
           onDone={finishPage}
-          onExit={() => setPhase('read')}
+          onExit={async (snapshot) => {
+            if (snapshot) {
+              const ok = await savePartial(snapshot);
+              if (!ok) return;
+            }
+            setRedoNonce(0);
+            setPhase('read');
+          }}
         />
       );
 
@@ -380,16 +534,17 @@ export default function Walkthrough() {
               <div className="mt-4 h-2 max-w-[240px] overflow-hidden rounded-full bg-line" aria-hidden>
                 <div className={`h-full rounded-full ${meterColor(pct)}`} style={{ width: `${pct}%` }} />
               </div>
+              {cur.proved_at && <p className="mt-2 text-[12.5px] text-faint">Proved {dateLabel(cur.proved_at)}</p>}
             </>
           ) : (
-            <p className="mt-2 font-serif text-[22px] leading-tight">Read — no questions live on this page yet.</p>
+            <p className="mt-2 font-serif text-[22px] leading-tight">Read — this page has no questions, so reading completes it.</p>
           )}
 
           <ExplainBack
             key={cur.page}
             page={cur.page}
             explained={cur.explained === 1}
-            onExplained={() => saveProgress(cur.page, cur.state ?? 'visited', cur.correct, cur.total, true)}
+            onExplained={() => void saveExplained(cur.page)}
             onNotYet={() => {
               setPhase('read');
               leftRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
@@ -426,27 +581,34 @@ export default function Walkthrough() {
     }
 
     // read phase
+    const checkedHere = cur.run_state ? cur.run_state.correctIds.length + cur.run_state.wrongIds.length : 0;
     return (
       <div className="rise">
-        <h2 className="font-serif text-[24px] font-[450] leading-tight">{curQuestions.length > 0 ? 'Read the page, then prove it' : 'Just this page to read'}</h2>
+        <h2 className="font-serif text-[24px] font-[450] leading-tight">
+          {cur.run_state ? 'Pick up where you left off' : curQuestions.length > 0 ? 'Read the page, then prove it' : 'Just this page to read'}
+        </h2>
         <p className="mt-2 max-w-md text-[14px] leading-relaxed text-ink-2">
-          {curQuestions.length > 0
-            ? `${curQuestions.length} question${curQuestions.length === 1 ? '' : 's'} waiting on the right. The tick for this page only turns green when you can answer them — reading alone leaves it pale.`
-            : 'No questions were made from this page yet. Reading still counts — mark it read and move on.'}
+          {cur.run_state
+            ? `You answered ${checkedHere} of ${curQuestions.length} questions on this page. Continue the same run, or reread first.`
+            : curQuestions.length > 0
+              ? `${curQuestions.length} question${curQuestions.length === 1 ? '' : 's'} waiting on the right. The tick for this page only turns green when you can answer them — reading alone leaves it pale.`
+              : 'No questions were made from this page yet. Reading still counts — marking it read completes this page.'}
         </p>
         {curQuestions.length > 0 ? (
           <Button variant="primary" size="lg" className="mt-5" onClick={() => setPhase('prove')}>
-            Start questions
+            {cur.run_state ? 'Continue questions' : 'Start questions'}
           </Button>
         ) : (
           <Button
             variant="primary"
             size="lg"
             className="mt-5"
-            onClick={() => {
-              saveProgress(cur.page, 'visited', 0, 0);
-              setPhase('done');
-            }}
+            loading={progressBusy}
+            onClick={() =>
+              void (async () => {
+                if (await markPageRead(cur.page)) setPhase('done');
+              })()
+            }
           >
             Mark page as read
           </Button>
@@ -472,10 +634,10 @@ export default function Walkthrough() {
               <span className="block truncate font-serif text-[16px] font-[470] leading-tight">{data.material.name}</span>
             </div>
             <span className="num hidden text-[12.5px] text-muted sm:block">{pages.length ? `Page ${cur?.page ?? '–'} of ${pages.length}` : ''}</span>
-            <span className="hidden items-center gap-1 text-[12.5px] text-muted md:flex" title={`${verifiedCount} of ${pages.length} pages verified`}>
+            <span className="hidden items-center gap-1 text-[12.5px] text-muted md:flex" title={`${verifiedCount} verified · ${readCompleteCount} read-only complete · ${shakyCount} shaky`}>
               <Check className="size-3.5 text-good" strokeWidth={2.5} aria-hidden />
               <span className="num">
-                {verifiedCount}/{pages.length}
+                {completeCount}/{pages.length}
               </span>
             </span>
             <div className="flex items-center gap-1">
@@ -509,6 +671,16 @@ export default function Walkthrough() {
             </button>
             <button
               type="button"
+              disabled={phase === 'prove' || warmup === 'run' || recap === 'run' || progressBusy}
+              onClick={() => void resetWalk()}
+              aria-label="Reset this walk"
+              title="Reset this walk"
+              className="rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-30"
+            >
+              <RotateCcw className="size-4" strokeWidth={2} aria-hidden />
+            </button>
+            <button
+              type="button"
               disabled={recapPool.length === 0}
               onClick={startRecap}
               title={recapPool.length === 0 ? 'Verify at least one page first' : 'Mixed questions from verified pages'}
@@ -525,12 +697,20 @@ export default function Walkthrough() {
                 key={p.page}
                 type="button"
                 onClick={() => goToPage(i)}
-                title={`Page ${p.page} — ${p.state ? STATE_LABEL[p.state] : 'not visited yet'}`}
-                aria-label={`Page ${p.page}, ${p.state ? STATE_LABEL[p.state] : 'not visited yet'}`}
+                title={`Page ${p.page} — ${pageStateLabel(p)}`}
+                aria-label={`Page ${p.page}, ${pageStateLabel(p)}`}
                 aria-current={i === current || undefined}
-                className={`flex-1 rounded-full transition-all duration-300 ${
-                  i === current ? 'h-2.5 opacity-100' : 'h-1.5 opacity-60 hover:opacity-100'
-                } ${p.state === 'verified' ? 'bg-good' : p.state === 'shaky' ? 'bg-bad' : p.state === 'visited' ? 'bg-mark-strong' : 'bg-line'}`}
+                className={`flex-1 rounded-full transition-all duration-300 ${i === current ? 'h-2.5 opacity-100' : 'h-1.5 opacity-60 hover:opacity-100'} ${
+                  p.state === 'verified' && !p.read_only
+                    ? 'bg-good'
+                    : pageComplete(p)
+                      ? 'bg-good/50'
+                      : p.state === 'shaky'
+                        ? 'bg-bad'
+                        : p.run_state || p.state === 'visited'
+                          ? 'bg-mark-strong'
+                          : 'bg-line'
+                }`}
               />
             ))}
             {pages.length === 0 && <span className="text-[12.5px] text-faint">This source has no pages to walk yet.</span>}
@@ -691,7 +871,7 @@ function modeState(recap: string, warmup: string): 'walk' | 'warmup' | 'recap' {
 }
 
 /** "Say it back" — self-explanation prompt after proving a page. Self-rated in the MVP. */
-function ExplainBack({ page, explained, onExplained, onNotYet }: { page: number; explained: boolean; onExplained: () => void; onNotYet: () => void }) {
+function ExplainBack({ page, explained, onExplained, onNotYet }: { page: number; explained: boolean; onExplained: () => void | Promise<unknown>; onNotYet: () => void }) {
   const [text, setText] = useState('');
   if (explained)
     return (
@@ -749,6 +929,10 @@ function PredictCard({ q, deckId, onDone }: { q: WalkQ; deckId: number; onDone: 
 function QuizRunner({
   questions,
   deckId,
+  materialId,
+  page,
+  initialRun,
+  onSnapshot,
   title,
   afterSubmit,
   onDone,
@@ -756,29 +940,95 @@ function QuizRunner({
 }: {
   questions: WalkQ[];
   deckId: number;
+  materialId?: number;
+  page?: number;
+  initialRun?: WalkRunState | null;
+  onSnapshot?: (snapshot: WalkRunState | null) => Promise<boolean> | boolean | void;
   title: string;
   afterSubmit: () => void;
-  onDone: (r: { correct: number; total: number; wrongIds: number[] }) => void;
-  onExit: () => void;
+  onDone: (r: { correct: number; total: number; wrongIds: number[]; runId?: string }) => void;
+  onExit?: (snapshot?: WalkRunState | null) => void | Promise<void>;
 }) {
   const toast = useToast();
-  const [idx, setIdx] = useState(0);
-  const [response, setResponse] = useState<Response | null>(null);
-  const [reveal, setReveal] = useState<Reveal | null>(null);
+  const persistRun = materialId != null && page != null && typeof onSnapshot === 'function';
+  const initial = persistRun && initialRun && initialRun.questionIds.join(',') === questions.map((q) => q.id).join(',') ? initialRun : null;
+  const [runId] = useState(() => initial?.runId ?? globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  const [idx, setIdx] = useState(initial?.idx ?? 0);
+  const [response, setResponse] = useState<Response | null>(initial?.response ?? null);
+  const [reveal, setReveal] = useState<Reveal | null>(initial?.reveal ?? null);
   const [busy, setBusy] = useState(false);
-  const correctRef = useRef(0);
-  const wrongRef = useRef<number[]>([]);
+  const correctRef = useRef(initial?.correctIds.length ?? 0);
+  const correctIdsRef = useRef<number[]>(initial?.correctIds ?? []);
+  const wrongRef = useRef<number[]>(initial?.wrongIds ?? []);
   const started = useRef(Date.now());
+  const finishedRef = useRef(false);
+  const snapshotTimerRef = useRef<number | null>(null);
+  const latestSnapshotRef = useRef<WalkRunState | null>(null);
   const q = questions[idx];
+
+  const buildSnapshot = (overrides: Partial<WalkRunState> = {}): WalkRunState | null => {
+    if (materialId == null || page == null) return null;
+    return {
+      runId,
+      page,
+      questionIds: questions.map((x) => x.id),
+      idx: overrides.idx ?? idx,
+      response: overrides.response !== undefined ? overrides.response : response,
+      reveal: overrides.reveal !== undefined ? overrides.reveal : reveal,
+      correctIds: overrides.correctIds ? [...overrides.correctIds] : [...correctIdsRef.current],
+      wrongIds: overrides.wrongIds ? [...overrides.wrongIds] : [...wrongRef.current],
+      updatedAt: new Date().toISOString(),
+    };
+  };
+  latestSnapshotRef.current = buildSnapshot();
+
+  const queueSnapshot = (overrides: Partial<WalkRunState> = {}) => {
+    if (!persistRun || finishedRef.current) return;
+    if (snapshotTimerRef.current != null) window.clearTimeout(snapshotTimerRef.current);
+    snapshotTimerRef.current = window.setTimeout(() => {
+      snapshotTimerRef.current = null;
+      const snap = buildSnapshot(overrides);
+      latestSnapshotRef.current = snap;
+      void onSnapshot?.(snap);
+    }, 350);
+  };
+
+  const changeResponse = (next: Response | null) => {
+    setResponse(next);
+    queueSnapshot({ response: next });
+  };
+
+  // Leaving by any route (Exit button, page jump, unmount) keeps the latest snapshot.
+  useEffect(
+    () => () => {
+      if (snapshotTimerRef.current != null) window.clearTimeout(snapshotTimerRef.current);
+      if (!finishedRef.current && persistRun) {
+        const snap = latestSnapshotRef.current;
+        if (snap) void onSnapshot?.(snap);
+      }
+    },
+    // mount-only by design: cleanup uses the latest snapshot ref
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
 
   const advance = () => {
     if (idx + 1 < questions.length) {
-      setIdx(idx + 1);
+      const nextIdx = idx + 1;
+      setIdx(nextIdx);
       setResponse(null);
       setReveal(null);
       started.current = Date.now();
+      queueSnapshot({ idx: nextIdx, response: null, reveal: null });
     } else {
-      onDone({ correct: correctRef.current, total: questions.length, wrongIds: wrongRef.current });
+      finishedRef.current = true;
+      if (snapshotTimerRef.current != null) window.clearTimeout(snapshotTimerRef.current);
+      onDone({
+        correct: correctRef.current,
+        total: questions.length,
+        wrongIds: [...wrongRef.current],
+        runId: persistRun ? runId : undefined,
+      });
     }
   };
 
@@ -786,17 +1036,37 @@ function QuizRunner({
     if (!q || reveal || busy || !isAnswered(q, response)) return;
     setBusy(true);
     try {
-      const r = await api<Reveal>(`/questions/${q.id}/submit`, { body: { action: 'answer', response, timeMs: Date.now() - started.current } });
+      const context = materialId != null && page != null ? `walk:${materialId}:${page}:${runId}` : undefined;
+      const r = await api<Reveal>(`/questions/${q.id}/submit`, {
+        body: { action: 'answer', response, timeMs: Date.now() - started.current, ...(context ? { context } : {}) },
+      });
       (document.activeElement as HTMLElement | null)?.blur?.();
       setReveal(r);
-      if (r.correct) correctRef.current += 1;
-      else wrongRef.current.push(q.id);
+      const nextCorrectIds = [...correctIdsRef.current];
+      const nextWrongIds = [...wrongRef.current];
+      if (r.correct) {
+        correctRef.current += 1;
+        nextCorrectIds.push(q.id);
+      } else {
+        nextWrongIds.push(q.id);
+      }
+      correctIdsRef.current = nextCorrectIds;
+      wrongRef.current = nextWrongIds;
+      queueSnapshot({ reveal: r, correctIds: nextCorrectIds, wrongIds: nextWrongIds });
       afterSubmit();
     } catch (e) {
       toast((e as Error).message, 'err');
     } finally {
       setBusy(false);
     }
+  };
+
+  const exit = () => {
+    if (snapshotTimerRef.current != null) window.clearTimeout(snapshotTimerRef.current);
+    snapshotTimerRef.current = null;
+    const snap = buildSnapshot();
+    latestSnapshotRef.current = snap;
+    void onExit?.(snap);
   };
 
   useEffect(() => {
@@ -819,17 +1089,17 @@ function QuizRunner({
       const k = e.key.toLowerCase();
       let i = /^[1-8]$/.test(k) ? Number(k) - 1 : 'abcdefgh'.indexOf(k);
       if (q.type === 'tf') {
-        if (k === 't') setResponse({ answer: true });
-        if (k === 'f') setResponse({ answer: false });
+        if (k === 't') changeResponse({ answer: true });
+        if (k === 'f') changeResponse({ answer: false });
         return;
       }
       if (i < 0 || i >= (q.options?.length ?? 0)) return;
-      if (q.type === 'mc') setResponse({ choice: i });
+      if (q.type === 'mc') changeResponse({ choice: i });
       if (q.type === 'multi') {
         const cur = new Set(response?.choices ?? []);
         if (cur.has(i)) cur.delete(i);
         else cur.add(i);
-        setResponse({ choices: [...cur].sort() });
+        changeResponse({ choices: [...cur].sort() });
       }
     };
     window.addEventListener('keydown', onKey);
@@ -850,12 +1120,12 @@ function QuizRunner({
         <span className="h-1.5 w-24 overflow-hidden rounded-full bg-line" aria-hidden>
           <span className="block h-full rounded-full bg-mark-strong transition-[width] duration-500" style={{ width: `${pctDone}%` }} />
         </span>
-        <button type="button" onClick={onExit} className="ml-auto text-[12.5px] font-medium text-muted underline decoration-line underline-offset-2 transition hover:text-ink">
+        <button type="button" onClick={exit} className="ml-auto text-[12.5px] font-medium text-muted underline decoration-line underline-offset-2 transition hover:text-ink">
           Exit
         </button>
       </div>
       <div key={q.id} className="rise mt-4">
-        <QuestionView q={q} deckId={deckId} response={response} onChange={setResponse} reveal={reveal} animate />
+        <QuestionView q={q} deckId={deckId} response={response} onChange={changeResponse} reveal={reveal} animate />
       </div>
       <div className="mt-5 flex flex-wrap items-center gap-2">
         {!reveal ? (

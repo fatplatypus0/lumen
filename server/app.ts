@@ -68,6 +68,11 @@ import {
   getWalkthrough,
   listWalkthroughs,
   saveWalkProgress,
+  finishWalkPage,
+  saveWalkPartial,
+  markWalkPageRead,
+  markWalkExplained,
+  resetWalkthrough,
   weakSpots,
 } from './study.ts';
 import { searchAll } from './search.ts';
@@ -733,12 +738,14 @@ app.patch(
       db.prepare('UPDATE materials SET study = ? WHERE id = ?').run(study ? 1 : 0, m.id);
       if (study) {
         db.prepare("UPDATE materials SET status = 'pending', progress = 0, error = NULL, chunks_done = NULL WHERE id = ?").run(m.id);
+        db.prepare('DELETE FROM walk_progress WHERE material_id = ?').run(m.id);
         enqueueMaterial(m.id, true);
       } else {
         db.prepare("UPDATE materials SET status = 'stored', progress = 1, error = NULL WHERE id = ?").run(m.id);
         db.prepare("DELETE FROM questions WHERE material_id = ? AND status != 'savant'").run(m.id);
         db.prepare('DELETE FROM cards WHERE material_id = ?').run(m.id);
         db.prepare('DELETE FROM concepts WHERE material_id = ?').run(m.id);
+        db.prepare('DELETE FROM walk_progress WHERE material_id = ?').run(m.id);
       }
     }
     return getMaterial(m.id);
@@ -750,6 +757,7 @@ app.post(
   h((req) => {
     const m = getMaterial(idParam(req));
     db.prepare("UPDATE materials SET status = 'pending', progress = 0, error = NULL, chunks_done = NULL WHERE id = ?").run(m.id);
+    db.prepare('DELETE FROM walk_progress WHERE material_id = ?').run(m.id);
     enqueueMaterial(m.id, true);
     return getMaterial(m.id);
   }),
@@ -858,10 +866,19 @@ app.post(
   h((req) => {
     const d = getDeck(idParam(req));
     const mid = int(req.params.materialId);
-    if (!getWalkthrough(d.id, mid)) throw new HttpError(404, 'Source not found');
     const b = req.body ?? {};
+    const action = typeof b.action === 'string' ? b.action : '';
+    if (action === 'reset') return resetWalkthrough(d.id, mid);
     const page = int(b.page);
     if (!page) throw new HttpError(400, 'A page number is required.');
+    if (action === 'finish') return finishWalkPage(d.id, mid, page, b.runId);
+    if (action === 'partial') return saveWalkPartial(d.id, mid, page, b.snapshot);
+    if (action === 'read') return markWalkPageRead(d.id, mid, page);
+    if (action === 'explain') return markWalkExplained(d.id, mid, page);
+    // Legacy payload (older open tab): state + client tally. Page is still validated.
+    const w = getWalkthrough(d.id, mid);
+    if (!w) throw new HttpError(404, 'Source not found');
+    if (!w.pages.some((p) => p.page === page)) throw new HttpError(400, 'That page is not in this source.');
     const state = b.state === 'verified' || b.state === 'shaky' || b.state === 'visited' ? b.state : null;
     if (!state) throw new HttpError(400, 'Unknown walkthrough state.');
     saveWalkProgress(mid, page, state, int(b.correct), int(b.total), !!b.explained);

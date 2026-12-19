@@ -170,6 +170,7 @@ async function processMaterial(id: number) {
 
     db.transaction(() => {
       db.prepare('DELETE FROM pages WHERE material_id = ?').run(id);
+      db.prepare('DELETE FROM walk_progress WHERE material_id = ?').run(id);
       const ins = db.prepare('INSERT INTO pages(material_id, page_no, text) VALUES (?,?,?)');
       texts.forEach((t, i) => ins.run(id, i + 1, t));
       // Text files always; PDFs too when upload-time counting failed (damaged file).
@@ -202,6 +203,8 @@ async function processMaterial(id: number) {
       db.prepare("DELETE FROM questions WHERE material_id = ? AND status != 'savant'").run(id);
       db.prepare('DELETE FROM cards WHERE material_id = ?').run(id);
       db.prepare('DELETE FROM concepts WHERE material_id = ?').run(id);
+      // Fresh questions/pages mean any earlier page standing is stale.
+      db.prepare('DELETE FROM walk_progress WHERE material_id = ?').run(id);
     })();
   }
 

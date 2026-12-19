@@ -1,7 +1,7 @@
 /** Walkthrough data: page grouping and progress persistence (server/study.ts). */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../db.ts';
-import { getWalkthrough, listWalkthroughs, saveWalkProgress } from '../study.ts';
+import { finishWalkPage, getWalkthrough, listWalkthroughs, markWalkExplained, markWalkPageRead, resetWalkthrough, saveWalkPartial, saveWalkProgress, walkRunContext } from '../study.ts';
 
 let deckId: number;
 let matId: number;
@@ -70,5 +70,87 @@ describe('saveWalkProgress', () => {
     expect(hub).toHaveLength(1);
     expect(hub[0].material.id).toBe(matId);
     expect(hub[0]).toMatchObject({ totalPages: 3, questions: 4, verified: 1, visited: 0, shaky: 1, currentPage: 2 });
+  });
+});
+
+describe('batch 1: trustworthy progress', () => {
+  let page2Ids: number[] = [];
+
+  const insAttempt = (qid: number, correct: number, runId: string) =>
+    db
+      .prepare('INSERT INTO attempts(question_id, deck_id, context, action, correct, score, response, time_ms, delta) VALUES (?,?,?,?,?,?,?,?,?)')
+      .run(qid, deckId, walkRunContext(matId, 2, runId), 'answer', correct, correct, '{}', 10, null);
+
+  beforeAll(() => {
+    db.prepare('DELETE FROM walk_progress WHERE material_id = ?').run(matId);
+    db.prepare('DELETE FROM attempts WHERE deck_id = ?').run(deckId);
+    page2Ids = (db.prepare('SELECT id FROM questions WHERE material_id = ? AND source_page = 2 ORDER BY id').all(matId) as { id: number }[]).map((r) => r.id);
+    expect(page2Ids).toHaveLength(2);
+  });
+
+  it('stamps proof/attempt times and completes read-only pages when read', () => {
+    saveWalkProgress(matId, 1, 'verified', 2, 2);
+    const w = getWalkthrough(deckId, matId)!;
+    expect(w.pages[0]).toMatchObject({ state: 'verified', read_only: false, complete: true });
+    expect(w.pages[0].proved_at).toEqual(expect.any(String));
+    expect(w.pages[0].last_attempt_at).toEqual(expect.any(String));
+
+    expect(() => markWalkPageRead(deckId, matId, 1)).toThrow(/has questions/);
+    const read = markWalkPageRead(deckId, matId, 3);
+    expect(read.page).toMatchObject({ state: 'visited', read_only: true, complete: true, questions: 0 });
+
+    const hub = listWalkthroughs(deckId)[0];
+    expect(hub).toMatchObject({ totalPages: 3, verified: 1, readOnlyPages: 1, readComplete: 1, completePages: 2, complete: false });
+  });
+
+  it('saves and resumes a partial run, rejecting mismatched snapshots and pages', () => {
+    const snapshot = {
+      runId: 'batch1-run',
+      page: 2,
+      questionIds: page2Ids,
+      idx: 0,
+      response: { answer: true },
+      reveal: null,
+      correctIds: [],
+      wrongIds: [],
+    };
+    const saved = saveWalkPartial(deckId, matId, 2, snapshot);
+    expect(saved.page).toMatchObject({ state: null, in_progress: true, complete: false });
+    expect(saved.page.run_state?.runId).toBe('batch1-run');
+
+    const w = getWalkthrough(deckId, matId)!;
+    expect(w.pages[1].run_state?.response).toEqual({ answer: true });
+    expect(() => saveWalkPartial(deckId, matId, 2, { ...snapshot, questionIds: [...page2Ids].reverse() })).toThrow(/no longer matches/);
+    expect(() => saveWalkPartial(deckId, matId, 99, snapshot)).toThrow(/not in this source/);
+  });
+
+  it('finishes a run from recorded attempts, not from a client tally', () => {
+    insAttempt(page2Ids[0], 1, 'batch1-run');
+    insAttempt(page2Ids[1], 0, 'batch1-run');
+    expect(() => finishWalkPage(deckId, matId, 2, 'someone-elses-run')).toThrow(/newer run/);
+
+    const fin = finishWalkPage(deckId, matId, 2, 'batch1-run');
+    expect(fin.page).toMatchObject({ state: 'shaky', correct: 1, total: 2, proved_at: null, complete: false, in_progress: false });
+    expect(fin.page.last_attempt_at).toEqual(expect.any(String));
+    expect(fin.page.run_state).toBeNull();
+
+    const explained = markWalkExplained(deckId, matId, 2);
+    expect(explained.page).toMatchObject({ state: 'shaky', explained: 1, last_attempt_at: fin.page.last_attempt_at });
+  });
+
+  it('records a fresh proof time on a later verified run, then reset clears everything', () => {
+    insAttempt(page2Ids[0], 1, 'batch1-run-2');
+    insAttempt(page2Ids[1], 1, 'batch1-run-2');
+    const fin = finishWalkPage(deckId, matId, 2, 'batch1-run-2');
+    expect(fin.page).toMatchObject({ state: 'verified', correct: 2, total: 2, complete: true });
+    expect(fin.page.proved_at).toEqual(expect.any(String));
+
+    const hub = listWalkthroughs(deckId)[0];
+    expect(hub).toMatchObject({ verified: 2, readComplete: 1, completePages: 3, complete: true });
+
+    resetWalkthrough(deckId, matId);
+    const w = getWalkthrough(deckId, matId)!;
+    expect(w.pages.every((p) => p.state === null && !p.complete && !p.in_progress && p.proved_at === null)).toBe(true);
+    expect(listWalkthroughs(deckId)[0]).toMatchObject({ verified: 0, readComplete: 0, completePages: 0, complete: false, inProgress: 0 });
   });
 });
