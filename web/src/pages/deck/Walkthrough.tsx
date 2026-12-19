@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, ChevronsDown, ChevronsUp, Maximize, Minus, Monitor, Plus, RotateCcw, Shuffle, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, ChevronsDown, ChevronsUp, EyeOff, Maximize, Minus, Monitor, Plus, RotateCcw, Shuffle, Sparkles } from 'lucide-react';
 import { api, fileIsMissing, pickFile, restoreOriginalFile, type Question, type Response, type Reveal } from '../../api';
 import { paths } from '../../paths';
 import { Button, Loading, ask, btn, useToast } from '../../components/ui';
 import { QuestionView, isAnswered } from '../../components/QuestionView';
+import { Rich } from '../../components/Rich';
 import { PdfPageView } from '../../components/PdfPage';
 import { useDeck } from './DeckLayout';
 import { useTitle } from '../../title';
@@ -26,6 +27,8 @@ interface WalkRunState {
   reveal: Reveal | null;
   correctIds: number[];
   wrongIds: number[];
+  recall?: string | null;
+  recallDone?: boolean;
   updatedAt?: string;
 }
 interface WalkPage {
@@ -143,6 +146,8 @@ export default function Walkthrough() {
   const [genBusyPage, setGenBusyPage] = useState<number | null>(null);
   const [fillProgress, setFillProgress] = useState<{ done: number; total: number; page: number } | null>(null);
   const partialFailedRef = useRef(false);
+  const runnerVoidRef = useRef(false);
+  const activeRunRef = useRef<string | null>(null);
   const fillCancelRef = useRef(false);
   const leftRef = useRef<HTMLDivElement>(null);
 
@@ -460,6 +465,7 @@ export default function Walkthrough() {
     setProgressBusy(true);
     try {
       await postWalkProgress({ action: 'finish', page: cur.page, runId: r.runId });
+      activeRunRef.current = null;
       setPhase('done');
     } catch (e) {
       toast((e as Error).message, 'err');
@@ -471,6 +477,36 @@ export default function Walkthrough() {
   const startRecap = () => {
     setRecapResult(null);
     setRecap('run');
+  };
+
+  /** Showing the page mid-prove voids the run: clear it server-side (attempts included) and reopen the page. */
+  const peekAbandonRun = async () => {
+    runnerVoidRef.current = true;
+    const runId = activeRunRef.current;
+    activeRunRef.current = null;
+    setPhase('read');
+    if (runId && cur) {
+      try {
+        await postWalkProgress({ action: 'abandon', page: cur.page, runId });
+        toast('That run doesn’t count — you showed the page. Read it again, then answer from memory.');
+      } catch (e) {
+        toast((e as Error).message, 'err');
+      }
+    } else {
+      toast('Run ended — read the page, then answer from memory.');
+    }
+  };
+
+  const closedKind: 'predict' | 'prove' | 'warmup' | 'recap' | 'explain' | null =
+    recap === 'run' ? 'recap' : warmup === 'run' ? 'warmup' : phase === 'prove' ? 'prove' : phase === 'predict' ? 'predict' : phase === 'done' && !!cur && cur.explained !== 1 ? 'explain' : null;
+  const navLocked = phase === 'prove' || warmup === 'run' || recap === 'run';
+  const onPeekClosed = () => {
+    if (closedKind === 'prove') void peekAbandonRun();
+    else if (closedKind === 'predict') {
+      if (cur) markPredicted(cur.page);
+      setPhase('read');
+    } else if (closedKind === 'warmup') setWarmup('done');
+    else if (closedKind === 'recap') setRecap('idle');
   };
 
   const renderRight = () => {
@@ -518,10 +554,11 @@ export default function Walkthrough() {
         </div>
       );
     if (warmup === 'run')
-      return <QuizRunner deckId={deckId} title="Warm-up" questions={warmupPool} afterSubmit={() => void reload()} onDone={() => setWarmup('done')} onExit={() => setWarmup('done')} />;
+      return <QuizRunner recallFirst deckId={deckId} title="Warm-up" questions={warmupPool} afterSubmit={() => void reload()} onDone={() => setWarmup('done')} onExit={() => setWarmup('done')} />;
     if (recap === 'run')
       return (
         <QuizRunner
+          recallFirst
           deckId={deckId}
           title="Mixed recap"
           questions={recapPool}
@@ -591,6 +628,11 @@ export default function Walkthrough() {
       return (
         <QuizRunner
           key={`${cur.page}-${redoNonce}`}
+          recallFirst
+          voidRef={runnerVoidRef}
+          onRunId={(id) => {
+            activeRunRef.current = id;
+          }}
           deckId={deckId}
           title={`Page ${cur.page}`}
           questions={curQuestions}
@@ -652,6 +694,7 @@ export default function Walkthrough() {
                 variant="ghost"
                 size="lg"
                 onClick={() => {
+                  runnerVoidRef.current = false;
                   setRedoNonce((n) => n + 1);
                   setPhase('prove');
                 }}
@@ -687,7 +730,7 @@ export default function Walkthrough() {
           {cur.run_state
             ? `You answered ${checkedHere} of ${curQuestions.length} questions on this page. Continue the same run, or reread first.`
             : curQuestions.length > 0
-              ? `${curQuestions.length} question${curQuestions.length === 1 ? '' : 's'} waiting on the right. The tick for this page only turns green when you can answer them — reading alone leaves it pale.`
+              ? `${curQuestions.length} question${curQuestions.length === 1 ? '' : 's'} waiting on the right. The tick for this page only turns green when you can answer them — reading alone leaves it pale. The page closes while you answer, so the answers have to come from memory.`
               : cur.coverage === 'low_text'
                 ? 'This page has almost no readable text, so questions cannot be made from it yet. Reading still counts — marking it read completes this page.'
                 : 'No questions were made from this page yet. Reading still counts — marking it read completes this page for now.'}
@@ -711,7 +754,15 @@ export default function Walkthrough() {
           </div>
         )}
         {curQuestions.length > 0 ? (
-          <Button variant="primary" size="lg" className="mt-5" onClick={() => setPhase('prove')}>
+          <Button
+            variant="primary"
+            size="lg"
+            className="mt-5"
+            onClick={() => {
+              runnerVoidRef.current = false;
+              setPhase('prove');
+            }}
+          >
             {cur.run_state ? 'Continue questions' : 'Start questions'}
           </Button>
         ) : (
@@ -760,7 +811,7 @@ export default function Walkthrough() {
             <div className="flex items-center gap-1">
               <button
                 type="button"
-                disabled={current <= 0}
+                disabled={current <= 0 || navLocked}
                 onClick={() => goToPage(current - 1)}
                 aria-label="Previous page"
                 className="rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-30"
@@ -769,7 +820,7 @@ export default function Walkthrough() {
               </button>
               <button
                 type="button"
-                disabled={current >= pages.length - 1}
+                disabled={current >= pages.length - 1 || navLocked}
                 onClick={() => goToPage(current + 1)}
                 aria-label="Next page"
                 className="rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-30"
@@ -798,7 +849,7 @@ export default function Walkthrough() {
             </button>
             <button
               type="button"
-              disabled={recapPool.length === 0}
+              disabled={recapPool.length === 0 || navLocked}
               onClick={startRecap}
               title={recapPool.length === 0 ? 'Verify at least one page first' : 'Mixed questions from verified pages'}
               className="hidden h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-40 lg:flex"
@@ -813,6 +864,7 @@ export default function Walkthrough() {
               <button
                 key={p.page}
                 type="button"
+                disabled={navLocked}
                 onClick={() => goToPage(i)}
                 title={`Page ${p.page} — ${pageStateLabel(p)}`}
                 aria-label={`Page ${p.page}, ${pageStateLabel(p)}`}
@@ -867,7 +919,9 @@ export default function Walkthrough() {
           <div className="relative min-h-0">
             <section key={cur?.page ?? 'none'} ref={leftRef} className="h-full min-h-0 overflow-y-auto bg-paper px-6 py-6 xl:px-10" aria-label={`Page ${cur?.page ?? ''}`}>
               {cur &&
-                (pdfMode ? (
+                (closedKind ? (
+                  <ClosedBookPanel kind={closedKind} page={cur.page} onPeek={closedKind === 'explain' ? undefined : onPeekClosed} />
+                ) : pdfMode ? (
                   <div className="mx-auto max-w-[780px]">
                     <PdfPageView url={pdfUrl} page={cur.page} zoom={pdfZoom} fitPage={fitPage} onError={onPdfError} />
                   </div>
@@ -913,7 +967,7 @@ export default function Walkthrough() {
                     )}
                   </div>
                 ))}
-              {cur && current < pages.length - 1 && (
+              {cur && !closedKind && current < pages.length - 1 && (
                 <div className="mx-auto mt-5 max-w-[68ch] text-center">
                   <button type="button" onClick={() => goToPage(current + 1)} className="text-[13px] font-medium text-muted underline decoration-line underline-offset-4 transition hover:text-ink">
                     Next page →
@@ -921,7 +975,7 @@ export default function Walkthrough() {
                 </div>
               )}
             </section>
-            {pdfMode && cur && (
+            {pdfMode && cur && !closedKind && (
               <div className="absolute right-3 top-3 z-10 flex items-center gap-0.5 rounded-full bg-surface/95 py-0.5 pl-3 pr-1 text-muted opacity-0 shadow-md ring-1 ring-line backdrop-blur transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100">
                 {data.material.page_from && data.material.page_from !== 1 ? <span className="num mr-1 text-[11px]">original p. {data.material.page_from + cur.page - 1}</span> : null}
                 <button
@@ -977,6 +1031,58 @@ export default function Walkthrough() {
           </aside>
         </div>
       </div>
+    </div>
+  );
+}
+
+type ClosedKind = 'predict' | 'prove' | 'warmup' | 'recap' | 'explain';
+
+/**
+ * The left half while the book is shut (predict, prove, warm-up, recap, say-it-back):
+ * the page is not rendered at all, so answers can only come from memory. Showing the
+ * page is allowed but ends the run — proving only counts when it was closed-book.
+ */
+function ClosedBookPanel({ kind, page, onPeek }: { kind: ClosedKind; page: number; onPeek?: () => void }) {
+  const copy: Record<ClosedKind, { title: string; body: string; peek?: string }> = {
+    predict: {
+      title: 'Guess first',
+      body: 'Try the question on the right from what you already know. A wrong guess is fine — it helps the real answer stick when you read.',
+      peek: 'Show the page',
+    },
+    prove: {
+      title: 'Answer from memory',
+      body: 'The page stays shut while you answer. Showing it ends this run — you’ll read the page again and start the questions over.',
+      peek: 'Show the page — end this run',
+    },
+    warmup: {
+      title: 'From memory',
+      body: 'These warm-up questions come from pages you already covered — the page stays shut for them too.',
+      peek: 'Show the page — end the warm-up',
+    },
+    recap: {
+      title: 'From memory',
+      body: 'Mixed questions from your verified pages, answered with the book shut.',
+      peek: 'Show the page — end the recap',
+    },
+    explain: {
+      title: 'Say it back first',
+      body: 'Explain this page in your own words while it’s still shut — then the page opens so you can check yourself against it.',
+    },
+  };
+  const c = copy[kind];
+  return (
+    <div className="flex h-full flex-col items-center justify-center px-8 py-10 text-center">
+      <span className="flex size-12 items-center justify-center rounded-full bg-sunk text-muted" aria-hidden>
+        <EyeOff className="size-6" strokeWidth={1.5} aria-hidden />
+      </span>
+      <p className="eyebrow mt-5">{kind === 'warmup' || kind === 'recap' ? 'Book closed' : `Page ${page} closed`}</p>
+      <h2 className="mt-2 font-serif text-[24px] font-[450] leading-tight">{c.title}</h2>
+      <p className="mt-2 max-w-[420px] text-[14px] leading-relaxed text-ink-2">{c.body}</p>
+      {onPeek && c.peek && (
+        <button type="button" onClick={onPeek} className="mt-5 text-[12.5px] font-medium text-muted underline decoration-line underline-offset-2 transition hover:text-ink">
+          {c.peek}
+        </button>
+      )}
     </div>
   );
 }
@@ -1050,6 +1156,9 @@ function QuizRunner({
   page,
   initialRun,
   onSnapshot,
+  recallFirst = false,
+  voidRef,
+  onRunId,
   title,
   afterSubmit,
   onDone,
@@ -1058,6 +1167,11 @@ function QuizRunner({
   questions: WalkQ[];
   deckId: number;
   materialId?: number;
+  /** Closed-book gate: the user says the answer from memory before the choices appear. */
+  recallFirst?: boolean;
+  /** Set by the parent when the page was shown mid-run: this run must not persist. */
+  voidRef?: { current: boolean };
+  onRunId?: (runId: string) => void;
   page?: number;
   initialRun?: WalkRunState | null;
   onSnapshot?: (snapshot: WalkRunState | null) => Promise<boolean> | boolean | void;
@@ -1073,6 +1187,8 @@ function QuizRunner({
   const [idx, setIdx] = useState(initial?.idx ?? 0);
   const [response, setResponse] = useState<Response | null>(initial?.response ?? null);
   const [reveal, setReveal] = useState<Reveal | null>(initial?.reveal ?? null);
+  const [recall, setRecall] = useState(initial?.recall ?? '');
+  const [recallDone, setRecallDone] = useState(() => initial?.reveal != null || initial?.recallDone === true);
   const [busy, setBusy] = useState(false);
   const correctRef = useRef(initial?.correctIds.length ?? 0);
   const correctIdsRef = useRef<number[]>(initial?.correctIds ?? []);
@@ -1082,6 +1198,14 @@ function QuizRunner({
   const snapshotTimerRef = useRef<number | null>(null);
   const latestSnapshotRef = useRef<WalkRunState | null>(null);
   const q = questions[idx];
+  const recallActive = !!q && recallFirst && q.type !== 'short' && !recallDone && !reveal;
+
+  // Tell the parent this run's id once, so showing the page can void it server-side.
+  useEffect(() => {
+    onRunId?.(runId);
+    // mount-only by design
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const buildSnapshot = (overrides: Partial<WalkRunState> = {}): WalkRunState | null => {
     if (materialId == null || page == null) return null;
@@ -1094,6 +1218,8 @@ function QuizRunner({
       reveal: overrides.reveal !== undefined ? overrides.reveal : reveal,
       correctIds: overrides.correctIds ? [...overrides.correctIds] : [...correctIdsRef.current],
       wrongIds: overrides.wrongIds ? [...overrides.wrongIds] : [...wrongRef.current],
+      recall: (overrides.recall !== undefined ? overrides.recall : recall) || null,
+      recallDone: overrides.recallDone !== undefined ? overrides.recallDone : recallDone,
       updatedAt: new Date().toISOString(),
     };
   };
@@ -1115,11 +1241,21 @@ function QuizRunner({
     queueSnapshot({ response: next });
   };
 
+  const changeRecall = (next: string) => {
+    setRecall(next);
+    queueSnapshot({ recall: next || null });
+  };
+
+  const proceedFromRecall = () => {
+    setRecallDone(true);
+    queueSnapshot({ recall: recall || null, recallDone: true });
+  };
+
   // Leaving by any route (Exit button, page jump, unmount) keeps the latest snapshot.
   useEffect(
     () => () => {
       if (snapshotTimerRef.current != null) window.clearTimeout(snapshotTimerRef.current);
-      if (!finishedRef.current && persistRun) {
+      if (!finishedRef.current && persistRun && !voidRef?.current) {
         const snap = latestSnapshotRef.current;
         if (snap) void onSnapshot?.(snap);
       }
@@ -1135,8 +1271,10 @@ function QuizRunner({
       setIdx(nextIdx);
       setResponse(null);
       setReveal(null);
+      setRecall('');
+      setRecallDone(false);
       started.current = Date.now();
-      queueSnapshot({ idx: nextIdx, response: null, reveal: null });
+      queueSnapshot({ idx: nextIdx, response: null, reveal: null, recall: null, recallDone: false });
     } else {
       finishedRef.current = true;
       if (snapshotTimerRef.current != null) window.clearTimeout(snapshotTimerRef.current);
@@ -1150,7 +1288,7 @@ function QuizRunner({
   };
 
   const check = async () => {
-    if (!q || reveal || busy || !isAnswered(q, response)) return;
+    if (!q || reveal || busy || recallActive || !isAnswered(q, response)) return;
     setBusy(true);
     try {
       const context = materialId != null && page != null ? `walk:${materialId}:${page}:${runId}` : undefined;
@@ -1187,14 +1325,16 @@ function QuizRunner({
   };
 
   useEffect(() => {
-    if (q?.type === 'short' && !reveal) setTimeout(() => (document.querySelector('[data-autofocus]') as HTMLTextAreaElement | null)?.focus(), 50);
-  }, [q, reveal]);
+    if (recallActive) setTimeout(() => (document.querySelector('[data-recall]') as HTMLTextAreaElement | null)?.focus(), 50);
+    else if (q?.type === 'short' && !reveal) setTimeout(() => (document.querySelector('[data-autofocus]') as HTMLTextAreaElement | null)?.focus(), 50);
+  }, [q, reveal, recallActive]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       const typing = ['TEXTAREA', 'INPUT', 'SELECT'].includes(el.tagName);
       if (!q || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (recallActive) return;
       if (e.key === 'Enter' && !e.shiftKey) {
         if (typing && el.tagName !== 'TEXTAREA') return;
         e.preventDefault();
@@ -1242,19 +1382,57 @@ function QuizRunner({
         </button>
       </div>
       <div key={q.id} className="rise mt-4">
-        <QuestionView q={q} deckId={deckId} response={response} onChange={changeResponse} reveal={reveal} animate />
-      </div>
-      <div className="mt-5 flex flex-wrap items-center gap-2">
-        {!reveal ? (
-          <Button variant="primary" size="lg" disabled={!isAnswered(q, response)} loading={busy} onClick={() => void check()}>
-            Check answer <span className="kbd ml-1 border-on-ink/25 bg-on-ink/10 text-on-ink/70 shadow-none">↵</span>
-          </Button>
+        {recallActive ? (
+          <div>
+            <p className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.09em] text-mark-strong">
+              <Sparkles className="size-4" strokeWidth={2} aria-hidden /> From memory first
+            </p>
+            <h2 className="mt-3 font-serif text-[25px] font-[430] leading-[1.3] tracking-[-0.01em] text-ink md:text-[27px]">
+              <Rich text={q.stem} />
+            </h2>
+            <p className="mt-2 text-[13.5px] text-muted">Say the answer in your own words before you see the choices.</p>
+            <textarea
+              data-recall
+              value={recall}
+              onChange={(e) => changeRecall(e.target.value)}
+              rows={3}
+              placeholder="Write what you remember…"
+              aria-label="Your answer from memory"
+              className="input mt-4 resize-y text-[15px] leading-relaxed"
+            />
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <Button variant="primary" size="lg" disabled={recall.trim().length < 3} onClick={proceedFromRecall}>
+                Show the choices
+              </Button>
+              <button type="button" onClick={proceedFromRecall} className="text-[12.5px] font-medium text-muted underline decoration-line underline-offset-2 transition hover:text-ink">
+                I don’t know — show choices
+              </button>
+            </div>
+          </div>
         ) : (
-          <Button variant="primary" size="lg" onClick={advance} loading={busy}>
-            {idx + 1 < questions.length ? 'Next question' : 'Finish'} <span className="kbd ml-1 border-on-ink/25 bg-on-ink/10 text-on-ink/70 shadow-none">↵</span>
-          </Button>
+          <>
+            <QuestionView q={q} deckId={deckId} response={response} onChange={changeResponse} reveal={reveal} animate />
+            {reveal && recallFirst && q.type !== 'short' && recall.trim() && (
+              <p className="mt-3 text-[13px] text-muted">
+                You wrote: <span className="text-ink-2">“{recall}”</span>
+              </p>
+            )}
+          </>
         )}
       </div>
+      {!recallActive && (
+        <div className="mt-5 flex flex-wrap items-center gap-2">
+          {!reveal ? (
+            <Button variant="primary" size="lg" disabled={!isAnswered(q, response)} loading={busy} onClick={() => void check()}>
+              Check answer <span className="kbd ml-1 border-on-ink/25 bg-on-ink/10 text-on-ink/70 shadow-none">↵</span>
+            </Button>
+          ) : (
+            <Button variant="primary" size="lg" onClick={advance} loading={busy}>
+              {idx + 1 < questions.length ? 'Next question' : 'Finish'} <span className="kbd ml-1 border-on-ink/25 bg-on-ink/10 text-on-ink/70 shadow-none">↵</span>
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
