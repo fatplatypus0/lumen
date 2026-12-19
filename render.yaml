@@ -1,11 +1,13 @@
 # Render Blueprint — free test hosting while the Vercel team is paused.
 # Create via dashboard.render.com → New → Blueprint, select this repo/branch.
-# Docs: DEPLOY.md → "While Vercel is paused: free test hosting on Render".
+# Docs: RENDER.md (full hosting guide).
 services:
   - type: web
     name: lumen
     runtime: node
     plan: free
+    # Frankfurt: closest Render region to Ethiopia, next door to the Turso database in Ireland.
+    region: frankfurt
     buildCommand: npm ci && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
