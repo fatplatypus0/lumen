@@ -1138,6 +1138,111 @@ export function abandonWalkPage(deckId: number, materialId: number, pageNo: numb
   return { ok: true, page: serializeWalkPage(page.page, expectedIds.length, row, expectedIds, page.text_chars) };
 }
 
+export const walkSynthesisContext = (materialId: number, runId: string) => `walk-synth:${materialId}:${runId}`;
+export const WALK_SYNTHESIS_MAX = 10;
+export const WALK_SYNTHESIS_MIN = 3;
+
+interface SynthesisQuestion {
+  id: number;
+  page: number;
+  conceptId: number | null;
+}
+
+/** Questions eligible for synthesis: everything living on a verified page of this source. */
+function synthesisPool(w: NonNullable<ReturnType<typeof getWalkthrough>>): SynthesisQuestion[] {
+  const verifiedPages = new Set(w.pages.filter((p) => p.state === 'verified' && !p.read_only).map((p) => p.page));
+  return w.questions.filter((q) => q.source_page != null && verifiedPages.has(q.source_page)).map((q) => ({ id: q.id, page: q.source_page!, conceptId: q.concept_id }));
+}
+
+const shuffleSlice = <T>(arr: T[]): T[] => {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+};
+
+/**
+ * Start a synthesis run: a mixed, closed-book set drawn from verified pages, with
+ * "bridge" questions first (their concept is questioned on two or more pages, so
+ * they force connections across the source). The server picks the set; attempts
+ * are recorded under the run's context and `finishWalkSynthesis` scores them.
+ */
+export function startWalkSynthesis(deckId: number, materialId: number) {
+  const w = getWalkthrough(deckId, materialId);
+  if (!w) throw new HttpError(404, 'Source not found');
+  const pool = synthesisPool(w);
+  if (pool.length < WALK_SYNTHESIS_MIN) throw new HttpError(400, 'Verify a few pages first — synthesis mixes questions from pages you have proved.');
+  const conceptPages = new Map<number, Set<number>>();
+  for (const q of pool) {
+    if (q.conceptId == null) continue;
+    if (!conceptPages.has(q.conceptId)) conceptPages.set(q.conceptId, new Set());
+    conceptPages.get(q.conceptId)!.add(q.page);
+  }
+  const bridges = pool.filter((q) => q.conceptId != null && (conceptPages.get(q.conceptId)?.size ?? 0) >= 2);
+  const bridgeIds = new Set(bridges.map((q) => q.id));
+  const questionIds = [...shuffleSlice(bridges), ...shuffleSlice(pool.filter((q) => !bridgeIds.has(q.id)))].slice(0, WALK_SYNTHESIS_MAX).map((q) => q.id);
+  const runId = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return { ok: true, runId, questionIds };
+}
+
+export interface WalkSynthesisPageResult {
+  page: number;
+  correct: number;
+  total: number;
+  downgraded: boolean;
+}
+
+/**
+ * Score a synthesis run from its recorded attempts (never a client tally). Pages
+ * whose synthesis questions mostly failed are downgraded to shaky with a recheck
+ * due tomorrow — the targeted-remediation signal — while their proof history
+ * (proved_at, passes) is preserved for the re-prove.
+ */
+export function finishWalkSynthesis(deckId: number, materialId: number, runIdRaw: unknown, idsRaw: unknown) {
+  const runId = typeof runIdRaw === 'string' ? runIdRaw.trim() : '';
+  if (!runId || runId.length > 128) throw new HttpError(400, 'This synthesis run could not be recognised. Please start it again.');
+  const ids = intArrayOrNull(idsRaw);
+  if (!ids || ids.length < 1 || ids.length > WALK_SYNTHESIS_MAX) throw new HttpError(400, 'This synthesis run could not be read. Please start it again.');
+  const w = getWalkthrough(deckId, materialId);
+  if (!w) throw new HttpError(404, 'Source not found');
+  const eligible = new Set(synthesisPool(w).map((q) => q.id));
+  if (ids!.some((id) => !eligible.has(id))) throw new HttpError(400, 'Those questions are not part of this synthesis. Start it again.');
+  const results = latestRunResults(deckId, walkSynthesisContext(materialId, runId), ids!);
+  if (ids!.some((id) => !results.has(id))) throw new HttpError(409, 'Some answers from this run have not been saved yet. Finish the questions, then try again.');
+
+  const pageOf = new Map(w.questions.map((q) => [q.id, q.source_page ?? w.pages[0]?.page ?? 1]));
+  const byPage = new Map<number, { correct: number; total: number }>();
+  const wrongIds: number[] = [];
+  let correct = 0;
+  for (const id of ids!) {
+    const pg = pageOf.get(id) ?? 1;
+    const agg = byPage.get(pg) ?? { correct: 0, total: 0 };
+    agg.total++;
+    if (results.get(id)) {
+      agg.correct++;
+      correct++;
+    } else wrongIds.push(id);
+    byPage.set(pg, agg);
+  }
+  const now = walkNowIso();
+  const perPage: WalkSynthesisPageResult[] = [...byPage.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([page, agg]) => {
+      let downgraded = false;
+      if (agg.total > 0 && agg.correct / agg.total < 0.7) {
+        const r = db
+          .prepare("UPDATE walk_progress SET state = 'shaky', next_recheck_at = ? WHERE material_id = ? AND page_no = ? AND state = 'verified'")
+          .run(walkRecheckAt(now, WALK_SHAKY_RECHECK_DAYS), materialId, page);
+        downgraded = r.changes > 0;
+      }
+      return { page, correct: agg.correct, total: agg.total, downgraded };
+    });
+  const weakPages = perPage.filter((p) => p.correct / p.total < 0.7).map((p) => p.page);
+  return { ok: true, runId, total: ids!.length, correct, wrongIds, weakPages, perPage };
+}
+
 /** Mark a questions-free page read. That completes the page. */
 export function markWalkPageRead(deckId: number, materialId: number, pageNo: number) {
   const { page, expectedIds } = walkPageOrThrow(deckId, materialId, pageNo);
