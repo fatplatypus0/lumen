@@ -65,6 +65,7 @@ import {
   submitTest,
   undoReview,
   getWalkthrough,
+  listWalkthroughs,
   saveWalkProgress,
   weakSpots,
 } from './study.ts';
@@ -825,6 +826,10 @@ app.get(
 );
 
 // ------------------------------------------------------------------ walkthrough
+app.get(
+  '/api/decks/:id/walk',
+  h((req) => listWalkthroughs(getDeck(idParam(req)).id)),
+);
 app.get(
   '/api/decks/:id/walk/:materialId',
   h((req) => {

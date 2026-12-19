@@ -177,6 +177,8 @@ CREATE TABLE IF NOT EXISTS gen_cache (
 CREATE INDEX IF NOT EXISTS idx_questions_deck ON questions(deck_id, status);
 CREATE INDEX IF NOT EXISTS idx_cards_deck ON cards(deck_id, enabled, due);
 CREATE INDEX IF NOT EXISTS idx_attempts_deck ON attempts(deck_id, created_at);
+-- Repair: the demo seeder once wrote status=1 instead of 'ready' for its materials.
+UPDATE materials SET status = 'ready' WHERE status = '1';
 `);
 
 // ------------------------------------------------------------------ Savant Mode

@@ -28,6 +28,7 @@ const Insights = lazy(() => import('./pages/deck/Insights'));
 const Sources = lazy(() => import('./pages/deck/Sources'));
 const FileView = lazy(() => import('./pages/deck/FileView'));
 const Walkthrough = lazy(() => import('./pages/deck/Walkthrough'));
+const WalkthroughHub = lazy(() => import('./pages/deck/WalkthroughHub'));
 const Savant = lazy(() => import('./pages/deck/Savant'));
 const SavantCourse = lazy(() => import('./pages/deck/SavantCourse'));
 
@@ -71,6 +72,7 @@ const router = createBrowserRouter(
         <Route path="insights" element={<Insights />} />
         <Route path="sources" element={<Sources />} />
         <Route path="sources/:materialId" element={<FileView />} />
+        <Route path="walk" element={<WalkthroughHub />} />
         <Route path="walk/:materialId" element={<Walkthrough />} />
         <Route path="drill" element={<Legacy to={(id) => `/deck/${id}/practice`} />} />
         <Route path="test/*" element={<Legacy to={(id, r) => `/deck/${id}/tests${r ? `/${r}` : ''}`} />} />
