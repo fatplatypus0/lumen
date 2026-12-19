@@ -1,6 +1,6 @@
 import { Rich } from './Rich';
 import { Link } from 'react-router-dom';
-import { Check, X } from 'lucide-react';
+import { ArrowRight, Check, X } from 'lucide-react';
 import type { Question, Response, Reveal } from '../api';
 import { pct } from '../api';
 import { paths } from '../paths';
@@ -191,66 +191,79 @@ export function QuestionView({
         </div>
       )}
 
-      {reveal && <Feedback reveal={reveal} deckId={deckId} onOverride={onOverride} />}
+      {reveal && <Feedback reveal={reveal} deckId={deckId} onOverride={onOverride} animate={animate} />}
     </div>
   );
 }
 
-export function Feedback({ reveal, deckId, onOverride }: { reveal: Reveal; deckId: number; onOverride?: () => void }) {
+export function Feedback({ reveal, deckId, onOverride, animate = false }: { reveal: Reveal; deckId: number; onOverride?: () => void; animate?: boolean }) {
   const src = reveal.source;
   const unanswered = reveal.feedback === 'Not answered.';
+  const masteryPct = Math.round((reveal.concept?.mastery ?? 0) * 100);
+  const meterColor = masteryPct >= 70 ? 'bg-good' : masteryPct >= 40 ? 'bg-mark-strong' : 'bg-bad';
   return (
-    <div className="rise mt-7 border-t border-line pt-6">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span className={`font-serif text-[22px] ${reveal.correct ? 'text-good' : 'text-bad'}`}>
-          {reveal.correct ? (reveal.score < 1 ? 'Partly right.' : 'Correct.') : unanswered ? 'Not answered.' : 'Not quite.'}
+    <div className="rise mt-6 border-t border-line pt-5">
+      {/* verdict as a badge you see before you read */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <span aria-hidden className={`flex size-8 shrink-0 items-center justify-center rounded-full ${reveal.correct ? 'bg-good text-on-ink' : 'bg-bad text-on-ink'}`}>
+          {reveal.correct ? <Check className={`size-4 ${animate ? 'draw-check' : ''}`} strokeWidth={2.75} /> : <X className="size-4" strokeWidth={2.75} />}
         </span>
+        <span className="font-serif text-[20px] leading-none text-ink">{reveal.correct ? (reveal.score < 1 ? 'Partly right.' : 'Correct.') : unanswered ? 'Not answered.' : 'Not quite.'}</span>
         {reveal.feedback && !unanswered && (
           <span className="text-[13.5px] text-ink-2">
             <Rich text={reveal.feedback} />
           </span>
         )}
         {!reveal.correct && onOverride && (
-          <button onClick={onOverride} className="ml-auto text-[12.5px] font-medium text-muted underline decoration-line-strong underline-offset-2 hover:text-ink">
+          <button onClick={onOverride} className="ml-auto rounded-full px-2.5 py-1 text-[12.5px] font-medium text-muted transition hover:bg-sunk hover:text-ink">
             I was right
           </button>
         )}
       </div>
       {reveal.explanation && (
-        <p className="mt-2 max-w-[62ch] text-[15px] leading-relaxed text-ink-2">
+        <p className="mt-3 max-w-[62ch] text-[15px] leading-relaxed text-ink-2">
           <Rich text={reveal.explanation} />
         </p>
       )}
 
+      {/* source quote: a quiet citation strip, not a card */}
       {src.material && (src.quote || src.page) && (
-        <figure className="mt-5 rounded-lg border border-line border-l-2 border-l-mark-strong bg-surface px-4 py-3.5 shadow-xs">
-          {src.quote && (
-            <blockquote className="font-serif text-[15px] italic leading-relaxed text-ink-2">
-              “<span className="hl not-italic">{src.quote}</span>”
-            </blockquote>
-          )}
-          <figcaption className="mt-2 flex flex-wrap items-center gap-x-2 text-[12px] text-muted">
-            <span className="truncate">{src.material.name}</span>
-            {src.page && (
-              <span className="num">
-                · p. {src.page}
-                {src.originalPage && src.originalPage !== src.page ? ` (original p. ${src.originalPage})` : ''}
-              </span>
-            )}
-            <Link to={paths.file(deckId, src.material.id, { page: src.page })} className="ml-auto font-medium text-ink hover:underline">
-              Open page →
-            </Link>
-          </figcaption>
+        <figure className="mt-5 flex gap-3">
+          <span aria-hidden className="w-[3px] shrink-0 rounded-full bg-mark-strong" />
+          <div className="min-w-0 flex-1">
+            {src.quote && <blockquote className="font-serif text-[14.5px] italic leading-relaxed text-ink-2">“{src.quote}”</blockquote>}
+            <figcaption className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-faint">
+              <span className="truncate">{src.material.name}</span>
+              {src.page && (
+                <span className="num">
+                  p. {src.page}
+                  {src.originalPage && src.originalPage !== src.page ? ` (original p. ${src.originalPage})` : ''}
+                </span>
+              )}
+              <Link to={paths.file(deckId, src.material.id, { page: src.page })} className="ml-auto inline-flex items-center gap-1 font-medium text-ink-2 transition hover:text-ink">
+                Open page
+                <ArrowRight className="size-3.5" strokeWidth={2} />
+              </Link>
+            </figcaption>
+          </div>
         </figure>
       )}
 
+      {/* concept standing: chip + mastery meter instead of a text row */}
       {reveal.concept && (
-        <div className="mt-4 flex items-center gap-3 text-[12.5px] text-muted">
-          <span className="text-ink-2">
-            <Rich text={reveal.concept.name} />
+        <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <span className="inline-flex max-w-full items-center rounded-full bg-sunk px-3 py-1 text-[12px] font-medium text-ink-2">
+            <span className="truncate">
+              <Rich text={reveal.concept.name} />
+            </span>
+          </span>
+          <span className="inline-flex items-center gap-2" title={`${pct(reveal.concept.mastery)} mastery of ${reveal.concept.name}`}>
+            <span className="h-1.5 w-16 overflow-hidden rounded-full bg-line" aria-hidden>
+              <span className={`block h-full rounded-full transition-[width] duration-500 ${meterColor}`} style={{ width: `${masteryPct}%` }} />
+            </span>
+            <span className="num text-[12px] text-muted">{pct(reveal.concept.mastery)}</span>
           </span>
           <Status label={reveal.concept.label} />
-          <span className="num">{pct(reveal.concept.mastery)}</span>
         </div>
       )}
     </div>
