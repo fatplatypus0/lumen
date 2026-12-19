@@ -4,7 +4,7 @@ import { ArrowRight, BookOpen } from 'lucide-react';
 import { WalkProgressSummary } from './WalkthroughSummary';
 import { api } from '../../api';
 import { paths } from '../../paths';
-import { Loading, btn } from '../../components/ui';
+import { Button, Loading, btn } from '../../components/ui';
 import { useDeck } from './DeckLayout';
 import { StatusText } from './Sources';
 import { useTitle } from '../../title';
@@ -36,13 +36,26 @@ export default function WalkthroughHub() {
   const { deck } = useDeck();
   useTitle('Walkthrough', deck.title);
   const [items, setItems] = useState<HubItem[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    let active = true;
+    setItems(null);
+    setError(null);
     api<HubItem[]>(`/decks/${deck.id}/walk`)
-      .then(setItems)
-      .catch(() => setItems([]));
-  }, [deck.id]);
+      .then((result) => {
+        if (active) setItems(result);
+      })
+      .catch((e: unknown) => {
+        if (active) setError(e instanceof Error && e.message ? e.message : 'Please try again.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [deck.id, attempt]);
 
+  if (error) return <HubLoadError message={error} onRetry={() => setAttempt((n) => n + 1)} />;
   if (!items) return <Loading />;
   const byId = new Map(items.map((i) => [i.material.id, i]));
   const ready = deck.materials.filter((m) => m.status === 'ready');
@@ -140,6 +153,18 @@ export default function WalkthroughHub() {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+export function HubLoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className="mx-auto max-w-md px-6 py-24 text-center" role="alert">
+      <h1 className="title">Couldn’t load walkthroughs</h1>
+      <p className="mt-3 text-muted">{message}</p>
+      <Button variant="primary" size="md" className="mt-6" onClick={onRetry}>
+        Try again
+      </Button>
     </div>
   );
 }
