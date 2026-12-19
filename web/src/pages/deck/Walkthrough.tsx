@@ -14,7 +14,7 @@ import { useTitle } from '../../title';
  * Walkthrough: guided page-by-page reading of one source in a desktop split view —
  * the page on the left, its questions on the right. Built on the science of retrieval
  * practice: predict (guess before reading) → read → prove (answer with the page closed)
- * → honest per-page ticks, mixed recaps, and warm-up recalls. A page only counts as
+ * → honest per-page ticks, synthesis runs that expose weak pages, and warm-up recalls. A page only counts as
  * verified once its questions have been answered; reading alone leaves it pale.
  */
 type WalkState = 'visited' | 'verified' | 'shaky';
@@ -145,7 +145,17 @@ export default function Walkthrough() {
   const [redoNonce, setRedoNonce] = useState(0);
   const [warmup, setWarmup] = useState<'off' | 'intro' | 'run' | 'done'>('off');
   const [recap, setRecap] = useState<'idle' | 'run' | 'done'>('idle');
-  const [recapResult, setRecapResult] = useState<{ correct: number; total: number; wrongIds: number[] } | null>(null);
+  const [recapResult, setRecapResult] = useState<{
+    correct: number;
+    total: number;
+    wrongIds: number[];
+    weakPages: number[];
+    perPage: { page: number; correct: number; total: number; downgraded: boolean }[];
+  } | null>(null);
+  const [synthRunId, setSynthRunId] = useState<string | null>(null);
+  const [synthQuestions, setSynthQuestions] = useState<WalkQ[]>([]);
+  const [remediation, setRemediation] = useState<{ runId: string; questionIds: number[] } | null>(null);
+  const [remed, setRemed] = useState<{ ids: number[] } | null>(null);
   const [progressBusy, setProgressBusy] = useState(false);
   const [genBusyPage, setGenBusyPage] = useState<number | null>(null);
   const [fillProgress, setFillProgress] = useState<{ done: number; total: number; page: number } | null>(null);
@@ -232,7 +242,10 @@ export default function Walkthrough() {
   const readCompleteCount = pages.filter((p) => p.read_only && pageComplete(p)).length;
   const shakyCount = pages.filter((p) => !p.read_only && p.state === 'shaky').length;
   const completeCount = pages.filter(pageComplete).length;
-  const recapPool = useMemo(() => shuffle(data?.questions.filter((q) => pages.find((p) => p.page === (q.source_page ?? pages[0]?.page))?.state === 'verified') ?? []).slice(0, 8), [data, pages]);
+  const synthEligible = useMemo(() => {
+    const verifiedPages = new Set(pages.filter((p) => p.state === 'verified').map((p) => p.page));
+    return (data?.questions ?? []).filter((q) => q.source_page != null && verifiedPages.has(q.source_page)).length >= 3;
+  }, [data, pages]);
   const warmupPool = useMemo(
     () =>
       shuffle(
@@ -403,6 +416,10 @@ export default function Walkthrough() {
       setWarmup('off');
       setRecap('idle');
       setRecapResult(null);
+      setSynthRunId(null);
+      setSynthQuestions([]);
+      setRemediation(null);
+      setRemed(null);
       setData((d) => {
         if (d?.pages[0]) setPhase(initialPhase({ ...d.pages[0], state: null, run_state: null, complete: false }));
         return d;
@@ -479,9 +496,22 @@ export default function Walkthrough() {
     }
   };
 
-  const startRecap = () => {
-    setRecapResult(null);
-    setRecap('run');
+  /** Synthesis: the server picks a mixed set from verified pages (bridge questions first) and scores the finish. */
+  const startSynthesis = async () => {
+    try {
+      const res = await api<{ runId: string; questionIds: number[] }>(`/decks/${deckId}/walk/${materialId}/synthesis`, { body: { action: 'start' } });
+      const byId = new Map((data?.questions ?? []).map((q) => [q.id, q]));
+      const qs = res.questionIds.map((id) => byId.get(id)).filter((q): q is WalkQ => !!q);
+      if (!qs.length) throw new Error('No verified questions to mix yet — prove a few pages first.');
+      setSynthRunId(res.runId);
+      setSynthQuestions(qs);
+      setRecapResult(null);
+      setRemediation(null);
+      setRemed(null);
+      setRecap('run');
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    }
   };
 
   /** Showing the page mid-prove voids the run: clear it server-side (attempts included) and reopen the page. */
@@ -502,14 +532,29 @@ export default function Walkthrough() {
     }
   };
 
-  const closedKind: 'predict' | 'prove' | 'warmup' | 'recap' | 'explain' | null =
-    recap === 'run' ? 'recap' : warmup === 'run' ? 'warmup' : phase === 'prove' ? 'prove' : phase === 'predict' ? 'predict' : phase === 'done' && !!cur && cur.explained !== 1 ? 'explain' : null;
-  const navLocked = phase === 'prove' || warmup === 'run' || recap === 'run';
+  const closedKind: 'predict' | 'prove' | 'warmup' | 'recap' | 'remed' | 'explain' | null =
+    recap === 'run'
+      ? 'recap'
+      : remed
+        ? 'remed'
+        : warmup === 'run'
+          ? 'warmup'
+          : phase === 'prove'
+            ? 'prove'
+            : phase === 'predict'
+              ? 'predict'
+              : phase === 'done' && !!cur && cur.explained !== 1
+                ? 'explain'
+                : null;
+  const navLocked = phase === 'prove' || warmup === 'run' || recap === 'run' || !!remed;
   const onPeekClosed = () => {
     if (closedKind === 'prove') void peekAbandonRun();
     else if (closedKind === 'predict') {
       if (cur) markPredicted(cur.page);
       setPhase('read');
+    } else if (closedKind === 'remed') {
+      setRemed(null);
+      setPhase('done');
     } else if (closedKind === 'warmup') setWarmup('done');
     else if (closedKind === 'recap') setRecap('idle');
   };
@@ -563,24 +608,41 @@ export default function Walkthrough() {
     if (recap === 'run')
       return (
         <QuizRunner
+          key={synthRunId ?? 'synthesis'}
           recallFirst
+          runContext={synthRunId ? `walk-synth:${materialId}:${synthRunId}` : undefined}
           deckId={deckId}
-          title="Mixed recap"
-          questions={recapPool}
+          title="Synthesis"
+          questions={synthQuestions}
           afterSubmit={() => void reload()}
-          onDone={(r) => {
-            setRecapResult(r);
-            setRecap('done');
+          onDone={async (r) => {
+            try {
+              const fin = await api<{
+                correct: number;
+                total: number;
+                wrongIds: number[];
+                weakPages: number[];
+                perPage: { page: number; correct: number; total: number; downgraded: boolean }[];
+              }>(`/decks/${deckId}/walk/${materialId}/synthesis`, { body: { action: 'finish', runId: synthRunId, questionIds: synthQuestions.map((q) => q.id) } });
+              setRecapResult(fin);
+              setRemediation(fin.wrongIds.length ? { runId: synthRunId ?? r.runId ?? '', questionIds: fin.wrongIds } : null);
+              setRecap('done');
+              void refreshWalk().catch(() => undefined);
+            } catch (e) {
+              toast((e as Error).message, 'err');
+              setRecap('idle');
+            }
           }}
           onExit={() => setRecap('idle')}
         />
       );
     if (recap === 'done' && recapResult) {
       const pct = recapResult.total ? Math.round((recapResult.correct / recapResult.total) * 100) : 0;
-      const weakPages = [...new Set(recapResult.wrongIds.map((qid) => data.questions.find((q) => q.id === qid)?.source_page ?? pages[0]?.page))].filter((n): n is number => n !== undefined);
+      const weakPages = recapResult.weakPages;
+      const markedShaky = recapResult.perPage.filter((p) => p.downgraded).map((p) => p.page);
       return (
         <div className="rise">
-          <div className="eyebrow">Mixed recap</div>
+          <div className="eyebrow">Synthesis</div>
           <div className="mt-2 flex items-end gap-4">
             <span className="num font-serif text-[52px] font-[400] leading-[0.9] tracking-[-0.02em]">{pct}%</span>
             <p className="pb-1 text-[13.5px] text-ink-2">
@@ -590,9 +652,17 @@ export default function Walkthrough() {
           <div className="mt-4 h-2 max-w-[240px] overflow-hidden rounded-full bg-line" aria-hidden>
             <div className={`h-full rounded-full ${meterColor(pct)}`} style={{ width: `${pct}%` }} />
           </div>
-          {weakPages.length > 0 && (
+          {weakPages.length === 0 ? (
+            <p className="mt-6 flex items-center gap-2 text-[13px] font-medium text-good">
+              <Check className="size-4 shrink-0" strokeWidth={2} aria-hidden /> Everything held together — no page dropped.
+            </p>
+          ) : (
             <div className="mt-6">
-              <p className="text-[13px] font-medium text-ink-2">Pages that need another look:</p>
+              <p className="text-[13px] font-medium text-ink-2">
+                {markedShaky.length > 0
+                  ? 'Pages that didn’t hold together — they’re marked shaky. Re-read and re-prove them; the missed questions will be waiting to retry:'
+                  : 'Pages that need another look:'}
+              </p>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {weakPages.map((pg) => (
                   <button
@@ -613,6 +683,32 @@ export default function Walkthrough() {
             </Button>
           </div>
         </div>
+      );
+    }
+
+    if (remed) {
+      const remedQs = remed.ids.map((id) => data.questions.find((q) => q.id === id)).filter((q): q is WalkQ => !!q);
+      const remedPage = remedQs[0]?.source_page ?? cur?.page ?? 1;
+      return (
+        <QuizRunner
+          key={`remed-${remediation?.runId ?? 'x'}-${remed.ids.join(',')}`}
+          recallFirst
+          runContext={remediation ? `walk-remed:${materialId}:${remediation.runId}:${remedPage}` : undefined}
+          deckId={deckId}
+          title={`Page ${remedPage} — retry`}
+          questions={remedQs}
+          afterSubmit={() => void reload()}
+          onDone={() => {
+            setRemediation((prev) => (prev ? { ...prev, questionIds: prev.questionIds.filter((id) => !remed.ids.includes(id)) } : prev));
+            setRemed(null);
+            setPhase('done');
+            toast('Missed questions retried — that page is closed out.');
+          }}
+          onExit={() => {
+            setRemed(null);
+            setPhase('done');
+          }}
+        />
       );
     }
 
@@ -659,6 +755,7 @@ export default function Walkthrough() {
       );
 
     if (phase === 'done') {
+      const missedHere = remediation && cur.state === 'verified' ? remediation.questionIds.filter((id) => data.questions.find((q) => q.id === id)?.source_page === cur.page) : [];
       const pct = cur.total ? Math.round((cur.correct / cur.total) * 100) : 0;
       const hasNext = current < pages.length - 1;
       return (
@@ -696,6 +793,18 @@ export default function Walkthrough() {
             }}
           />
 
+          {missedHere.length > 0 && (
+            <div className="mt-5 rounded-xl border border-line bg-surface px-4 py-3.5">
+              <p className="text-[13.5px] leading-relaxed text-ink-2">
+                You missed {missedHere.length} synthesis question{missedHere.length === 1 ? '' : 's'} from this page. Now that it’s proved again, retry {missedHere.length === 1 ? 'it' : 'them'} from
+                memory to close the loop.
+              </p>
+              <Button variant="secondary" size="sm" className="mt-3" onClick={() => setRemed({ ids: missedHere })}>
+                Retry the missed questions
+              </Button>
+            </div>
+          )}
+
           <div className="mt-6 flex flex-wrap items-center gap-2">
             {cur.total > 0 && (
               <Button
@@ -715,9 +824,9 @@ export default function Walkthrough() {
                 Next page <ArrowRight className="size-4" strokeWidth={2} aria-hidden />
               </Button>
             ) : (
-              recapPool.length > 0 && (
-                <Button variant="primary" size="lg" onClick={startRecap}>
-                  Finish with a mixed recap <ArrowRight className="size-4" strokeWidth={2} aria-hidden />
+              synthEligible && (
+                <Button variant="primary" size="lg" onClick={() => void startSynthesis()}>
+                  Finish with a synthesis run <ArrowRight className="size-4" strokeWidth={2} aria-hidden />
                 </Button>
               )
             )}
@@ -860,12 +969,12 @@ export default function Walkthrough() {
             </button>
             <button
               type="button"
-              disabled={recapPool.length === 0 || navLocked}
-              onClick={startRecap}
-              title={recapPool.length === 0 ? 'Verify at least one page first' : 'Mixed questions from verified pages'}
+              disabled={!synthEligible || navLocked}
+              onClick={() => void startSynthesis()}
+              title={synthEligible ? 'Mixed questions from verified pages — weak pages get marked for another look' : 'Verify a few pages first'}
               className="hidden h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-40 lg:flex"
             >
-              <Shuffle className="size-3.5" strokeWidth={2} aria-hidden /> Mixed recap
+              <Shuffle className="size-3.5" strokeWidth={2} aria-hidden /> Synthesis
             </button>
           </div>
 
@@ -1048,7 +1157,7 @@ export default function Walkthrough() {
   );
 }
 
-type ClosedKind = 'predict' | 'prove' | 'warmup' | 'recap' | 'explain';
+type ClosedKind = 'predict' | 'prove' | 'warmup' | 'recap' | 'remed' | 'explain';
 
 /**
  * The left half while the book is shut (predict, prove, warm-up, recap, say-it-back):
@@ -1077,6 +1186,11 @@ function ClosedBookPanel({ kind, page, onPeek }: { kind: ClosedKind; page: numbe
       body: 'Mixed questions from your verified pages, answered with the book shut.',
       peek: 'Show the page — end the recap',
     },
+    remed: {
+      title: 'From memory',
+      body: 'Retry the missed questions with the page shut — showing it just ends the retry.',
+      peek: 'Show the page — end retry',
+    },
     explain: {
       title: 'Say it back first',
       body: 'Explain this page in your own words while it’s still shut — then the page opens so you can check yourself against it.',
@@ -1088,7 +1202,7 @@ function ClosedBookPanel({ kind, page, onPeek }: { kind: ClosedKind; page: numbe
       <span className="flex size-12 items-center justify-center rounded-full bg-sunk text-muted" aria-hidden>
         <EyeOff className="size-6" strokeWidth={1.5} aria-hidden />
       </span>
-      <p className="eyebrow mt-5">{kind === 'warmup' || kind === 'recap' ? 'Book closed' : `Page ${page} closed`}</p>
+      <p className="eyebrow mt-5">{kind === 'warmup' || kind === 'recap' || kind === 'remed' ? 'Book closed' : `Page ${page} closed`}</p>
       <h2 className="mt-2 font-serif text-[24px] font-[450] leading-tight">{c.title}</h2>
       <p className="mt-2 max-w-[420px] text-[14px] leading-relaxed text-ink-2">{c.body}</p>
       {onPeek && c.peek && (
@@ -1170,6 +1284,7 @@ function QuizRunner({
   initialRun,
   onSnapshot,
   recallFirst = false,
+  runContext,
   voidRef,
   onRunId,
   title,
@@ -1182,6 +1297,8 @@ function QuizRunner({
   materialId?: number;
   /** Closed-book gate: the user says the answer from memory before the choices appear. */
   recallFirst?: boolean;
+  /** Explicit attempt context for non-page runs (synthesis, remediation retry). */
+  runContext?: string;
   /** Set by the parent when the page was shown mid-run: this run must not persist. */
   voidRef?: { current: boolean };
   onRunId?: (runId: string) => void;
@@ -1304,7 +1421,7 @@ function QuizRunner({
     if (!q || reveal || busy || recallActive || !isAnswered(q, response)) return;
     setBusy(true);
     try {
-      const context = materialId != null && page != null ? `walk:${materialId}:${page}:${runId}` : undefined;
+      const context = runContext ?? (materialId != null && page != null ? `walk:${materialId}:${page}:${runId}` : undefined);
       const r = await api<Reveal>(`/questions/${q.id}/submit`, {
         body: { action: 'answer', response, timeMs: Date.now() - started.current, ...(context ? { context } : {}) },
       });

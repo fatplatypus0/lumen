@@ -69,6 +69,8 @@ import {
   listWalkthroughs,
   saveWalkProgress,
   finishWalkPage,
+  finishWalkSynthesis,
+  startWalkSynthesis,
   saveWalkPartial,
   markWalkPageRead,
   abandonWalkPage,
@@ -881,6 +883,17 @@ app.get(
     const w = getWalkthrough(d.id, int(req.params.materialId));
     if (!w) throw new HttpError(404, 'Source not found');
     return w;
+  }),
+);
+app.post(
+  '/api/decks/:id/walk/:materialId/synthesis',
+  h((req) => {
+    const d = getDeck(idParam(req));
+    const mid = int(req.params.materialId);
+    const b = req.body ?? {};
+    if (b.action === 'start') return startWalkSynthesis(d.id, mid);
+    if (b.action === 'finish') return finishWalkSynthesis(d.id, mid, b.runId, b.questionIds);
+    throw new HttpError(400, 'Unknown synthesis action.');
   }),
 );
 app.post(

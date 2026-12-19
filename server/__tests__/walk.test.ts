@@ -11,9 +11,12 @@ import {
   markWalkPageRead,
   resetWalkthrough,
   saveWalkPartial,
+  finishWalkSynthesis,
   saveWalkProgress,
+  startWalkSynthesis,
   submitAnswer,
   walkRunContext,
+  walkSynthesisContext,
   WALK_RECHECK_LADDER_DAYS,
   WALK_SHAKY_RECHECK_DAYS,
 } from '../study.ts';
@@ -409,5 +412,116 @@ describe('batch 5: spaced rechecks (proof expiry ladder)', () => {
     const res = abandonWalkPage(deckId, matId, 2, 'b5-peek');
     expect(res.page).toMatchObject({ state: 'verified', proof_fresh: false, complete: false });
     expect(res.page.next_recheck_at).toBe('2000-01-01T00:00:00.000Z');
+  });
+});
+
+describe('batch 6: synthesis runs and targeted remediation', () => {
+  const DAY = 86_400_000;
+
+  const responseFor = (qid: number, correct: boolean) => {
+    const row = db.prepare('SELECT type, payload FROM questions WHERE id = ?').get(qid) as { type: string; payload: string };
+    const p = JSON.parse(row.payload) as { answer: number | boolean; options?: string[] };
+    if (row.type === 'tf') return { answer: correct ? (p.answer as boolean) : !(p.answer as boolean) };
+    const opts = p.options?.length ?? 2;
+    const right = p.answer as number;
+    return { choice: correct ? right : (right + 1) % opts };
+  };
+
+  const answerAll = async (runId: string, ids: number[], wrongIds: number[] = []) => {
+    for (const id of ids) await submitAnswer(id, { action: 'answer', response: responseFor(id, !wrongIds.includes(id)), context: walkSynthesisContext(matId, runId) });
+  };
+
+  const verifyPages12 = () => {
+    saveWalkProgress(matId, 1, 'verified', 2, 2);
+    saveWalkProgress(matId, 2, 'verified', 2, 2);
+  };
+
+  const pageIds = (page: number) => (db.prepare('SELECT id FROM questions WHERE material_id = ? AND source_page = ? ORDER BY id').all(matId, page) as { id: number }[]).map((r) => r.id);
+
+  beforeEach(() => {
+    db.prepare('DELETE FROM walk_progress WHERE material_id = ?').run(matId);
+    db.prepare('DELETE FROM attempts WHERE deck_id = ?').run(deckId);
+  });
+
+  it('refuses to start without enough verified questions', () => {
+    expect(() => startWalkSynthesis(deckId, matId)).toThrow(/Verify a few pages/);
+  });
+
+  it('starts from verified pages only, with a fresh run id each time', () => {
+    verifyPages12();
+    const a = startWalkSynthesis(deckId, matId);
+    const b = startWalkSynthesis(deckId, matId);
+    expect(a.runId).not.toBe(b.runId);
+    const eligible = getWalkthrough(deckId, matId)!
+      .questions.filter((q) => q.source_page === 1 || q.source_page === 2)
+      .map((q) => q.id);
+    expect(new Set(a.questionIds)).toEqual(new Set(eligible));
+  });
+
+  it('scores a clean run without touching page standings', async () => {
+    verifyPages12();
+    const { runId, questionIds } = startWalkSynthesis(deckId, matId);
+    await answerAll(runId, questionIds);
+    const fin = finishWalkSynthesis(deckId, matId, runId, questionIds);
+    expect(fin).toMatchObject({ total: questionIds.length, correct: questionIds.length, weakPages: [] });
+    expect(fin.perPage.every((p) => !p.downgraded)).toBe(true);
+    const w = getWalkthrough(deckId, matId)!;
+    expect(w.pages.find((p) => p.page === 2)?.state).toBe('verified');
+  });
+
+  it('downgrades pages whose synthesis questions mostly failed, due back tomorrow', async () => {
+    verifyPages12();
+    const { runId, questionIds } = startWalkSynthesis(deckId, matId);
+    const page2 = pageIds(2);
+    await answerAll(runId, questionIds, page2);
+    const fin = finishWalkSynthesis(deckId, matId, runId, questionIds);
+    expect(fin.weakPages).toEqual([2]);
+    expect(new Set(fin.wrongIds)).toEqual(new Set(page2));
+    expect(fin.perPage.find((p) => p.page === 2)).toMatchObject({ correct: 0, total: 2, downgraded: true });
+    expect(fin.perPage.find((p) => p.page === 1)?.downgraded).toBe(false);
+
+    const row = db.prepare('SELECT state, next_recheck_at, proof_passes FROM walk_progress WHERE material_id = ? AND page_no = 2').get(matId) as {
+      state: string;
+      next_recheck_at: string;
+      proof_passes: number;
+    };
+    expect(row.state).toBe('shaky');
+    expect(Math.abs(Date.parse(row.next_recheck_at) - (Date.now() + DAY))).toBeLessThan(10_000);
+    expect(row.proof_passes).toBe(0); // history preserved, ladder untouched
+    expect(getWalkthrough(deckId, matId)!.pages.find((p) => p.page === 1)?.state).toBe('verified');
+  });
+
+  it('rejects finishes with unsaved answers or questions outside the run', async () => {
+    verifyPages12();
+    const { runId, questionIds } = startWalkSynthesis(deckId, matId);
+    expect(() => finishWalkSynthesis(deckId, matId, runId, questionIds)).toThrow(/not been saved/);
+    const strayId = insQuestion('mc', { stem: 'B6 stray?', options: ['a', 'b'], answer: 0, explanation: 'x' }, 3);
+    try {
+      expect(() => finishWalkSynthesis(deckId, matId, runId, [...questionIds, strayId])).toThrow(/not part of this synthesis/);
+    } finally {
+      db.prepare('DELETE FROM questions WHERE id = ?').run(strayId);
+    }
+  });
+
+  it('prefers bridge questions whose concept spans pages', () => {
+    verifyPages12();
+    const extra: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      extra.push(insQuestion('mc', { stem: `B6 filler p1 ${i}?`, options: ['a', 'b'], answer: 0, explanation: 'x' }, 1));
+      extra.push(insQuestion('mc', { stem: `B6 filler p2 ${i}?`, options: ['a', 'b'], answer: 0, explanation: 'x' }, 2));
+    }
+    const conceptId = Number(db.prepare('INSERT INTO concepts(deck_id, material_id, name, source_page) VALUES (?,?,?,1)').run(deckId, matId, 'Bridge concept').lastInsertRowid);
+    const bridgeA = extra[0];
+    const bridgeB = extra[1];
+    db.prepare('UPDATE questions SET concept_id = ? WHERE id IN (?,?)').run(conceptId, bridgeA, bridgeB);
+    try {
+      const { questionIds } = startWalkSynthesis(deckId, matId);
+      expect(questionIds).toHaveLength(10);
+      expect(questionIds).toContain(bridgeA);
+      expect(questionIds).toContain(bridgeB);
+    } finally {
+      db.prepare('DELETE FROM questions WHERE id IN (' + extra.map(() => '?').join(',') + ')').run(...extra);
+      db.prepare('DELETE FROM concepts WHERE id = ?').run(conceptId);
+    }
   });
 });
