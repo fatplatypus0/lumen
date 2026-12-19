@@ -519,7 +519,7 @@ export default function Walkthrough() {
           onClick={toggleChrome}
           aria-label="Show controls (H)"
           title="Show controls (H)"
-          className="absolute left-1/2 top-2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full bg-surface/85 py-1 pl-2 pr-3 text-[11.5px] font-medium text-muted opacity-60 shadow-md ring-1 ring-line backdrop-blur transition hover:opacity-100"
+          className="absolute left-3 top-2 z-20 flex items-center gap-1 rounded-full bg-surface/85 py-1 pl-2 pr-3 text-[11.5px] font-medium text-muted opacity-60 shadow-md ring-1 ring-line backdrop-blur transition hover:opacity-100"
         >
           <ChevronsDown className="size-3.5" strokeWidth={2} aria-hidden /> Controls
         </button>
