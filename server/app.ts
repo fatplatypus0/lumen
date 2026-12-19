@@ -6,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { db, FILE_DIR, getSetting, setSetting } from './db.ts';
 import { cutPdf, HttpError, safePdfPageCount } from './pdf.ts';
-import { restoreMaterialFile } from './store.ts';
+import { repairAllAttribution, restoreMaterialFile } from './store.ts';
 import { enqueueMaterial, getPages, resumeStaleMaterials, type MaterialRow } from './ingest.ts';
 import { blobAccess, CLOUD_KEY, deleteFile, newFileKey, readFileBytes, saveFile, sendStoredFile } from './files.ts';
 import { authMissing, authRequired, isAuthed, login, logout, requireAuth } from './auth.ts';
@@ -100,6 +100,19 @@ if (ON_VERCEL) {
 app.use(requireAuth);
 if (LOCAL_STORAGE) app.use(trackChanges);
 
+// One-time attribution repair (quote-verified page healing) per process; cheap no-op afterwards.
+let attributionRepaired = false;
+function repairAttributionOnce() {
+  if (attributionRepaired) return;
+  attributionRepaired = true;
+  try {
+    repairAllAttribution();
+  } catch (e) {
+    attributionRepaired = false;
+    console.warn('[attribution] repair failed', e instanceof Error ? e.message : e);
+  }
+}
+
 // Serverless: on requests, pick up background work that a stopped function left unfinished (throttled).
 let lastSweep = 0;
 if (ON_VERCEL || CLOUD_DB) {
@@ -107,6 +120,7 @@ if (ON_VERCEL || CLOUD_DB) {
     if (Date.now() - lastSweep > 15_000 && isAuthed(req)) {
       lastSweep = Date.now();
       try {
+        repairAttributionOnce();
         resumeStaleMaterials();
         resumeStaleSavant();
       } catch (e) {
@@ -164,6 +178,7 @@ app.get('/api/cron/sweep', (req, res) => {
   const b = crypto.createHash('sha256').update(secret).digest();
   if (!given || !crypto.timingSafeEqual(a, b)) return res.status(401).json({ error: 'Bad or missing CRON_SECRET.' });
   try {
+    repairAttributionOnce();
     resumeStaleMaterials();
     resumeStaleSavant();
     lastSweep = Date.now();

@@ -65,6 +65,8 @@ CREATE TABLE IF NOT EXISTS concepts (
   summary TEXT,
   importance INTEGER NOT NULL DEFAULT 3,
   source_page INTEGER,
+  attribution TEXT,            -- claimed|fuzzy|unresolved (concepts have no verbatim quote to verify)
+  attribution_confidence REAL,
   theta REAL NOT NULL DEFAULT 0,
   attempts INTEGER NOT NULL DEFAULT 0,
   correct INTEGER NOT NULL DEFAULT 0,
@@ -81,6 +83,8 @@ CREATE TABLE IF NOT EXISTS cards (
   front TEXT NOT NULL,
   back TEXT NOT NULL,
   source_page INTEGER,
+  attribution TEXT,            -- claimed|fuzzy|unresolved (cards have no verbatim quote to verify)
+  attribution_confidence REAL,
   fsrs TEXT,
   due TEXT,
   state INTEGER NOT NULL DEFAULT 0,
@@ -100,6 +104,9 @@ CREATE TABLE IF NOT EXISTS questions (
   payload TEXT NOT NULL,
   source_page INTEGER,
   source_quote TEXT,
+  attribution TEXT,            -- exact|exact_loose|fuzzy|claimed|concept|unresolved (how source_page was decided)
+  attribution_confidence REAL,
+  evidence_offset INTEGER,     -- char offset of the quote in the matching normalized page text
   difficulty REAL NOT NULL DEFAULT 0,
   times_seen INTEGER NOT NULL DEFAULT 0,
   times_correct INTEGER NOT NULL DEFAULT 0,
@@ -448,6 +455,19 @@ END;
       db.exec(`UPDATE walk_progress SET last_attempt_at = updated_at WHERE total > 0 AND last_attempt_at IS NULL`);
       // Walk finish scoring looks attempts up by run context.
       db.exec('CREATE INDEX IF NOT EXISTS idx_attempts_context ON attempts(deck_id, context, question_id, id)');
+    },
+  },
+  {
+    id: 8,
+    name: 'attribution method/confidence/evidence offset for questions, cards, concepts',
+    up: () => {
+      addColumn('questions', 'attribution', 'TEXT');
+      addColumn('questions', 'attribution_confidence', 'REAL');
+      addColumn('questions', 'evidence_offset', 'INTEGER');
+      addColumn('cards', 'attribution', 'TEXT');
+      addColumn('cards', 'attribution_confidence', 'REAL');
+      addColumn('concepts', 'attribution', 'TEXT');
+      addColumn('concepts', 'attribution_confidence', 'REAL');
     },
   },
 ];
