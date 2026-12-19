@@ -566,6 +566,18 @@ export default function Walkthrough() {
     return () => window.removeEventListener('keydown', onKey);
   }, [current, pages.length, phase, mode, warmup, recap, remed, goToPage, goToNextAttention, stepReading, toggleChrome, toggleFitPage]);
 
+  const doneFocusKeyRef = useRef('');
+  useEffect(() => {
+    if (phase !== 'done') {
+      doneFocusKeyRef.current = '';
+      return;
+    }
+    const key = String(cur?.page ?? '');
+    if (!key || doneFocusKeyRef.current === key) return;
+    doneFocusKeyRef.current = key;
+    document.querySelector<HTMLElement>('[data-done-heading]')?.focus({ preventScroll: true });
+  }, [phase, cur]);
+
   if (error)
     return (
       <div className="mx-auto max-w-md px-6 py-24 text-center">
@@ -904,7 +916,9 @@ export default function Walkthrough() {
       const hasNext = current < pages.length - 1;
       return (
         <div className="rise">
-          <div className="eyebrow">Page {cur.page}</div>
+          <div className="eyebrow outline-none" tabIndex={-1} data-done-heading>
+            Page {cur.page}
+          </div>
           {cur.total > 0 ? (
             <>
               <div className="mt-2 flex items-end gap-4">
@@ -1155,14 +1169,14 @@ export default function Walkthrough() {
               disabled={!synthEligible || navLocked}
               onClick={() => void startSynthesis()}
               title={synthEligible ? 'Mixed questions from verified pages — weak pages get marked for another look' : 'Verify a few pages first'}
-              className="hidden h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-40 lg:flex"
+              className="hidden h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-40 md:flex"
             >
               <Shuffle className="size-3.5" strokeWidth={2} aria-hidden /> Synthesis
             </button>
           </div>
 
           {/* page progress: one slim, state-colored segment per page */}
-          <div role="group" aria-label="Pages" className="hidden shrink-0 items-center gap-[3px] border-b border-line px-4 pb-2.5 pt-0.5 md:px-5 lg:flex">
+          <div role="group" aria-label="Pages" className="hidden shrink-0 items-center gap-[3px] border-b border-line px-4 pb-2.5 pt-0.5 md:px-5 md:flex">
             {pages.map((p, i) => (
               <button
                 key={p.page}
@@ -1204,7 +1218,7 @@ export default function Walkthrough() {
       )}
 
       {/* mobile: honest notice instead of a cramped split */}
-      <div className="flex flex-1 items-center justify-center px-6 lg:hidden">
+      <div className="flex flex-1 items-center justify-center px-6 md:hidden">
         <div className="max-w-sm text-center">
           <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-sunk text-muted" aria-hidden>
             <Monitor className="size-6" strokeWidth={1.5} />
@@ -1218,8 +1232,8 @@ export default function Walkthrough() {
       </div>
 
       {/* desktop split view */}
-      <div className="hidden min-h-0 flex-1 flex-col lg:flex">
-        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,7fr)_minmax(360px,5fr)]">
+      <div className="hidden min-h-0 flex-1 flex-col md:flex">
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,7fr)_minmax(290px,4fr)] xl:grid-cols-[minmax(0,7fr)_minmax(360px,5fr)]">
           {/* left: the page */}
           <div className="relative min-h-0">
             <section key={cur?.page ?? 'none'} ref={leftRef} className="h-full min-h-0 overflow-y-auto bg-paper px-6 py-6 xl:px-10" aria-label={`Page ${cur?.page ?? ''}`}>
@@ -1354,7 +1368,7 @@ export default function Walkthrough() {
           </div>
 
           {/* right: the work */}
-          <aside className="min-h-0 overflow-y-auto border-l border-line bg-surface/40 px-6 py-6 xl:px-8" aria-label="Questions">
+          <aside className="min-h-0 overflow-y-auto border-l border-line bg-surface/40 px-4 py-5 md:px-5 xl:px-8" aria-label="Questions">
             {pages.length === 0 ? (
               <p className="text-[14px] leading-relaxed text-muted">This source has no pages to walk yet. Once it finishes processing, its pages and questions will appear here.</p>
             ) : (
@@ -1722,7 +1736,7 @@ function QuizRunner({
         <span className="num text-[12px] text-muted">
           {idx + 1} of {questions.length}
         </span>
-        <span className="h-1.5 w-24 overflow-hidden rounded-full bg-line" aria-hidden>
+        <span className="h-1.5 w-24 overflow-hidden rounded-full bg-line" role="progressbar" aria-label="Questions answered" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pctDone}>
           <span className="block h-full rounded-full bg-mark-strong transition-[width] duration-500" style={{ width: `${pctDone}%` }} />
         </span>
         <button type="button" onClick={exit} className="ml-auto text-[12.5px] font-medium text-muted underline decoration-line underline-offset-2 transition hover:text-ink">
@@ -1779,11 +1793,17 @@ function QuizRunner({
         <div className="mt-5 flex flex-wrap items-center gap-2">
           {!reveal ? (
             <Button variant="primary" size="lg" disabled={!isAnswered(q, response)} loading={busy} onClick={() => void check()}>
-              Check answer <span className="kbd ml-1 border-on-ink/25 bg-on-ink/10 text-on-ink/70 shadow-none">↵</span>
+              Check answer{' '}
+              <span aria-hidden className="kbd ml-1 border-on-ink/25 bg-on-ink/10 text-on-ink/70 shadow-none">
+                ↵
+              </span>
             </Button>
           ) : (
             <Button variant="primary" size="lg" onClick={advance} loading={busy}>
-              {idx + 1 < questions.length ? 'Next question' : 'Finish'} <span className="kbd ml-1 border-on-ink/25 bg-on-ink/10 text-on-ink/70 shadow-none">↵</span>
+              {idx + 1 < questions.length ? 'Next question' : 'Finish'}{' '}
+              <span aria-hidden className="kbd ml-1 border-on-ink/25 bg-on-ink/10 text-on-ink/70 shadow-none">
+                ↵
+              </span>
             </Button>
           )}
         </div>
