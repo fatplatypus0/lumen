@@ -104,6 +104,7 @@ CREATE TABLE IF NOT EXISTS questions (
   payload TEXT NOT NULL,
   source_page INTEGER,
   source_quote TEXT,
+  report_reason TEXT,     -- why the user took this question out (status='retired')
   attribution TEXT,            -- exact|exact_loose|fuzzy|claimed|concept|unresolved (how source_page was decided)
   attribution_confidence REAL,
   evidence_offset INTEGER,     -- char offset of the quote in the matching normalized page text
@@ -173,6 +174,9 @@ CREATE TABLE IF NOT EXISTS walk_progress (
   explained INTEGER NOT NULL DEFAULT 0,
   proved_at TEXT,       -- last time this page reached verified
   last_attempt_at TEXT, -- last scored question attempt in a walk run
+  gen_tries INTEGER NOT NULL DEFAULT 0, -- backfill attempts for this page (hard-page tracking)
+  gen_last_at TEXT,
+  gen_last_note TEXT,  -- plain note about the last backfill outcome
   next_recheck_at TEXT, -- when this page's proof expires and a fresh closed-book run is due
   proof_passes INTEGER NOT NULL DEFAULT 0, -- honest verified finishes; drives the recheck interval ladder
   run_id TEXT,          -- active partial run (cleared when the run finishes)
@@ -478,6 +482,16 @@ END;
     up: () => {
       addColumn('walk_progress', 'next_recheck_at', 'TEXT');
       addColumn('walk_progress', 'proof_passes', 'INTEGER NOT NULL DEFAULT 0');
+    },
+  },
+  {
+    id: 10,
+    name: 'question quality + hard pages: report_reason, walk generation tries',
+    up: () => {
+      addColumn('questions', 'report_reason', 'TEXT');
+      addColumn('walk_progress', 'gen_tries', 'INTEGER NOT NULL DEFAULT 0');
+      addColumn('walk_progress', 'gen_last_at', 'TEXT');
+      addColumn('walk_progress', 'gen_last_note', 'TEXT');
     },
   },
 ];

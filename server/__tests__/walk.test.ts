@@ -1,10 +1,12 @@
 /** Walkthrough data: page grouping and progress persistence (server/study.ts). */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '../db.ts';
+import { jaccard } from '../store.ts';
 import {
   abandonWalkPage,
   finishWalkPage,
   generateWalkPageQuestions,
+  reportQuestion,
   getWalkthrough,
   listWalkthroughs,
   markWalkExplained,
@@ -523,5 +525,80 @@ describe('batch 6: synthesis runs and targeted remediation', () => {
       db.prepare('DELETE FROM questions WHERE id IN (' + extra.map(() => '?').join(',') + ')').run(...extra);
       db.prepare('DELETE FROM concepts WHERE id = ?').run(conceptId);
     }
+  });
+});
+
+describe('batch 7: question quality controls & hard pages', () => {
+  let deck7: number;
+  let mat7: number;
+
+  const insQ7 = (type: string, payload: object, page: number | null) =>
+    Number(db.prepare('INSERT INTO questions(deck_id, material_id, type, level, payload, source_page) VALUES (?,?,?,?,?,?)').run(deck7, mat7, type, 2, JSON.stringify(payload), page).lastInsertRowid);
+
+  const pageRow = (page: number) => getWalkthrough(deck7, mat7)!.pages.find((p) => p.page === page)!;
+
+  beforeAll(() => {
+    deck7 = Number(db.prepare("INSERT INTO decks(title) VALUES ('Quality deck')").run().lastInsertRowid);
+    mat7 = Number(db.prepare("INSERT INTO materials(deck_id, kind, name, page_count, status) VALUES (?, 'text', 'Hard Pages', 3, 'ready')").run(deck7).lastInsertRowid);
+    const insPage = db.prepare('INSERT INTO pages(material_id, page_no, text) VALUES (?,?,?)');
+    insPage.run(
+      mat7,
+      1,
+      'Photosynthesis is the process by which plants convert sunlight water and carbon dioxide into glucose and oxygen. Chlorophyll is the green pigment that absorbs light in chloroplasts. Respiration releases energy from glucose inside mitochondria in all cells.',
+    );
+    insPage.run(mat7, 2, Array.from({ length: 60 }, (_, i) => String(10 + i)).join(' '));
+    insPage.run(mat7, 3, 'Tiny.');
+  });
+
+  afterAll(() => {
+    db.prepare('DELETE FROM decks WHERE id = ?').run(deck7);
+  });
+
+  it('reporting a question retires it with the reason kept, and the walk no longer shows it', () => {
+    const qid = insQ7('mc', { stem: 'B7 bad question?', options: ['a', 'b'], answer: 0, explanation: 'x' }, 3);
+    reportQuestion(qid, 'the answer is wrong');
+    const row = db.prepare('SELECT status, report_reason FROM questions WHERE id = ?').get(qid) as { status: string; report_reason: string };
+    expect(row).toEqual({ status: 'retired', report_reason: 'the answer is wrong' });
+    const w = getWalkthrough(deck7, mat7)!;
+    expect(w.questions.find((q) => q.id === qid)).toBeUndefined();
+  });
+
+  it('a successful backfill records the try and its outcome', async () => {
+    const res = await generateWalkPageQuestions(deck7, mat7, 1);
+    expect(res.added).toBeGreaterThan(0);
+    const p1 = pageRow(1);
+    expect(p1.gen_tries).toBe(1);
+    expect(p1.gen_last_note).toMatch(/Made \d+ questions?\./);
+    expect(p1.gen_last_at).toEqual(expect.any(String));
+  });
+
+  it('a page that yields no questions records the failure instead of failing silently', async () => {
+    await expect(generateWalkPageQuestions(deck7, mat7, 2)).rejects.toThrow(/could not be made/);
+    const p2 = pageRow(2);
+    expect(p2.gen_tries).toBe(1);
+    expect(p2.gen_last_note).toBe('No questions could be made from this text.');
+    expect(p2.state).toBeNull(); // the bookkeeping row must not count as read
+    expect(p2.complete).toBe(false);
+  });
+
+  it('backfill never remakes a question the user took out', async () => {
+    const before = getWalkthrough(deck7, mat7)!.questions.filter((q) => q.source_page === 1);
+    expect(before.length).toBeGreaterThan(0);
+    const stems = before.map((q) => q.stem);
+    for (const q of before) reportQuestion(q.id, 'took out in test');
+    await generateWalkPageQuestions(deck7, mat7, 1);
+    const after = getWalkthrough(deck7, mat7)!.questions.filter((q) => q.source_page === 1);
+    for (const q of after) for (const stem of stems) expect(jaccard(stem, q.stem)).toBeLessThan(0.82);
+    expect(pageRow(1).gen_tries).toBeGreaterThanOrEqual(2);
+  });
+
+  it('the hub counts pages that keep resisting generation as hard pages', () => {
+    db.prepare(
+      `INSERT INTO walk_progress(material_id, page_no, state, correct, total, explained, gen_tries, gen_last_at, gen_last_note, updated_at)
+       VALUES (?, 2, 'in_progress', 0, 0, 0, 3, '2026-01-01T00:00:00.000Z', 'No questions could be made from this text.', '2026-01-01T00:00:00.000Z')
+       ON CONFLICT(material_id, page_no) DO UPDATE SET gen_tries = 3`,
+    ).run(mat7);
+    const hub = listWalkthroughs(deck7)[0];
+    expect(hub.hardPages).toBe(1);
   });
 });

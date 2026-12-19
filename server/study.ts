@@ -4,7 +4,7 @@ import { aiEnabled } from './llm.ts';
 import { generatePageQuestionsAI, gradeShortAI } from './ai.ts';
 import { generateOffline } from './heuristic.ts';
 import { topUpQuestions } from './ingest.ts';
-import { findQuoteAttribution, repairMaterialAttribution, storeGenerated, type PageTextRow, type QuoteAttribution } from './store.ts';
+import { findQuoteAttribution, jaccard, repairMaterialAttribution, storeGenerated, type PageTextRow, type QuoteAttribution } from './store.ts';
 import { HttpError } from './pdf.ts';
 import { gradeLocal, masteryLabel, masteryOf, minutesSince, scoreCandidate, sigmoid, type Response } from './grading.ts';
 import { calibration, conceptRetention, deckReadiness, effectiveMastery, nextStability, parseUtc, shouldRetire } from './memory.ts';
@@ -732,6 +732,10 @@ export interface WalkPageRow {
   next_recheck_at: string | null;
   /** False only for a verified page whose recheck date has passed — its tick no longer counts complete. */
   proof_fresh: boolean;
+  /** How many times making questions for this page has been tried (hard-page signal). */
+  gen_tries: number;
+  gen_last_at: string | null;
+  gen_last_note: string | null;
   text_chars: number;
   target_questions: number;
   coverage: 'covered' | 'few' | 'none' | 'low_text';
@@ -752,6 +756,9 @@ interface WalkProgressRow {
   last_attempt_at: string | null;
   next_recheck_at: string | null;
   proof_passes: number;
+  gen_tries: number;
+  gen_last_at: string | null;
+  gen_last_note: string | null;
   run_id: string | null;
   run_state: string | null;
   updated_at: string;
@@ -883,6 +890,9 @@ function serializeWalkPage(page: number, questionCount: number, row: WalkProgres
     last_attempt_at: row?.last_attempt_at ?? null,
     next_recheck_at: row?.next_recheck_at ?? null,
     proof_fresh: proofFresh,
+    gen_tries: row?.gen_tries ?? 0,
+    gen_last_at: row?.gen_last_at ?? null,
+    gen_last_note: row?.gen_last_note ?? null,
     text_chars: textChars,
     target_questions: walkTargetQuestions(textChars),
     coverage: walkCoverageFor(textChars, questionCount),
@@ -896,7 +906,7 @@ function serializeWalkPage(page: number, questionCount: number, row: WalkProgres
 function getWalkProgressRow(materialId: number, pageNo: number): WalkProgressRow | undefined {
   return db
     .prepare(
-      'SELECT page_no, state, correct, total, explained, proved_at, last_attempt_at, next_recheck_at, proof_passes, run_id, run_state, updated_at FROM walk_progress WHERE material_id = ? AND page_no = ?',
+      'SELECT page_no, state, correct, total, explained, proved_at, last_attempt_at, next_recheck_at, proof_passes, gen_tries, gen_last_at, gen_last_note, run_id, run_state, updated_at FROM walk_progress WHERE material_id = ? AND page_no = ?',
     )
     .get(materialId, pageNo) as WalkProgressRow | undefined;
 }
@@ -978,7 +988,9 @@ export function getWalkthrough(deckId: number, materialId: number) {
   const prog = new Map(
     (
       db
-        .prepare('SELECT page_no, state, correct, total, explained, proved_at, last_attempt_at, next_recheck_at, proof_passes, run_id, run_state, updated_at FROM walk_progress WHERE material_id = ?')
+        .prepare(
+          'SELECT page_no, state, correct, total, explained, proved_at, last_attempt_at, next_recheck_at, proof_passes, gen_tries, gen_last_at, gen_last_note, run_id, run_state, updated_at FROM walk_progress WHERE material_id = ?',
+        )
         .all(materialId) as WalkProgressRow[]
     ).map((r) => [r.page_no, r]),
   );
@@ -1292,6 +1304,31 @@ export function clearWalkProgress(materialId: number) {
  * new questions are grounded in the page being repaired and deduplicated against
  * the whole source. Low-text pages refuse plainly instead of inventing questions.
  */
+/** Take a question out of circulation for good, keeping the user's reason. */
+export function reportQuestion(questionId: number, reasonRaw: unknown) {
+  const reason = typeof reasonRaw === 'string' ? reasonRaw.trim().slice(0, 500) : '';
+  db.prepare("UPDATE questions SET status = 'retired', report_reason = ? WHERE id = ?").run(reason || null, questionId);
+  return { ok: true };
+}
+
+/**
+ * Remember a backfill attempt for this page (hard-page tracking). Creates the
+ * progress row in the neutral in-progress state when needed — never a standing
+ * that could count as read/proved — and only ever touches the gen_* columns.
+ */
+function recordWalkGenTry(materialId: number, pageNo: number, note: string) {
+  const now = walkNowIso();
+  db.prepare(
+    `INSERT INTO walk_progress(material_id, page_no, state, correct, total, explained, proved_at, last_attempt_at, next_recheck_at, proof_passes, gen_tries, gen_last_at, gen_last_note, updated_at)
+     VALUES (?, ?, 'in_progress', 0, 0, 0, NULL, NULL, NULL, 0, 1, ?, ?, ?)
+     ON CONFLICT(material_id, page_no) DO UPDATE SET
+       gen_tries = walk_progress.gen_tries + 1,
+       gen_last_at = excluded.gen_last_at,
+       gen_last_note = excluded.gen_last_note,
+       updated_at = excluded.updated_at`,
+  ).run(materialId, pageNo, now, note, now);
+}
+
 export async function generateWalkPageQuestions(deckId: number, materialId: number, pageNo: number) {
   const { w, page, expectedIds } = walkPageOrThrow(deckId, materialId, pageNo);
   if (page.coverage === 'low_text') throw new HttpError(400, 'This page has almost no readable text, so questions cannot be made from it yet. You can still mark it read.');
@@ -1301,7 +1338,10 @@ export async function generateWalkPageQuestions(deckId: number, materialId: numb
   if (!pg || pg.text.trim().length < WALK_LOW_TEXT_CHARS) throw new HttpError(400, 'This page has almost no readable text, so questions cannot be made from it yet. You can still mark it read.');
 
   const needed = Math.min(4, Math.max(2, page.target_questions - expectedIds.length + 1));
-  const stems = w.questions.map((q) => q.stem);
+  const retiredStems = (db.prepare("SELECT json_extract(payload,'$.stem') AS stem FROM questions WHERE material_id = ? AND status = 'retired'").all(materialId) as { stem: string | null }[])
+    .map((r) => r.stem)
+    .filter((x): x is string => !!x);
+  const stems = [...w.questions.map((q) => q.stem), ...retiredStems];
   const focus = [
     ...new Set(
       w.questions
@@ -1323,9 +1363,24 @@ export async function generateWalkPageQuestions(deckId: number, materialId: numb
   // configured providers are unreachable/quota-exhausted right now.
   if (!qs.length) qs = generateOffline([pg]).questions;
   qs = qs.map((q) => ({ ...q, page: pageNo })).slice(0, needed);
-  if (!qs.length) throw new HttpError(503, 'Questions could not be made from this page yet. Please try again in a bit.');
+  if (!qs.length) {
+    recordWalkGenTry(materialId, pageNo, 'No questions could be made from this text.');
+    throw new HttpError(503, 'Questions could not be made from this page yet. Please try again in a bit.');
+  }
+  const freshQs = qs.filter((q) => !retiredStems.some((stem) => jaccard(stem, q.stem) >= 0.82));
+  if (!freshQs.length) {
+    recordWalkGenTry(materialId, pageNo, 'Everything made repeated a question you took out.');
+    const refreshed = getWalkthrough(deckId, materialId);
+    return {
+      ok: true,
+      added: 0,
+      page: refreshed?.pages.find((p) => p.page === pageNo) ?? page,
+      message: 'Nothing new could be made without repeating a question you took out.',
+    };
+  }
 
-  const stored = storeGenerated(deckId, materialId, { concepts: [], cards: [], questions: qs });
+  const stored = storeGenerated(deckId, materialId, { concepts: [], cards: [], questions: freshQs });
+  recordWalkGenTry(materialId, pageNo, stored.questions ? `Made ${stored.questions} question${stored.questions === 1 ? '' : 's'}.` : 'The questions made already existed for this page.');
   const refreshed = getWalkthrough(deckId, materialId);
   const newPage = refreshed?.pages.find((p) => p.page === pageNo) ?? page;
   return {
@@ -1347,7 +1402,7 @@ export function listWalkthroughs(deckId: number) {
   const pageTextsStmt = db.prepare('SELECT page_no, text FROM pages WHERE material_id = ? ORDER BY page_no');
   const qPagesStmt = db.prepare("SELECT source_page, source_quote, concept_id FROM questions WHERE deck_id = ? AND material_id = ? AND status = 'active'");
   const conceptStmt = db.prepare('SELECT id, source_page FROM concepts WHERE material_id = ?');
-  const progStmt = db.prepare('SELECT page_no, state, run_state, next_recheck_at FROM walk_progress WHERE material_id = ?');
+  const progStmt = db.prepare('SELECT page_no, state, run_state, next_recheck_at, gen_tries FROM walk_progress WHERE material_id = ?');
   return mats.map((m) => {
     const pageTexts = pageTextsStmt.all(m.id) as PageTextRow[];
     const pageNos = pageTexts.map((p) => p.page_no);
@@ -1363,7 +1418,7 @@ export function listWalkthroughs(deckId: number) {
     }
     const pages = [...union].sort((a, b) => a - b);
     const textCharsByPage = new Map(pageTexts.map((p) => [p.page_no, p.text.trim().length]));
-    const prog = new Map((progStmt.all(m.id) as { page_no: number; state: string; run_state: string | null; next_recheck_at: string | null }[]).map((r) => [r.page_no, r]));
+    const prog = new Map((progStmt.all(m.id) as { page_no: number; state: string; run_state: string | null; next_recheck_at: string | null; gen_tries: number }[]).map((r) => [r.page_no, r]));
     const questionCount = (pg: number) => counts.get(pg) ?? 0;
     const isComplete = (pg: number) => {
       const st = prog.get(pg)?.state;
@@ -1386,6 +1441,10 @@ export function listWalkthroughs(deckId: number) {
       }).length,
       lowTextPages: pages.filter((pg) => walkCoverageFor(textCharsByPage.get(pg) ?? 0, counts.get(pg) ?? 0) === 'low_text').length,
       recheckDue: pages.filter((pg) => questionCount(pg) > 0 && prog.get(pg)?.state === 'verified' && !walkProofIsFresh(prog.get(pg)?.next_recheck_at)).length,
+      hardPages: pages.filter((pg) => {
+        const c = walkCoverageFor(textCharsByPage.get(pg) ?? 0, counts.get(pg) ?? 0);
+        return (c === 'none' || c === 'few') && (prog.get(pg)?.gen_tries ?? 0) >= 3;
+      }).length,
       visited: pages.filter((pg) => questionCount(pg) > 0 && prog.get(pg)?.state === 'visited').length,
       shaky: pages.filter((pg) => questionCount(pg) > 0 && prog.get(pg)?.state === 'shaky').length,
       currentPage: pages.find((pg) => !isComplete(pg)) ?? pages[0] ?? null,

@@ -25,6 +25,7 @@ interface HubItem {
   needsQuestions: number;
   lowTextPages: number;
   recheckDue: number;
+  hardPages: number;
   visited: number;
   shaky: number;
   currentPage: number | null;
@@ -67,6 +68,7 @@ export default function WalkthroughHub() {
           const inProgress = h?.inProgress ?? 0;
           const needsQuestions = h?.needsQuestions ?? 0;
           const recheckDue = h?.recheckDue ?? 0;
+          const hardPages = h?.hardPages ?? 0;
           const freshVerified = Math.max(0, verified - recheckDue);
           const started = verified + readComplete + visited + shaky + inProgress > 0;
           const complete = h?.complete ?? (total > 0 && completePages === total);
@@ -85,6 +87,12 @@ export default function WalkthroughHub() {
                     <span className="text-bad">
                       {' '}
                       · {needsQuestions} page{needsQuestions === 1 ? '' : 's'} need{needsQuestions === 1 ? 's' : ''} questions
+                    </span>
+                  )}
+                  {hardPages > 0 && (
+                    <span className="text-mark-strong">
+                      {' '}
+                      · {hardPages} hard page{hardPages === 1 ? '' : 's'}
                     </span>
                   )}
                 </div>

@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, ChevronsDown, ChevronsUp, EyeOff, Maximize, Minus, Monitor, Plus, RotateCcw, Shuffle, Sparkles } from 'lucide-react';
 import { api, fileIsMissing, pickFile, restoreOriginalFile, type Question, type Response, type Reveal } from '../../api';
 import { paths } from '../../paths';
-import { Button, Loading, ask, btn, useToast } from '../../components/ui';
+import { Button, Loading, ask, askText, btn, useToast } from '../../components/ui';
 import { QuestionView, isAnswered } from '../../components/QuestionView';
 import { Rich } from '../../components/Rich';
 import { PdfPageView } from '../../components/PdfPage';
@@ -42,6 +42,9 @@ interface WalkPage {
   last_attempt_at: string | null;
   next_recheck_at: string | null;
   proof_fresh: boolean;
+  gen_tries: number;
+  gen_last_at: string | null;
+  gen_last_note: string | null;
   text_chars: number;
   target_questions: number;
   coverage: 'covered' | 'few' | 'none' | 'low_text';
@@ -337,6 +340,7 @@ export default function Walkthrough() {
         );
         return res.added;
       } catch (e) {
+        await refreshWalk().catch(() => undefined);
         toast((e as Error).message, 'err');
         return 0;
       } finally {
@@ -532,6 +536,48 @@ export default function Walkthrough() {
     }
   };
 
+  /** Ask what's wrong, then take the question out for good. Shared by prove + predict reporting. */
+  const retireWalkQuestion = async (q: WalkQ): Promise<boolean> => {
+    const reason = await askText('What’s wrong with this question?', { placeholder: 'Optional — e.g. the answer is wrong', ok: 'Take it out' });
+    if (reason === null) return false;
+    try {
+      await api(`/questions/${q.id}/report`, { body: { reason } });
+      return true;
+    } catch (e) {
+      toast((e as Error).message, 'err');
+      return false;
+    }
+  };
+
+  const maybeReplaceQuestion = async (pageNo: number) => {
+    const w = await refreshWalk().catch(() => null);
+    const pg = w?.pages.find((p) => p.page === pageNo);
+    if (pg && pageNeedsQuestions(pg) && pg.coverage !== 'low_text') await makeQuestionsForPage(pageNo);
+  };
+
+  /** Reporting mid-prove restarts the run on the page's remaining questions (the set changed). */
+  const reportWalkQuestion = async (q: WalkQ) => {
+    if (!(await retireWalkQuestion(q))) return;
+    toast('Taken out — it won’t appear again.');
+    const pageNo = cur?.page ?? q.source_page ?? 1;
+    runnerVoidRef.current = true;
+    activeRunRef.current = null;
+    setRedoNonce((n) => n + 1);
+    await maybeReplaceQuestion(pageNo);
+    const w = await refreshWalk().catch(() => null);
+    const pg = w?.pages.find((p) => p.page === pageNo);
+    setPhase(pg && pg.questions > 0 ? 'prove' : initialPhase(pg));
+  };
+
+  const reportPredictQuestion = async (q: WalkQ) => {
+    if (!(await retireWalkQuestion(q))) return;
+    toast('Taken out — it won’t appear again.');
+    const pageNo = cur?.page ?? q.source_page ?? 1;
+    await maybeReplaceQuestion(pageNo);
+    const w = await refreshWalk().catch(() => null);
+    setPhase(initialPhase(w?.pages.find((p) => p.page === pageNo)));
+  };
+
   const closedKind: 'predict' | 'prove' | 'warmup' | 'recap' | 'remed' | 'explain' | null =
     recap === 'run'
       ? 'recap'
@@ -715,6 +761,7 @@ export default function Walkthrough() {
     if (phase === 'predict' && curQuestions.length > 0)
       return (
         <PredictCard
+          onReport={reportPredictQuestion}
           key={curQuestions[0].id}
           q={curQuestions[0]}
           deckId={deckId}
@@ -733,7 +780,9 @@ export default function Walkthrough() {
           voidRef={runnerVoidRef}
           onRunId={(id) => {
             activeRunRef.current = id;
+            runnerVoidRef.current = false;
           }}
+          onReport={reportWalkQuestion}
           deckId={deckId}
           title={`Page ${cur.page}`}
           questions={curQuestions}
@@ -861,6 +910,12 @@ export default function Walkthrough() {
               This page needs questions ({cur.questions} of {cur.target_questions}).
               {missingCount > 1 ? ` ${missingCount} pages in this source need questions.` : ''}
             </p>
+            {cur.gen_tries > 0 && cur.gen_last_note && (
+              <p className="mt-2 text-[12.5px] leading-relaxed text-faint">
+                Tried to make questions {cur.gen_tries}× — last time: {cur.gen_last_note}
+                {cur.gen_tries >= 3 && (cur.questions > 0 ? ' This page seems hard to generate from.' : ' This page may be mostly figures or tables — reading it still completes it.')}
+              </p>
+            )}
             <div className="mt-3 flex flex-wrap gap-2">
               <Button variant="secondary" size="sm" loading={genBusyPage === cur.page} disabled={fillProgress != null} onClick={() => void makeQuestionsForPage(cur.page)}>
                 Make questions for this page
@@ -1255,7 +1310,7 @@ function ExplainBack({ page, explained, onExplained, onNotYet }: { page: number;
 }
 
 /** The pretest prime: guess at the page's first question before reading. Local only — never submitted. */
-function PredictCard({ q, deckId, onDone }: { q: WalkQ; deckId: number; onDone: () => void }) {
+function PredictCard({ q, deckId, onDone, onReport }: { q: WalkQ; deckId: number; onDone: () => void; onReport?: (q: WalkQ) => void }) {
   const [response, setResponse] = useState<Response | null>(null);
   return (
     <div className="rise">
@@ -1267,6 +1322,11 @@ function PredictCard({ q, deckId, onDone }: { q: WalkQ; deckId: number; onDone: 
       <p className="mt-1.5 max-w-md text-[13.5px] leading-relaxed text-muted">Wrong guesses are fine — trying first makes your brain spot the answer while reading. This one doesn’t count.</p>
       <div className="mt-5 max-w-[560px]">
         <QuestionView q={q} deckId={deckId} response={response} onChange={setResponse} reveal={null} />
+        {onReport && (
+          <button type="button" onClick={() => onReport(q)} className="mt-3 text-[12px] font-medium text-faint underline decoration-line underline-offset-2 transition hover:text-ink">
+            Report this question
+          </button>
+        )}
       </div>
       <Button variant="primary" size="lg" className="mt-5" onClick={onDone}>
         Read the page <ArrowRight className="size-4" strokeWidth={2} aria-hidden />
@@ -1285,6 +1345,7 @@ function QuizRunner({
   onSnapshot,
   recallFirst = false,
   runContext,
+  onReport,
   voidRef,
   onRunId,
   title,
@@ -1299,6 +1360,8 @@ function QuizRunner({
   recallFirst?: boolean;
   /** Explicit attempt context for non-page runs (synthesis, remediation retry). */
   runContext?: string;
+  /** Report-and-retire action for the current question (prove runs only). */
+  onReport?: (q: WalkQ) => void;
   /** Set by the parent when the page was shown mid-run: this run must not persist. */
   voidRef?: { current: boolean };
   onRunId?: (runId: string) => void;
@@ -1550,6 +1613,13 @@ function QuizRunner({
           </>
         )}
       </div>
+      {onReport && q && (
+        <div className="mt-3">
+          <button type="button" onClick={() => onReport(q)} className="text-[12px] font-medium text-faint underline decoration-line underline-offset-2 transition hover:text-ink">
+            Report this question
+          </button>
+        </div>
+      )}
       {!recallActive && (
         <div className="mt-5 flex flex-wrap items-center gap-2">
           {!reveal ? (
