@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, ChevronsDown, ChevronsUp, Minus, Monitor, Plus, RotateCcw, Shuffle, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, ChevronsDown, ChevronsUp, Maximize, Minus, Monitor, Plus, RotateCcw, Shuffle, Sparkles } from 'lucide-react';
 import { api, fileIsMissing, pickFile, restoreOriginalFile, type Question, type Response, type Reveal } from '../../api';
 import { paths } from '../../paths';
 import { Button, Loading, btn, useToast } from '../../components/ui';
@@ -71,6 +71,26 @@ export default function Walkthrough() {
           localStorage.setItem('lumen-walk-chrome', next ? 'open' : 'closed');
         } catch {
           /* private mode — the choice just won't stick */
+        }
+        return next;
+      }),
+    [],
+  );
+  const [fitPage, setFitPage] = useState(() => {
+    try {
+      return localStorage.getItem('lumen-walk-fitpage') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleFitPage = useCallback(
+    () =>
+      setFitPage((v) => {
+        const next = !v;
+        try {
+          localStorage.setItem('lumen-walk-fitpage', next ? '1' : '0');
+        } catch {
+          /* private mode */
         }
         return next;
       }),
@@ -203,13 +223,17 @@ export default function Walkthrough() {
         toggleChrome();
         return;
       }
+      if (e.key.toLowerCase() === 'f') {
+        toggleFitPage();
+        return;
+      }
       if (mode !== 'walk' || phase === 'prove' || warmup === 'run' || recap === 'run') return;
       if (e.key === 'ArrowRight' && current < pages.length - 1) goToPage(current + 1);
       if (e.key === 'ArrowLeft' && current > 0) goToPage(current - 1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [current, pages.length, phase, mode, warmup, recap, goToPage, toggleChrome]);
+  }, [current, pages.length, phase, mode, warmup, recap, goToPage, toggleChrome, toggleFitPage]);
 
   if (error)
     return (
@@ -548,7 +572,7 @@ export default function Walkthrough() {
               {cur &&
                 (pdfMode ? (
                   <div className="mx-auto max-w-[780px]">
-                    <PdfPageView url={pdfUrl} page={cur.page} zoom={pdfZoom} onError={onPdfError} />
+                    <PdfPageView url={pdfUrl} page={cur.page} zoom={pdfZoom} fitPage={fitPage} onError={onPdfError} />
                   </div>
                 ) : (
                   <div className="mx-auto max-w-[68ch] rounded-xl border border-line bg-surface px-7 py-7 shadow-xs xl:px-10 xl:py-9">
@@ -605,20 +629,38 @@ export default function Walkthrough() {
                 {data.material.page_from && data.material.page_from !== 1 ? <span className="num mr-1 text-[11px]">original p. {data.material.page_from + cur.page - 1}</span> : null}
                 <button
                   type="button"
+                  onClick={toggleFitPage}
+                  aria-pressed={fitPage}
+                  aria-label={fitPage ? 'Fit to width' : 'Fit whole page on screen (F)'}
+                  title={fitPage ? 'Fit to width' : 'Fit whole page on screen (F)'}
+                  className={`rounded-full p-1 transition hover:bg-sunk hover:text-ink ${fitPage ? 'bg-sunk text-ink' : ''}`}
+                >
+                  <Maximize className="size-3.5" strokeWidth={2} aria-hidden />
+                </button>
+                <button
+                  type="button"
                   aria-label="Zoom out"
-                  disabled={pdfZoom <= 0.75}
+                  disabled={fitPage || pdfZoom <= 0.75}
                   onClick={() => setPdfZoom((z) => Math.max(0.75, +(z - 0.05).toFixed(2)))}
                   className="rounded-full p-1 transition hover:bg-sunk hover:text-ink disabled:opacity-35"
                 >
                   <Minus className="size-3.5" strokeWidth={2} aria-hidden />
                 </button>
-                <button type="button" onClick={() => setPdfZoom(1)} title="Fit to width" className="num w-10 rounded-full py-0.5 text-center text-[11.5px] transition hover:bg-sunk hover:text-ink">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFitPage(false);
+                    setPdfZoom(1);
+                  }}
+                  title="Fit to width"
+                  className="num w-10 rounded-full py-0.5 text-center text-[11.5px] transition hover:bg-sunk hover:text-ink"
+                >
                   {Math.round(pdfZoom * 100)}%
                 </button>
                 <button
                   type="button"
                   aria-label="Zoom in"
-                  disabled={pdfZoom >= 2}
+                  disabled={fitPage || pdfZoom >= 2}
                   onClick={() => setPdfZoom((z) => Math.min(2, +(z + 0.05).toFixed(2)))}
                   className="rounded-full p-1 transition hover:bg-sunk hover:text-ink disabled:opacity-35"
                 >

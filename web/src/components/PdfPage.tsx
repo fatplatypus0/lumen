@@ -29,11 +29,13 @@ export function PdfPageView({
   url,
   page,
   zoom = 1,
+  fitPage = false,
   onError,
 }: {
   url: string;
   page: number; // 1-based page in this PDF file
-  zoom?: number; // 1 = fit pane width
+  zoom?: number; // 1 = fit pane width (ignored while fitPage)
+  fitPage?: boolean; // true = whole page visible, scaled to the pane height too
   onError: () => void;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -42,15 +44,24 @@ export function PdfPageView({
   const errRef = useRef(onError);
   errRef.current = onError;
   const [fitW, setFitW] = useState(0);
+  const [availH, setAvailH] = useState(0);
+  const [sheetW, setSheetW] = useState(0);
   const [readyPage, setReadyPage] = useState(0);
   const ready = readyPage === page;
 
   useEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
-    setFitW(el.clientWidth);
-    const ro = new ResizeObserver(() => setFitW(el.clientWidth));
+    const section = el.closest('section');
+    const read = () => {
+      setFitW(el.clientWidth);
+      // Pane height minus section padding/breathing room — for fit-page sizing.
+      if (section) setAvailH(Math.max(200, section.clientHeight - 60));
+    };
+    read();
+    const ro = new ResizeObserver(read);
     ro.observe(el);
+    if (section) ro.observe(section);
     return () => ro.disconnect();
   }, []);
 
@@ -78,7 +89,8 @@ export function PdfPageView({
           return;
         }
         const base = pg.getViewport({ scale: 1 });
-        const targetW = fitW * zoom;
+        const targetW = fitPage && availH > 0 ? Math.min(fitW, (availH * base.width) / base.height) : fitW * zoom;
+        setSheetW(targetW);
         const cssScale = targetW / base.width;
         // Supersample: render beyond CSS pixels (capped canvas width) so the
         // browser's downscale keeps edges crisp instead of soft.
@@ -112,13 +124,13 @@ export function PdfPageView({
       layer?.cancel();
       box?.replaceChildren();
     };
-  }, [url, page, zoom, fitW]);
+  }, [url, page, zoom, fitW, fitPage, availH]);
 
   return (
     <div ref={wrapRef} className="relative">
       {!ready && <div className="aspect-[1/1.3] w-full animate-pulse rounded-md bg-sunk" aria-hidden />}
       <div
-        style={{ width: fitW ? `${Math.round(fitW * zoom)}px` : '100%' }}
+        style={{ width: sheetW ? `${Math.round(sheetW)}px` : '100%' }}
         className={ready ? 'relative mx-auto overflow-hidden rounded-md bg-white shadow-[0_2px_18px_rgba(30,25,15,0.16)] ring-1 ring-line' : 'hidden'}
       >
         <canvas ref={canvasRef} className="block" aria-label={`PDF page ${page}`} />
