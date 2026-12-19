@@ -95,7 +95,7 @@ export default function Overview() {
             Readiness
             <Info label="What readiness means">
               How much of this deck you’d get right <b>today</b>: what you’ve mastered, discounted by how much has faded since you last reviewed it. It drops when you stay away — that’s your memory’s
-              forgetting curve, not a bug. Reviewing brings it back up and makes it fade slower each time.
+              normal forgetting. Reviewing brings it back up and makes it fade slower each time.
             </Info>
           </div>
           <div className="mt-2 flex flex-wrap items-end gap-x-6 gap-y-2">

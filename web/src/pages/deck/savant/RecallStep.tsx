@@ -106,7 +106,7 @@ export function RecallStep({ step, ctx }: { step: StepOf<'recall'>; ctx: Ctx }) 
             )}
           </div>
           {step.aiAvailable && words > 0 && words < 3 && <p className="mt-2 text-[12.5px] text-muted">Write a little more to get AI feedback on it.</p>}
-          {!step.aiAvailable && <p className="mt-2 text-[12.5px] text-muted">AI feedback on your recall needs an AI provider: add your Gemini key in Settings → AI.</p>}
+          {!step.aiAvailable && <p className="mt-2 text-[12.5px] text-muted">AI feedback on your recall needs an AI provider: add one in Settings → AI providers.</p>}
         </>
       )}
 

@@ -14,7 +14,7 @@ const PRESETS = [
   { name: 'DeepSeek', url: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
   { name: 'Ollama', url: 'http://localhost:11434/v1', model: 'llama3.1' },
 ];
-const ROLE = ['Primary', 'Fallback 1', 'Fallback 2'];
+const ROLE = ['First choice', 'Second choice', 'Third choice'];
 
 interface Draft {
   key: string; // stable React key
@@ -108,7 +108,7 @@ export default function SettingsPage() {
       window.dispatchEvent(new Event('lumen-settings'));
       setTests({});
       setChain({ busy: false });
-      toast(r.providers.length ? `Saved — ${r.providers.filter((p) => p.usable).length} provider${r.providers.length === 1 ? '' : 's'} in the chain` : 'Saved');
+      toast(r.providers.length ? `Saved — ${r.providers.filter((p) => p.usable).length} provider${r.providers.length === 1 ? '' : 's'} ready` : 'Saved');
     } catch (e) {
       toast((e as Error).message, 'err');
     } finally {
@@ -186,12 +186,12 @@ export default function SettingsPage() {
         <p className="max-w-2xl py-5 text-[13.5px] leading-relaxed text-ink-2">
           Add up to {max} OpenAI-compatible providers. Lumen tries them <b>in order</b>: if one fails — rate limit, outage, timeout or a bad key — the next one answers automatically, and a provider
           that keeps failing is moved to the back of the line for a minute.
-          {!s.ai && ' With no provider, Lumen uses its offline generator.'}
+          {!s.ai && ' With no provider, Lumen still works — it writes questions itself.'}
         </p>
 
         {s.env_provider && drafts.length === 0 && (
           <div className="mb-4 rounded-lg border border-line bg-sunk px-4 py-3 text-[12.5px] text-ink-2">
-            Using <b>{s.env_provider.name}</b> · <span className="font-mono">{s.env_provider.model}</span> from environment variables. Providers you add here take its place.
+            Using <b>{s.env_provider.name}</b> · <span className="font-mono">{s.env_provider.model}</span> from your hosting settings. Providers you add here take its place.
           </div>
         )}
 
@@ -326,13 +326,13 @@ export default function SettingsPage() {
             className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-line-strong py-3.5 text-[13px] font-medium text-muted transition hover:border-faint hover:bg-surface hover:text-ink"
           >
             <Plus className="size-4" />
-            {drafts.length === 0 ? 'Add a provider' : `Add a fallback provider (${drafts.length} of ${max})`}
+            {drafts.length === 0 ? 'Add a provider' : `Add another provider (${drafts.length} of ${max})`}
           </button>
         )}
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
           <Button variant="ghost" onClick={testChain} loading={chain.busy} disabled={dirty || !s.ai}>
-            Test the whole chain
+            Test all providers
           </Button>
           <div className="flex items-center gap-3">
             {dirty && <span className="text-[12px] text-muted">Unsaved changes</span>}
@@ -359,7 +359,7 @@ export default function SettingsPage() {
           <div className="mt-10">
             <div className="mb-2 flex items-baseline justify-between">
               <h3 className="text-[13.5px] font-medium">Recent requests</h3>
-              <span className="text-[12px] text-muted">Since the server started</span>
+              <span className="text-[12px] text-muted">This session</span>
             </div>
             <div className="border-t border-line">
               {s.activity.slice(0, 8).map((a, i) => {
@@ -393,7 +393,7 @@ export default function SettingsPage() {
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 pt-6">
             <p className="max-w-md text-[14px] leading-relaxed text-ink-2">
-              Signed in on this device. To change the password, edit LUMEN_PASSWORD in Vercel and redeploy; every device is then signed out.
+              Signed in on this device. To change the password, update it in your hosting settings (see RENDER.md) — you’ll be signed out everywhere.
             </p>
             <Button
               onClick={async () => {
@@ -417,7 +417,7 @@ function HealthPill({ d, h }: { d: Draft; h?: ProviderView['health'] }) {
   if (!d.id || !h) return <span className="hidden text-[12px] text-faint sm:inline">Not saved</span>;
   const recentFail = h.lastErrorAt && (!h.lastOkAt || h.lastErrorAt > h.lastOkAt);
   const [dot, text] = h.cooling
-    ? ['bg-mark-strong', 'Cooling down']
+    ? ['bg-mark-strong', 'Taking a break']
     : recentFail
       ? ['bg-bad', 'Last request failed']
       : h.lastOkAt

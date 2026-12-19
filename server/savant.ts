@@ -938,7 +938,7 @@ export async function checkRecall(topicId: number, textIn: unknown) {
     .trim()
     .slice(0, 5000);
   if (text.split(/\s+/).filter(Boolean).length < 3) throw new HttpError(400, 'Write down a little more of what you remember first (a few words at least).');
-  if (!aiEnabled()) throw new HttpError(503, 'Checking your recall needs an AI provider. Add your Gemini key in Settings → AI, then try again.');
+  if (!aiEnabled()) throw new HttpError(503, 'Checking your recall needs an AI provider. Add one in Settings → AI providers, then try again.');
   const lesson = t.lesson ? (JSON.parse(t.lesson) as AI.Lesson) : null;
   let fb: AI.RecallFeedback;
   try {
@@ -970,7 +970,7 @@ export async function teachBack(courseId: number, textIn: unknown) {
     .trim()
     .slice(0, 12000);
   if (text.split(/\s+/).filter(Boolean).length < 10) throw new HttpError(400, 'Write a little more — explain the chapter as if to a classmate (a few sentences at least).');
-  if (!aiEnabled()) throw new HttpError(503, 'Teach-back needs an AI provider. Add your Gemini key in Settings → AI, then try again.');
+  if (!aiEnabled()) throw new HttpError(503, 'Teach-back needs an AI provider. Add one in Settings → AI providers, then try again.');
   const pts = coursePoints(c.id);
   let fb: AI.RecallFeedback;
   try {

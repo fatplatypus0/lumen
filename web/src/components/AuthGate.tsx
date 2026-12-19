@@ -45,8 +45,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return (
       <Screen title="Lumen is locked">
         <p className="text-[14px] leading-relaxed text-ink-2">
-          This copy of Lumen is online but has no password yet, so it won’t open for anyone. In your Vercel project, go to <b className="text-ink">Settings → Environment Variables</b>, add{' '}
-          <code className="rounded bg-sunk px-1.5 py-0.5 font-mono text-[12.5px] text-ink">LUMEN_PASSWORD</code>, then redeploy.
+          This copy of Lumen is online but has no password yet, so it won’t open for anyone. Whoever set it up needs to add a password in the hosting settings (see RENDER.md), then restart it.
         </p>
       </Screen>
     );

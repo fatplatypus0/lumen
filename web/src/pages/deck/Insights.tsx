@@ -93,7 +93,7 @@ function Forecast({ forecast }: { forecast: InsightsData['forecast'] }) {
         ))}
       </div>
       <p className="mt-3 text-[12.5px] text-muted">
-        <b className="num text-ink-2">{total}</b> reviews scheduled over two weeks. Spaced repetition front-loads nothing — each day stays small if you keep up.
+        <b className="num text-ink-2">{total}</b> reviews scheduled over two weeks. Reviews are spread out across days, so each day stays small if you keep up.
       </p>
     </div>
   );
@@ -166,7 +166,7 @@ function Projection({ projection, examInDays }: { projection: number[]; examInDa
   const exam = examInDays !== null && examInDays <= 30 ? examInDays : null;
   return (
     <div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Projected retention over the next 30 days without further study">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="How much you would remember over the next 30 days without further study">
         {[1, 0.5, 0].map((g) => (
           <g key={g}>
             <line x1="24" x2={W - 24} y1={y(g)} y2={y(g)} stroke="var(--color-line)" strokeWidth="1" />
@@ -197,7 +197,7 @@ function Projection({ projection, examInDays }: { projection: number[]; examInDa
           </text>
         ))}
       </svg>
-      <p className="mt-2 text-[12.5px] text-muted">Your forgetting curve, if you stopped today. Every review bends it upward — and makes it flatter next time.</p>
+      <p className="mt-2 text-[12.5px] text-muted">How much you’d remember if you stopped today. Every review brings it back up — and makes it fade slower next time.</p>
     </div>
   );
 }
