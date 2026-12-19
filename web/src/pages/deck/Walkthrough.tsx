@@ -519,7 +519,7 @@ export default function Walkthrough() {
           onClick={toggleChrome}
           aria-label="Show controls (H)"
           title="Show controls (H)"
-          className="absolute left-3 top-2 z-20 flex items-center gap-1 rounded-full bg-surface/85 py-1 pl-2 pr-3 text-[11.5px] font-medium text-muted opacity-60 shadow-md ring-1 ring-line backdrop-blur transition hover:opacity-100"
+          className="absolute left-3 top-2 z-20 flex items-center gap-1 rounded-full bg-surface/85 py-1 pl-2 pr-3 text-[11.5px] font-medium text-muted opacity-0 shadow-md ring-1 ring-line backdrop-blur transition-opacity duration-200 hover:opacity-100 focus-visible:opacity-100"
         >
           <ChevronsDown className="size-3.5" strokeWidth={2} aria-hidden /> Controls
         </button>
@@ -601,7 +601,7 @@ export default function Walkthrough() {
               )}
             </section>
             {pdfMode && cur && (
-              <div className="absolute right-3 top-3 z-10 flex items-center gap-0.5 rounded-full bg-surface/95 py-0.5 pl-3 pr-1 text-muted shadow-md ring-1 ring-line backdrop-blur">
+              <div className="absolute right-3 top-3 z-10 flex items-center gap-0.5 rounded-full bg-surface/95 py-0.5 pl-3 pr-1 text-muted opacity-0 shadow-md ring-1 ring-line backdrop-blur transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100">
                 {data.material.page_from && data.material.page_from !== 1 ? <span className="num mr-1 text-[11px]">original p. {data.material.page_from + cur.page - 1}</span> : null}
                 <button
                   type="button"
