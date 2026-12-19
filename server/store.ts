@@ -18,7 +18,7 @@ export function jaccard(a: string, b: string): number {
 function conceptResolver(deckId: number, materialId: number | null) {
   const existing = db.prepare('SELECT id, name FROM concepts WHERE deck_id = ?').all(deckId) as { id: number; name: string }[];
   const byName = new Map(existing.map((c) => [c.name.toLowerCase(), c.id]));
-  const insert = db.prepare('INSERT INTO concepts(deck_id, material_id, name, summary, importance, source_page) VALUES (?,?,?,?,?,?)');
+  const insert = db.prepare('INSERT INTO concepts(deck_id, material_id, name, summary, importance, source_page, attribution, attribution_confidence) VALUES (?,?,?,?,?,?,?,?)');
   return {
     ensure(name: string | undefined, summary?: string, importance = 3, page?: number): number | null {
       if (!name) return null;
@@ -27,7 +27,7 @@ function conceptResolver(deckId: number, materialId: number | null) {
       if (hit) return hit;
       // fuzzy match to an existing concept
       for (const [n, id] of byName) if (jaccard(n, key) >= 0.75) return id;
-      const id = Number(insert.run(deckId, materialId, name.trim(), summary ?? null, importance, page ?? null).lastInsertRowid);
+      const id = Number(insert.run(deckId, materialId, name.trim(), summary ?? null, importance, page ?? null, page != null ? 'claimed' : null, page != null ? 0.4 : null).lastInsertRowid);
       byName.set(key, id);
       return id;
     },
@@ -42,8 +42,10 @@ export function storeGenerated(deckId: number, materialId: number | null, gen: G
   const scopeArg = materialId ?? deckId;
   const existingStems = (db.prepare(`SELECT json_extract(payload,'$.stem') AS stem FROM questions WHERE ${scope}`).all(scopeArg) as { stem: string }[]).map((r) => r.stem);
   const existingFronts = new Set((db.prepare(`SELECT front FROM cards WHERE ${scope}`).all(scopeArg) as { front: string }[]).map((r) => r.front.toLowerCase().trim()));
-  const insQ = db.prepare('INSERT INTO questions(deck_id, material_id, concept_id, type, level, payload, source_page, source_quote, difficulty) VALUES (?,?,?,?,?,?,?,?,?)');
-  const insC = db.prepare('INSERT INTO cards(deck_id, material_id, concept_id, front, back, source_page, fsrs, due, state) VALUES (?,?,?,?,?,?,?,?,0)');
+  const insQ = db.prepare(
+    'INSERT INTO questions(deck_id, material_id, concept_id, type, level, payload, source_page, source_quote, attribution, attribution_confidence, evidence_offset, difficulty) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+  );
+  const insC = db.prepare('INSERT INTO cards(deck_id, material_id, concept_id, front, back, source_page, attribution, attribution_confidence, fsrs, due, state) VALUES (?,?,?,?,?,?,?,?,?,?,0)');
 
   // Page texts for quote-verified attribution (loaded lazily, once per call).
   let matPages: PageTextRow[] | null = null;
@@ -58,14 +60,40 @@ export function storeGenerated(deckId: number, materialId: number | null, gen: G
       if (existingFronts.has(key)) continue;
       existingFronts.add(key);
       const fsrs = createEmptyCard(new Date());
-      insC.run(deckId, materialId, concepts.ensure(card.concept), card.front, card.back, card.page ?? null, JSON.stringify(fsrs), new Date().toISOString());
+      const cardAttr = bestTokenPage(pagesOf(), `${card.front} ${card.back}`, card.page ?? null);
+      const cardPage = cardAttr?.page ?? card.page ?? null;
+      insC.run(
+        deckId,
+        materialId,
+        concepts.ensure(card.concept),
+        card.front,
+        card.back,
+        cardPage,
+        cardAttr ? 'fuzzy' : card.page != null ? 'claimed' : null,
+        cardAttr ? cardAttr.confidence : card.page != null ? 0.4 : null,
+        JSON.stringify(fsrs),
+        new Date().toISOString(),
+      );
       nc++;
     }
     for (const q of gen.questions) {
       if (existingStems.some((s) => s && jaccard(s, q.stem) >= 0.82)) continue;
       existingStems.push(q.stem);
-      const verifiedPage = q.quote ? findQuotePage(pagesOf(), q.quote, q.page ?? null) : null;
-      insQ.run(deckId, materialId, concepts.ensure(q.concept), q.type, q.level, JSON.stringify(payloadOf(q)), verifiedPage ?? q.page ?? null, q.quote ?? null, (q.level - 3) * 0.6);
+      const attr = q.quote ? findQuoteAttribution(pagesOf(), q.quote, q.page ?? null) : null;
+      insQ.run(
+        deckId,
+        materialId,
+        concepts.ensure(q.concept),
+        q.type,
+        q.level,
+        JSON.stringify(payloadOf(q)),
+        attr?.page ?? q.page ?? null,
+        q.quote ?? null,
+        attr?.method ?? (q.page != null ? 'claimed' : null),
+        attr?.confidence ?? (q.page != null ? 0.4 : null),
+        attr?.offset ?? null,
+        (q.level - 3) * 0.6,
+      );
       nq++;
     }
   });
@@ -78,23 +106,339 @@ export interface PageTextRow {
   text: string;
 }
 
-const normSearchText = (t: string) => t.toLowerCase().replace(/\s+/g, ' ').trim();
+/**
+ * Search normalization for quote matching. Beyond case/whitespace it folds the
+ * formatting differences PDF extraction and model quotes routinely introduce:
+ * ligatures and other compatibility characters (NFKC), curly quotes, dash
+ * variants, soft hyphens, zero-width characters, and hyphenated line breaks.
+ */
+const normSearchText = (t: string) =>
+  t
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\u2018\u2019\u02BC]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2010-\u2015]/g, '-')
+    .replace(/\u00AD/g, '')
+    .replace(/(\w)-\s+(\w)/g, '$1$2')
+    .replace(/[\s\u200B-\u200D\uFEFF]+/g, ' ')
+    .trim();
+
+/** Punctuation-insensitive form for the loose exact stage. */
+const stripSearchText = (t: string) =>
+  normSearchText(t)
+    .replace(/[^\p{L}\p{N} ]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+interface Tok {
+  text: string;
+  index: number;
+}
+
+const toksWithOffsets = (s: string): Tok[] => [...s.matchAll(/[\p{L}\p{N}]+/gu)].map((m) => ({ text: m[0].toLowerCase(), index: m.index ?? 0 }));
+
+export type AttributionMethod = 'exact' | 'exact_loose' | 'fuzzy' | 'claimed' | 'concept' | 'unresolved';
+
+export interface QuoteAttribution {
+  page: number;
+  method: 'exact' | 'exact_loose' | 'fuzzy';
+  confidence: number;
+  /** Char offset in the matching normalized page text (window start for fuzzy). */
+  offset: number;
+}
+
+function pickHit<T extends { page: number }>(hits: T[], claimed: number | null, hintPage: number | null): T {
+  const byPage = new Map(hits.map((h) => [h.page, h]));
+  if (claimed != null && byPage.has(claimed)) return byPage.get(claimed)!;
+  const pref = claimed ?? hintPage;
+  if (pref != null) {
+    let best = hits[0];
+    for (const h of hits) if (Math.abs(h.page - pref) < Math.abs(best.page - pref)) best = h;
+    return best;
+  }
+  return hits[0];
+}
 
 /**
- * Which page actually contains this verbatim quote? Generator-claimed page numbers are
- * unreliable (an out-of-range claim gets clamped to the chunk's first page upstream),
- * so the quote — required to be verbatim from the supporting page — is the ground truth.
- * Nearest to the claimed page wins when a quote appears on several pages.
+ * Which page actually contains this quote, with how much confidence?
+ * Generator-claimed page numbers are unreliable (an out-of-range claim gets
+ * clamped to the chunk's first page upstream), so the quote — required to be
+ * verbatim from the supporting page — is the ground truth. Stages, strongest
+ * first: exact (normalized) → punctuation-insensitive exact → fuzzy token
+ * window (>=75% of the quote's tokens, in order, inside one page window).
+ * `hintPage` (e.g. the question's concept page) only breaks ties/ambiguity.
  */
-export function findQuotePage(pages: PageTextRow[], quote: string, claimed: number | null): number | null {
+export function findQuoteAttribution(pages: PageTextRow[], quote: string, claimed: number | null, hintPage: number | null = null): QuoteAttribution | null {
   const needle = normSearchText(quote);
-  if (needle.length < 12) return null;
-  const hits = pages.filter((p) => normSearchText(p.text).includes(needle)).map((p) => p.page_no);
-  if (!hits.length) return null;
-  if (claimed != null && hits.includes(claimed)) return claimed;
-  let best = hits[0];
-  for (const h of hits) if (claimed == null || Math.abs(h - claimed) < Math.abs(best - claimed)) best = h;
-  return best;
+  if (needle.length < 12 || !pages.length) return null;
+  const normPages = pages.map((p) => ({ page: p.page_no, text: normSearchText(p.text) }));
+
+  const exactHits = normPages
+    .map((p) => ({ page: p.page, offset: p.text.indexOf(needle) }))
+    .filter((h) => h.offset >= 0)
+    .map((h) => ({ ...h, method: 'exact' as const, confidence: 1 }));
+  if (exactHits.length) return pickHit(exactHits, claimed, hintPage);
+
+  const looseNeedle = stripSearchText(quote);
+  if (looseNeedle.length >= 12) {
+    const looseHits = normPages
+      .map((p) => ({ page: p.page, text: stripSearchText(p.text) }))
+      .map((p) => ({ page: p.page, offset: p.text.indexOf(looseNeedle) }))
+      .filter((h) => h.offset >= 0)
+      .map((h) => ({ ...h, method: 'exact_loose' as const, confidence: 0.9 }));
+    if (looseHits.length) return pickHit(looseHits, claimed, hintPage);
+  }
+
+  const needleToks = toksWithOffsets(needle).map((t) => t.text);
+  if (needleToks.length < 4) return null;
+  const need = new Map<string, number>();
+  for (const t of needleToks) need.set(t, (need.get(t) ?? 0) + 1);
+  const m = needleToks.length;
+  const candidates: QuoteAttribution[] = [];
+  for (const p of normPages) {
+    const toks = toksWithOffsets(p.text);
+    if (toks.length < m) continue;
+    const win = new Map<string, number>();
+    let matches = 0;
+    const add = (tok: string, delta: 1 | -1) => {
+      const c = win.get(tok) ?? 0;
+      const nd = need.get(tok) ?? 0;
+      if (delta > 0) {
+        if (c < nd) matches++;
+        win.set(tok, c + 1);
+      } else {
+        if (c <= nd) matches--;
+        if (c <= 1) win.delete(tok);
+        else win.set(tok, c - 1);
+      }
+    };
+    for (let i = 0; i < m; i++) add(toks[i].text, 1);
+    let bestScore = matches / m;
+    let bestStart = 0;
+    for (let i = m; i < toks.length; i++) {
+      add(toks[i - m].text, -1);
+      add(toks[i].text, 1);
+      const score = matches / m;
+      if (score > bestScore) {
+        bestScore = score;
+        bestStart = i - m + 1;
+      }
+    }
+    if (bestScore >= 0.75) candidates.push({ page: p.page, method: 'fuzzy', confidence: Math.round(bestScore * 100) / 100, offset: toks[bestStart].index });
+  }
+  if (!candidates.length) return null;
+  const maxScore = Math.max(...candidates.map((c) => c.confidence));
+  return pickHit(
+    candidates.filter((c) => c.confidence >= maxScore - 0.03),
+    claimed,
+    hintPage,
+  );
+}
+
+/** Page-only convenience wrapper (which page contains the quote, if any). */
+export function findQuotePage(pages: PageTextRow[], quote: string, claimed: number | null, hintPage: number | null = null): number | null {
+  return findQuoteAttribution(pages, quote, claimed, hintPage)?.page ?? null;
+}
+
+const tokenSetUnicode = (text: string) =>
+  new Set(
+    (text
+      .normalize('NFKC')
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]+/gu) ?? []) as string[],
+  );
+
+/** Fraction of the text's distinct tokens present on each page (cards/concepts have no verbatim quote). */
+function pageTokenContainment(pages: PageTextRow[], text: string): Map<number, number> {
+  const toks = tokenSetUnicode(text);
+  const out = new Map<number, number>();
+  if (!toks.size) return out;
+  for (const p of pages) {
+    const pt = tokenSetUnicode(p.text);
+    let hit = 0;
+    for (const t of toks) if (pt.has(t)) hit++;
+    out.set(p.page_no, hit / toks.size);
+  }
+  return out;
+}
+
+/** Conservative token-evidence page for quote-less items: only wins when it clearly beats the claim. */
+function bestTokenPage(pages: PageTextRow[], text: string, claimed: number | null): { page: number; confidence: number } | null {
+  if (!pages.length) return null;
+  const scores = pageTokenContainment(pages, text);
+  let bestPage: number | null = null;
+  let bestScore = 0;
+  for (const [pg, sc] of scores)
+    if (sc > bestScore) {
+      bestScore = sc;
+      bestPage = pg;
+    }
+  if (bestPage == null || bestScore < 0.65) return null;
+  const claimedValid = claimed != null && pages.some((p) => p.page_no === claimed);
+  const claimedScore = claimed != null ? (scores.get(claimed) ?? 0) : 0;
+  if (claimedValid && bestPage !== claimed && bestScore < claimedScore + 0.15) return null;
+  return { page: bestPage, confidence: Math.round(bestScore * 100) / 100 };
+}
+
+export interface AttributionCounts {
+  exact: number;
+  exact_loose: number;
+  fuzzy: number;
+  claimed: number;
+  concept: number;
+  unresolved: number;
+}
+
+const emptyAttributionCounts = (): AttributionCounts => ({ exact: 0, exact_loose: 0, fuzzy: 0, claimed: 0, concept: 0, unresolved: 0 });
+
+export interface AttributionRepairSummary {
+  questions: AttributionCounts;
+  cards: AttributionCounts;
+  concepts: AttributionCounts;
+}
+
+/**
+ * Re-derive page attribution for one material's questions, cards, and concepts.
+ * Questions with a quote are re-verified against the page texts (exact → loose
+ * → fuzzy); cards/concepts (no verbatim quote) only move when token evidence
+ * clearly contradicts the claimed page. Everything else is marked with how it
+ * was decided (claimed/concept/unresolved) so gaps are measurable, not hidden.
+ * Already-verified rows (exact/fuzzy with a still-valid page) are kept as-is.
+ */
+export function repairMaterialAttribution(materialId: number): AttributionRepairSummary {
+  const summary: AttributionRepairSummary = { questions: emptyAttributionCounts(), cards: emptyAttributionCounts(), concepts: emptyAttributionCounts() };
+  const pages = db.prepare('SELECT page_no, text FROM pages WHERE material_id = ? ORDER BY page_no').all(materialId) as PageTextRow[];
+  if (!pages.length) return summary;
+  const validPage = (n: number | null | undefined) => n != null && pages.some((p) => p.page_no === n);
+  const conceptPageById = new Map(
+    (db.prepare('SELECT id, source_page FROM concepts WHERE material_id = ?').all(materialId) as { id: number; source_page: number | null }[]).map((c) => [c.id, c.source_page]),
+  );
+
+  const qs = db.prepare('SELECT id, source_page, source_quote, concept_id, attribution FROM questions WHERE material_id = ?').all(materialId) as {
+    id: number;
+    source_page: number | null;
+    source_quote: string | null;
+    concept_id: number | null;
+    attribution: string | null;
+  }[];
+  const updQ = db.prepare('UPDATE questions SET source_page = ?, attribution = ?, attribution_confidence = ?, evidence_offset = ? WHERE id = ?');
+  for (const q of qs) {
+    if ((q.attribution === 'exact' || q.attribution === 'exact_loose' || q.attribution === 'fuzzy') && validPage(q.source_page)) {
+      summary.questions[q.attribution as keyof AttributionCounts]++;
+      continue;
+    }
+    const conceptPage = q.concept_id ? (conceptPageById.get(q.concept_id) ?? null) : null;
+    const found = q.source_quote ? findQuoteAttribution(pages, q.source_quote, q.source_page, validPage(conceptPage) ? conceptPage : null) : null;
+    if (found) {
+      updQ.run(found.page, found.method, found.confidence, found.offset, q.id);
+      summary.questions[found.method]++;
+    } else if (validPage(q.source_page)) {
+      updQ.run(q.source_page, 'claimed', 0.4, null, q.id);
+      summary.questions.claimed++;
+    } else if (validPage(conceptPage)) {
+      updQ.run(conceptPage, 'concept', 0.3, null, q.id);
+      summary.questions.concept++;
+    } else {
+      updQ.run(q.source_page, 'unresolved', 0, null, q.id);
+      summary.questions.unresolved++;
+    }
+  }
+
+  const repairLoose = (
+    rows: { id: number; source_page: number | null; attribution: string | null; text: string }[],
+    upd: (page: number | null, method: string, conf: number, id: number) => void,
+    counts: AttributionCounts,
+  ) => {
+    for (const r of rows) {
+      if (r.attribution === 'fuzzy' && validPage(r.source_page)) {
+        counts.fuzzy++;
+        continue;
+      }
+      const scores = pageTokenContainment(pages, r.text);
+      let bestPage: number | null = null;
+      let bestScore = 0;
+      for (const [pg, sc] of scores)
+        if (sc > bestScore) {
+          bestScore = sc;
+          bestPage = pg;
+        }
+      const claimedScore = r.source_page != null ? (scores.get(r.source_page) ?? 0) : 0;
+      if (bestPage != null && bestScore >= 0.65 && (r.source_page == null || !validPage(r.source_page) || bestScore >= claimedScore + 0.15)) {
+        upd(bestPage, 'fuzzy', Math.round(bestScore * 100) / 100, r.id);
+        counts.fuzzy++;
+      } else if (validPage(r.source_page)) {
+        upd(r.source_page, 'claimed', 0.4, r.id);
+        counts.claimed++;
+      } else if (bestPage != null && bestScore >= 0.5) {
+        upd(bestPage, 'fuzzy', Math.round(bestScore * 100) / 100, r.id);
+        counts.fuzzy++;
+      } else {
+        upd(r.source_page, 'unresolved', 0, r.id);
+        counts.unresolved++;
+      }
+    }
+  };
+
+  const cards = db.prepare('SELECT id, front, back, source_page, attribution FROM cards WHERE material_id = ?').all(materialId) as {
+    id: number;
+    front: string;
+    back: string;
+    source_page: number | null;
+    attribution: string | null;
+  }[];
+  repairLoose(
+    cards.map((c) => ({ id: c.id, source_page: c.source_page, attribution: c.attribution, text: `${c.front} ${c.back}` })),
+    (page, method, conf, id) => void db.prepare('UPDATE cards SET source_page = ?, attribution = ?, attribution_confidence = ? WHERE id = ?').run(page, method, conf, id),
+    summary.cards,
+  );
+
+  const concepts = db.prepare('SELECT id, name, summary, source_page, attribution FROM concepts WHERE material_id = ?').all(materialId) as {
+    id: number;
+    name: string;
+    summary: string | null;
+    source_page: number | null;
+    attribution: string | null;
+  }[];
+  repairLoose(
+    concepts.map((c) => ({ id: c.id, source_page: c.source_page, attribution: c.attribution, text: `${c.name} ${c.summary ?? ''}` })),
+    (page, method, conf, id) => void db.prepare('UPDATE concepts SET source_page = ?, attribution = ?, attribution_confidence = ? WHERE id = ?').run(page, method, conf, id),
+    summary.concepts,
+  );
+
+  return summary;
+}
+
+/**
+ * One-time repair for rows that predate attribution tracking: every material
+ * with pending (untracked or unresolved) rows. Safe to call on every boot —
+ * already-verified rows are kept, so steady-state cost is one small query.
+ */
+export function repairAllAttribution(): { materials: number; questions: AttributionCounts; cards: AttributionCounts; concepts: AttributionCounts } {
+  const mats = db
+    .prepare(
+      `SELECT material_id FROM (
+         SELECT material_id FROM questions WHERE material_id IS NOT NULL AND (attribution IS NULL OR attribution = 'unresolved')
+         UNION SELECT material_id FROM cards WHERE material_id IS NOT NULL AND (attribution IS NULL OR attribution = 'unresolved')
+         UNION SELECT material_id FROM concepts WHERE material_id IS NOT NULL AND (attribution IS NULL OR attribution = 'unresolved')
+       )`,
+    )
+    .all() as { material_id: number }[];
+  const total: { materials: number; questions: AttributionCounts; cards: AttributionCounts; concepts: AttributionCounts } = {
+    materials: mats.length,
+    questions: emptyAttributionCounts(),
+    cards: emptyAttributionCounts(),
+    concepts: emptyAttributionCounts(),
+  };
+  for (const m of mats) {
+    const s = repairMaterialAttribution(m.material_id);
+    (Object.keys(total.questions) as (keyof AttributionCounts)[]).forEach((k) => {
+      total.questions[k] += s.questions[k];
+      total.cards[k] += s.cards[k];
+      total.concepts[k] += s.concepts[k];
+    });
+  }
+  return total;
 }
 
 function payloadOf(q: GenQuestion) {

@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../db.ts';
 import { getWalkthrough, listWalkthroughs } from '../study.ts';
-import { storeGenerated } from '../store.ts';
+import { findQuoteAttribution, repairMaterialAttribution, storeGenerated } from '../store.ts';
 
 let deckId: number;
 let matId: number;
@@ -57,8 +57,16 @@ describe('storeGenerated quote verification', () => {
         },
       ],
     });
-    const row = db.prepare("SELECT source_page FROM questions WHERE json_extract(payload,'$.stem') LIKE '%chlorophyll type%'").get() as { source_page: number };
+    const row = db.prepare("SELECT source_page, attribution, attribution_confidence, evidence_offset FROM questions WHERE json_extract(payload,'$.stem') LIKE '%chlorophyll type%'").get() as {
+      source_page: number;
+      attribution: string;
+      attribution_confidence: number;
+      evidence_offset: number;
+    };
     expect(row.source_page).toBe(2);
+    expect(row.attribution).toBe('exact');
+    expect(row.attribution_confidence).toBe(1);
+    expect(row.evidence_offset).toBeGreaterThanOrEqual(0);
   });
 });
 
@@ -84,5 +92,112 @@ describe('getWalkthrough bucketing repair', () => {
     expect(hub).toHaveLength(1);
     expect(hub[0].totalPages).toBe(3);
     expect(hub[0].questions).toBe(3);
+  });
+});
+
+describe('findQuoteAttribution stages', () => {
+  const pages = PAGE_TEXTS.map((text, i) => ({ page_no: i + 1, text }));
+
+  it('exact match returns confidence 1 with an evidence offset', () => {
+    const a = findQuoteAttribution(pages, 'Chlorophyll absorbs blue and red light for photosynthesis.', 1);
+    expect(a?.page).toBe(2);
+    expect(a?.method).toBe('exact');
+    expect(a?.confidence).toBe(1);
+    expect(a?.offset).toBeGreaterThanOrEqual(0);
+  });
+
+  it('folds ligatures and curly quotes via normalization', () => {
+    const lig = [{ page_no: 1, text: 'The \ufb01nal chapter explains energy transformation in cells.' }];
+    const a = findQuoteAttribution(lig, 'The final chapter explains energy transformation in cells.', null);
+    expect(a?.page).toBe(1);
+    expect(a?.method).toBe('exact');
+  });
+
+  it('joins hyphenated line breaks', () => {
+    const hyph = [{ page_no: 1, text: 'Metabol- ism splits into anabolism and catabolism pathways.' }];
+    const a = findQuoteAttribution(hyph, 'Metabolism splits into anabolism and catabolism pathways.', null);
+    expect(a?.page).toBe(1);
+    expect(a?.method).toBe('exact');
+  });
+
+  it('punctuation-insensitive stage catches comma/case drift', () => {
+    const a = findQuoteAttribution(pages, 'Chlorophyll absorbs blue and red light, for photosynthesis!', 1);
+    expect(a?.page).toBe(2);
+    expect(a?.method).toBe('exact_loose');
+    expect(a?.confidence).toBe(0.9);
+  });
+
+  it('fuzzy token window tolerates a swapped word (OCR-style drift)', () => {
+    const a = findQuoteAttribution(pages, 'Cellular respiration releases energy from glucose in the mitochondrion organelle.', 1);
+    expect(a?.page).toBe(3);
+    expect(a?.method).toBe('fuzzy');
+    expect(a?.confidence).toBeGreaterThanOrEqual(0.75);
+    expect(a?.confidence).toBeLessThan(1);
+  });
+
+  it('repeated quote prefers the claimed page, then the hint, then the first hit', () => {
+    const repeated = [
+      { page_no: 1, text: 'Mitochondria produce most of the cell energy.' },
+      { page_no: 2, text: 'Mitochondria produce most of the cell energy.' },
+    ];
+    expect(findQuoteAttribution(repeated, 'Mitochondria produce most of the cell energy.', 2)?.page).toBe(2);
+    expect(findQuoteAttribution(repeated, 'Mitochondria produce most of the cell energy.', null, 2)?.page).toBe(2);
+    expect(findQuoteAttribution(repeated, 'Mitochondria produce most of the cell energy.', null)?.page).toBe(1);
+  });
+
+  it('returns null when the quote is nowhere or too short to trust', () => {
+    expect(findQuoteAttribution(pages, 'quantum flux capacitors invert the glycolysis manifold entirely', 1)).toBeNull();
+    expect(findQuoteAttribution(pages, 'too short', 1)).toBeNull();
+  });
+});
+
+describe('repairMaterialAttribution (legacy rows)', () => {
+  it('heals a misfiled legacy question, card, and concept; marks quote-less rows claimed', () => {
+    const qid = insQuestion('Legacy chlorophyll question?', 1, 'Chlorophyll a is found in all plants algae and cyanobacteria.');
+    const cardId = Number(
+      db
+        .prepare('INSERT INTO cards(deck_id, material_id, front, back, source_page, fsrs) VALUES (?,?,?,?,?,?)')
+        .run(deckId, matId, 'Cellular respiration releases energy', 'glucose mitochondria catabolism breaks down molecules', 1, '{}').lastInsertRowid,
+    );
+    const conceptLegacyId = Number(
+      db
+        .prepare('INSERT INTO concepts(deck_id, material_id, name, summary, source_page) VALUES (?,?,?,?,1)')
+        .run(deckId, matId, 'Chlorophyll legacy', 'found in all plants algae and cyanobacteria absorbs blue and red light').lastInsertRowid,
+    );
+    const claimedQid = insQuestion('Quote-less legacy question?', 3, null);
+
+    const summary = repairMaterialAttribution(matId);
+    expect(summary.questions.exact).toBeGreaterThanOrEqual(1);
+
+    const q = db.prepare('SELECT source_page, attribution, attribution_confidence FROM questions WHERE id = ?').get(qid) as {
+      source_page: number;
+      attribution: string;
+      attribution_confidence: number;
+    };
+    expect(q).toEqual({ source_page: 2, attribution: 'exact', attribution_confidence: 1 });
+
+    const c = db.prepare('SELECT source_page, attribution FROM cards WHERE id = ?').get(cardId) as { source_page: number; attribution: string };
+    expect(c.source_page).toBe(3);
+    expect(c.attribution).toBe('fuzzy');
+
+    const cg = db.prepare('SELECT source_page, attribution FROM concepts WHERE id = ?').get(conceptLegacyId) as { source_page: number; attribution: string };
+    expect(cg.source_page).toBe(2);
+    expect(cg.attribution).toBe('fuzzy');
+
+    const cq = db.prepare('SELECT source_page, attribution, attribution_confidence FROM questions WHERE id = ?').get(claimedQid) as {
+      source_page: number;
+      attribution: string;
+      attribution_confidence: number;
+    };
+    expect(cq).toEqual({ source_page: 3, attribution: 'claimed', attribution_confidence: 0.4 });
+  });
+
+  it('walkthrough bucketing uses fuzzy evidence and persists the method', () => {
+    const qid = insQuestion('Fuzzy evidence question?', 1, 'Cellular respiration releases energy from glucose in the mitochondrion organelle.');
+    const w = getWalkthrough(deckId, matId)!;
+    expect(w.questions.find((q) => q.id === qid)?.source_page).toBe(3);
+    const row = db.prepare('SELECT source_page, attribution FROM questions WHERE id = ?').get(qid) as { source_page: number; attribution: string };
+    expect(row.source_page).toBe(3);
+    expect(row.attribution).toBe('fuzzy');
   });
 });

@@ -4,7 +4,7 @@ import { aiEnabled } from './llm.ts';
 import { generatePageQuestionsAI, gradeShortAI } from './ai.ts';
 import { generateOffline } from './heuristic.ts';
 import { topUpQuestions } from './ingest.ts';
-import { findQuotePage, storeGenerated, type PageTextRow } from './store.ts';
+import { findQuoteAttribution, repairMaterialAttribution, storeGenerated, type PageTextRow, type QuoteAttribution } from './store.ts';
 import { HttpError } from './pdf.ts';
 import { gradeLocal, masteryLabel, masteryOf, minutesSince, scoreCandidate, sigmoid, type Response } from './grading.ts';
 import { calibration, conceptRetention, deckReadiness, effectiveMastery, nextStability, parseUtc, shouldRetire } from './memory.ts';
@@ -22,6 +22,9 @@ export interface QuestionRow {
   payload: string;
   source_page: number | null;
   source_quote: string | null;
+  attribution?: string | null;
+  attribution_confidence?: number | null;
+  evidence_offset?: number | null;
   difficulty: number;
   times_seen: number;
   times_correct: number;
@@ -56,6 +59,10 @@ export function publicQuestion(q: QuestionRow, conceptName?: string | null) {
     concept_id: q.concept_id,
     material_id: q.material_id,
     times_seen: q.times_seen,
+    source_page: q.source_page,
+    attribution: q.attribution ?? null,
+    attribution_confidence: q.attribution_confidence ?? null,
+    evidence_offset: q.evidence_offset ?? null,
   };
 }
 
@@ -872,14 +879,14 @@ function resolveQuestionPage(
   q: Pick<QuestionRow, 'source_page' | 'source_quote' | 'concept_id'>,
   pageTexts: PageTextRow[],
   conceptPageById: Map<number, number | null>,
-): { page: number; quotePage: number | null } {
-  const quotePage = q.source_quote ? findQuotePage(pageTexts, q.source_quote, q.source_page) : null;
-  if (quotePage != null) return { page: quotePage, quotePage };
+): { page: number; attribution: QuoteAttribution | null } {
   const valid = (n: number | null | undefined) => n != null && (pageTexts.length === 0 || pageTexts.some((p) => p.page_no === n));
-  if (valid(q.source_page)) return { page: q.source_page!, quotePage };
   const cp = q.concept_id ? (conceptPageById.get(q.concept_id) ?? null) : null;
-  if (valid(cp)) return { page: cp!, quotePage };
-  return { page: pageTexts[0]?.page_no ?? q.source_page ?? 1, quotePage };
+  const attribution = q.source_quote ? findQuoteAttribution(pageTexts, q.source_quote, valid(q.source_page) ? q.source_page : null, valid(cp) ? cp : null) : null;
+  if (attribution) return { page: attribution.page, attribution };
+  if (valid(q.source_page)) return { page: q.source_page!, attribution };
+  if (valid(cp)) return { page: cp!, attribution };
+  return { page: pageTexts[0]?.page_no ?? q.source_page ?? 1, attribution };
 }
 
 /**
@@ -893,6 +900,12 @@ export function getWalkthrough(deckId: number, materialId: number) {
     { id: number; name: string; kind: string; page_count: number | null; page_from: number | null; page_to: number | null; status: string } | undefined;
   if (!mat) return null;
 
+  // Heal attribution for this material (questions, cards, concepts) before bucketing.
+  try {
+    repairMaterialAttribution(materialId);
+  } catch {
+    /* best-effort: resolution below still buckets by fresh quote matching */
+  }
   const conceptNames = new Map((db.prepare('SELECT id, name FROM concepts WHERE deck_id = ?').all(deckId) as { id: number; name: string }[]).map((c) => [c.id, c.name]));
   const qs = db.prepare("SELECT * FROM questions WHERE deck_id = ? AND material_id = ? AND status = 'active' ORDER BY id").all(deckId, materialId) as QuestionRow[];
   const pageTexts = db.prepare('SELECT page_no, text FROM pages WHERE material_id = ? ORDER BY page_no').all(materialId) as PageTextRow[];
@@ -901,14 +914,19 @@ export function getWalkthrough(deckId: number, materialId: number) {
     (db.prepare('SELECT id, source_page FROM concepts WHERE material_id = ?').all(materialId) as { id: number; source_page: number | null }[]).map((c) => [c.id, c.source_page]),
   );
 
-  // Resolve each question's real page once; persist quote-verified corrections.
+  // Resolve each question's real page once; persist quote-verified corrections (page + how we know).
   const resolved = new Map<number, number>();
   for (const q of qs) {
     const r = resolveQuestionPage(q, pageTexts, conceptPageById);
     resolved.set(q.id, r.page);
-    if (r.quotePage != null && r.quotePage !== q.source_page) {
+    const a = r.attribution;
+    if (a && (a.page !== q.source_page || a.method !== q.attribution || a.confidence !== q.attribution_confidence || a.offset !== q.evidence_offset)) {
       try {
-        db.prepare('UPDATE questions SET source_page = ? WHERE id = ?').run(r.quotePage, q.id);
+        db.prepare('UPDATE questions SET source_page = ?, attribution = ?, attribution_confidence = ?, evidence_offset = ? WHERE id = ?').run(a.page, a.method, a.confidence, a.offset, q.id);
+        q.source_page = a.page;
+        q.attribution = a.method;
+        q.attribution_confidence = a.confidence;
+        q.evidence_offset = a.offset;
       } catch {
         /* best-effort repair; bucketing above already uses the corrected page */
       }
