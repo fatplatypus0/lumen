@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Minus, Monitor, Plus, RotateCcw, Shuffle, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, ChevronsDown, ChevronsUp, Minus, Monitor, Plus, RotateCcw, Shuffle, Sparkles } from 'lucide-react';
 import { api, fileIsMissing, pickFile, restoreOriginalFile, type Question, type Response, type Reveal } from '../../api';
 import { paths } from '../../paths';
 import { Button, Loading, btn, useToast } from '../../components/ui';
@@ -56,6 +56,26 @@ export default function Walkthrough() {
   const [pageTexts, setPageTexts] = useState<Record<number, string>>({});
   const [textsLoaded, setTextsLoaded] = useState(false);
   const toast = useToast();
+  const [chromeOpen, setChromeOpen] = useState(() => {
+    try {
+      return localStorage.getItem('lumen-walk-chrome') !== 'closed';
+    } catch {
+      return true;
+    }
+  });
+  const toggleChrome = useCallback(
+    () =>
+      setChromeOpen((open) => {
+        const next = !open;
+        try {
+          localStorage.setItem('lumen-walk-chrome', next ? 'open' : 'closed');
+        } catch {
+          /* private mode — the choice just won't stick */
+        }
+        return next;
+      }),
+    [],
+  );
   const [pdfZoom, setPdfZoom] = useState(1);
   const [pdfFailed, setPdfFailed] = useState(false);
   const onPdfError = useCallback(() => setPdfFailed(true), []);
@@ -179,13 +199,17 @@ export default function Walkthrough() {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       if (['TEXTAREA', 'INPUT', 'SELECT'].includes(el.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key.toLowerCase() === 'h') {
+        toggleChrome();
+        return;
+      }
       if (mode !== 'walk' || phase === 'prove' || warmup === 'run' || recap === 'run') return;
       if (e.key === 'ArrowRight' && current < pages.length - 1) goToPage(current + 1);
       if (e.key === 'ArrowLeft' && current > 0) goToPage(current - 1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [current, pages.length, phase, mode, warmup, recap, goToPage]);
+  }, [current, pages.length, phase, mode, warmup, recap, goToPage, toggleChrome]);
 
   if (error)
     return (
@@ -412,70 +436,94 @@ export default function Walkthrough() {
   const pdfUrl = `/api/materials/${materialId}/file`;
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      {/* header */}
-      <div className="flex h-12 shrink-0 items-center gap-3 px-4 md:px-5">
-        <Link to={paths.sources(deckId)} className="rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink" aria-label="Back to sources">
-          <ArrowLeft className="size-4" strokeWidth={1.75} aria-hidden />
-        </Link>
-        <div className="min-w-0 flex-1">
-          <span className="block truncate font-serif text-[16px] font-[470] leading-tight">{data.material.name}</span>
-        </div>
-        <span className="num hidden text-[12.5px] text-muted sm:block">{pages.length ? `Page ${cur?.page ?? '–'} of ${pages.length}` : ''}</span>
-        <span className="hidden items-center gap-1 text-[12.5px] text-muted md:flex" title={`${verifiedCount} of ${pages.length} pages verified`}>
-          <Check className="size-3.5 text-good" strokeWidth={2.5} aria-hidden />
-          <span className="num">
-            {verifiedCount}/{pages.length}
-          </span>
-        </span>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            disabled={current <= 0}
-            onClick={() => goToPage(current - 1)}
-            aria-label="Previous page"
-            className="rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-30"
-          >
-            <ChevronLeft className="size-4" strokeWidth={2} aria-hidden />
-          </button>
-          <button
-            type="button"
-            disabled={current >= pages.length - 1}
-            onClick={() => goToPage(current + 1)}
-            aria-label="Next page"
-            className="rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-30"
-          >
-            <ChevronRight className="size-4" strokeWidth={2} aria-hidden />
-          </button>
-        </div>
+    <div className="relative flex h-full min-h-0 flex-col">
+      {chromeOpen && (
+        <>
+          {/* header */}
+          <div className="flex h-12 shrink-0 items-center gap-3 px-4 md:px-5">
+            <Link to={paths.sources(deckId)} className="rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink" aria-label="Back to sources">
+              <ArrowLeft className="size-4" strokeWidth={1.75} aria-hidden />
+            </Link>
+            <div className="min-w-0 flex-1">
+              <span className="block truncate font-serif text-[16px] font-[470] leading-tight">{data.material.name}</span>
+            </div>
+            <span className="num hidden text-[12.5px] text-muted sm:block">{pages.length ? `Page ${cur?.page ?? '–'} of ${pages.length}` : ''}</span>
+            <span className="hidden items-center gap-1 text-[12.5px] text-muted md:flex" title={`${verifiedCount} of ${pages.length} pages verified`}>
+              <Check className="size-3.5 text-good" strokeWidth={2.5} aria-hidden />
+              <span className="num">
+                {verifiedCount}/{pages.length}
+              </span>
+            </span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                disabled={current <= 0}
+                onClick={() => goToPage(current - 1)}
+                aria-label="Previous page"
+                className="rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-30"
+              >
+                <ChevronLeft className="size-4" strokeWidth={2} aria-hidden />
+              </button>
+              <button
+                type="button"
+                disabled={current >= pages.length - 1}
+                onClick={() => goToPage(current + 1)}
+                aria-label="Next page"
+                className="rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-30"
+              >
+                <ChevronRight className="size-4" strokeWidth={2} aria-hidden />
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={toggleChrome}
+              aria-label="Hide controls for more reading space (H)"
+              title="Hide controls — more room for the page (H)"
+              className="rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink"
+            >
+              <ChevronsUp className="size-4" strokeWidth={2} aria-hidden />
+            </button>
+            <button
+              type="button"
+              disabled={recapPool.length === 0}
+              onClick={startRecap}
+              title={recapPool.length === 0 ? 'Verify at least one page first' : 'Mixed questions from verified pages'}
+              className="hidden h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-40 lg:flex"
+            >
+              <Shuffle className="size-3.5" strokeWidth={2} aria-hidden /> Mixed recap
+            </button>
+          </div>
+
+          {/* page progress: one slim, state-colored segment per page */}
+          <div role="group" aria-label="Pages" className="hidden shrink-0 items-center gap-[3px] border-b border-line px-4 pb-2.5 pt-0.5 md:px-5 lg:flex">
+            {pages.map((p, i) => (
+              <button
+                key={p.page}
+                type="button"
+                onClick={() => goToPage(i)}
+                title={`Page ${p.page} — ${p.state ? STATE_LABEL[p.state] : 'not visited yet'}`}
+                aria-label={`Page ${p.page}, ${p.state ? STATE_LABEL[p.state] : 'not visited yet'}`}
+                aria-current={i === current || undefined}
+                className={`flex-1 rounded-full transition-all duration-300 ${
+                  i === current ? 'h-2.5 opacity-100' : 'h-1.5 opacity-60 hover:opacity-100'
+                } ${p.state === 'verified' ? 'bg-good' : p.state === 'shaky' ? 'bg-bad' : p.state === 'visited' ? 'bg-mark-strong' : 'bg-line'}`}
+              />
+            ))}
+            {pages.length === 0 && <span className="text-[12.5px] text-faint">This source has no pages to walk yet.</span>}
+          </div>
+        </>
+      )}
+      {!chromeOpen && (
         <button
           type="button"
-          disabled={recapPool.length === 0}
-          onClick={startRecap}
-          title={recapPool.length === 0 ? 'Verify at least one page first' : 'Mixed questions from verified pages'}
-          className="hidden h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-40 lg:flex"
+          onClick={toggleChrome}
+          aria-label="Show controls (H)"
+          title="Show controls (H)"
+          className="absolute left-1/2 top-2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full bg-surface/85 py-1 pl-2 pr-3 text-[11.5px] font-medium text-muted opacity-60 shadow-md ring-1 ring-line backdrop-blur transition hover:opacity-100"
         >
-          <Shuffle className="size-3.5" strokeWidth={2} aria-hidden /> Mixed recap
+          <ChevronsDown className="size-3.5" strokeWidth={2} aria-hidden /> Controls
         </button>
-      </div>
-
-      {/* page progress: one slim, state-colored segment per page */}
-      <div role="group" aria-label="Pages" className="hidden shrink-0 items-center gap-[3px] border-b border-line px-4 pb-2.5 pt-0.5 md:px-5 lg:flex">
-        {pages.map((p, i) => (
-          <button
-            key={p.page}
-            type="button"
-            onClick={() => goToPage(i)}
-            title={`Page ${p.page} — ${p.state ? STATE_LABEL[p.state] : 'not visited yet'}`}
-            aria-label={`Page ${p.page}, ${p.state ? STATE_LABEL[p.state] : 'not visited yet'}`}
-            aria-current={i === current || undefined}
-            className={`flex-1 rounded-full transition-all duration-300 ${
-              i === current ? 'h-2.5 opacity-100' : 'h-1.5 opacity-60 hover:opacity-100'
-            } ${p.state === 'verified' ? 'bg-good' : p.state === 'shaky' ? 'bg-bad' : p.state === 'visited' ? 'bg-mark-strong' : 'bg-line'}`}
-          />
-        ))}
-        {pages.length === 0 && <span className="text-[12.5px] text-faint">This source has no pages to walk yet.</span>}
-      </div>
+      )}
 
       {/* mobile: honest notice instead of a cramped split */}
       <div className="flex flex-1 items-center justify-center px-6 lg:hidden">
@@ -559,7 +607,7 @@ export default function Walkthrough() {
                   type="button"
                   aria-label="Zoom out"
                   disabled={pdfZoom <= 0.75}
-                  onClick={() => setPdfZoom((z) => Math.max(0.75, +(z - 0.25).toFixed(2)))}
+                  onClick={() => setPdfZoom((z) => Math.max(0.75, +(z - 0.05).toFixed(2)))}
                   className="rounded-full p-1 transition hover:bg-sunk hover:text-ink disabled:opacity-35"
                 >
                   <Minus className="size-3.5" strokeWidth={2} aria-hidden />
@@ -571,7 +619,7 @@ export default function Walkthrough() {
                   type="button"
                   aria-label="Zoom in"
                   disabled={pdfZoom >= 2}
-                  onClick={() => setPdfZoom((z) => Math.min(2, +(z + 0.25).toFixed(2)))}
+                  onClick={() => setPdfZoom((z) => Math.min(2, +(z + 0.05).toFixed(2)))}
                   className="rounded-full p-1 transition hover:bg-sunk hover:text-ink disabled:opacity-35"
                 >
                   <Plus className="size-3.5" strokeWidth={2} aria-hidden />
