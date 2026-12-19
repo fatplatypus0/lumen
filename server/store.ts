@@ -50,6 +50,8 @@ export function storeGenerated(deckId: number, materialId: number | null, gen: G
   // Page texts for quote-verified attribution (loaded lazily, once per call).
   let matPages: PageTextRow[] | null = null;
   const pagesOf = (): PageTextRow[] => (matPages ??= materialId ? (db.prepare('SELECT page_no, text FROM pages WHERE material_id = ? ORDER BY page_no').all(materialId) as PageTextRow[]) : []);
+  let matPrep: PreparedPages | null = null;
+  const prepOf = (): PreparedPages => (matPrep ??= preparePages(pagesOf()));
 
   let nq = 0;
   let nc = 0;
@@ -60,7 +62,7 @@ export function storeGenerated(deckId: number, materialId: number | null, gen: G
       if (existingFronts.has(key)) continue;
       existingFronts.add(key);
       const fsrs = createEmptyCard(new Date());
-      const cardAttr = bestTokenPage(pagesOf(), `${card.front} ${card.back}`, card.page ?? null);
+      const cardAttr = bestTokenPage(pagesOf(), `${card.front} ${card.back}`, card.page ?? null, prepOf());
       const cardPage = cardAttr?.page ?? card.page ?? null;
       insC.run(
         deckId,
@@ -79,7 +81,7 @@ export function storeGenerated(deckId: number, materialId: number | null, gen: G
     for (const q of gen.questions) {
       if (existingStems.some((s) => s && jaccard(s, q.stem) >= 0.82)) continue;
       existingStems.push(q.stem);
-      const attr = q.quote ? findQuoteAttribution(pagesOf(), q.quote, q.page ?? null) : null;
+      const attr = q.quote ? findQuoteAttributionPrepared(prepOf(), q.quote, q.page ?? null) : null;
       insQ.run(
         deckId,
         materialId,
@@ -169,24 +171,71 @@ function pickHit<T extends { page: number }>(hits: T[], claimed: number | null, 
  * window (>=75% of the quote's tokens, in order, inside one page window).
  * `hintPage` (e.g. the question's concept page) only breaks ties/ambiguity.
  */
-export function findQuoteAttribution(pages: PageTextRow[], quote: string, claimed: number | null, hintPage: number | null = null): QuoteAttribution | null {
-  const needle = normSearchText(quote);
-  if (needle.length < 12 || !pages.length) return null;
-  const normPages = pages.map((p) => ({ page: p.page_no, text: normSearchText(p.text) }));
+export interface PreparedPages {
+  /** Per page: fuzzy-stage tokens and containment token set, computed once. */
+  list: { page: number; toks: Tok[]; tokenSet: Set<string> }[];
+  /** All pages' normalized text joined with a sentinel; bounds map offsets back to pages. */
+  joinedNorm: string;
+  normBounds: { page: number; start: number; end: number }[];
+  /** Same join for the punctuation-insensitive (loose) stage. */
+  joinedLoose: string;
+  looseBounds: { page: number; start: number; end: number }[];
+  pageSet: Set<number>;
+}
 
-  const exactHits = normPages
-    .map((p) => ({ page: p.page, offset: p.text.indexOf(needle) }))
-    .filter((h) => h.offset >= 0)
-    .map((h) => ({ ...h, method: 'exact' as const, confidence: 1 }));
+const PAGE_SEP = '\u0001';
+
+const joinPages = (pages: PageTextRow[], texts: string[]) => {
+  let joined = '';
+  const bounds: PreparedPages['normBounds'] = [];
+  texts.forEach((t, i) => {
+    if (i > 0) joined += PAGE_SEP;
+    const start = joined.length;
+    joined += t;
+    bounds.push({ page: pages[i].page_no, start, end: joined.length });
+  });
+  return { joined, bounds };
+};
+
+/** First hit per page for `needle` in the joined text; hits spanning a page boundary don't count. */
+function findInJoined(joined: string, bounds: PreparedPages['normBounds'], needle: string): { page: number; offset: number }[] {
+  const firstHit = new Map<number, number>();
+  let pos = 0;
+  while (firstHit.size < bounds.length) {
+    const idx = joined.indexOf(needle, pos);
+    if (idx < 0) break;
+    let lo = 0;
+    let hi = bounds.length - 1;
+    let b: { page: number; start: number; end: number } | null = null;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const cand = bounds[mid];
+      if (idx < cand.start) hi = mid - 1;
+      else if (idx >= cand.end) lo = mid + 1;
+      else {
+        b = cand;
+        break;
+      }
+    }
+    if (b && idx + needle.length <= b.end) {
+      if (!firstHit.has(b.page)) firstHit.set(b.page, idx - b.start);
+      pos = b.end + PAGE_SEP.length; // continue from the next page
+    } else {
+      pos = idx + 1;
+    }
+  }
+  return bounds.flatMap((bd) => (firstHit.has(bd.page) ? [{ page: bd.page, offset: firstHit.get(bd.page)! }] : []));
+}
+
+export function findQuoteAttributionPrepared(prep: PreparedPages, quote: string, claimed: number | null, hintPage: number | null = null): QuoteAttribution | null {
+  const needle = normSearchText(quote);
+  if (needle.length < 12 || !prep.list.length) return null;
+  const exactHits = findInJoined(prep.joinedNorm, prep.normBounds, needle).map((h) => ({ ...h, method: 'exact' as const, confidence: 1 }));
   if (exactHits.length) return pickHit(exactHits, claimed, hintPage);
 
   const looseNeedle = stripSearchText(quote);
   if (looseNeedle.length >= 12) {
-    const looseHits = normPages
-      .map((p) => ({ page: p.page, text: stripSearchText(p.text) }))
-      .map((p) => ({ page: p.page, offset: p.text.indexOf(looseNeedle) }))
-      .filter((h) => h.offset >= 0)
-      .map((h) => ({ ...h, method: 'exact_loose' as const, confidence: 0.9 }));
+    const looseHits = findInJoined(prep.joinedLoose, prep.looseBounds, looseNeedle).map((h) => ({ ...h, method: 'exact_loose' as const, confidence: 0.9 }));
     if (looseHits.length) return pickHit(looseHits, claimed, hintPage);
   }
 
@@ -196,8 +245,8 @@ export function findQuoteAttribution(pages: PageTextRow[], quote: string, claime
   for (const t of needleToks) need.set(t, (need.get(t) ?? 0) + 1);
   const m = needleToks.length;
   const candidates: QuoteAttribution[] = [];
-  for (const p of normPages) {
-    const toks = toksWithOffsets(p.text);
+  for (const p of prep.list) {
+    const toks = p.toks;
     if (toks.length < m) continue;
     const win = new Map<string, number>();
     let matches = 0;
@@ -236,6 +285,11 @@ export function findQuoteAttribution(pages: PageTextRow[], quote: string, claime
   );
 }
 
+export function findQuoteAttribution(pages: PageTextRow[], quote: string, claimed: number | null, hintPage: number | null = null): QuoteAttribution | null {
+  if (!pages.length) return null;
+  return findQuoteAttributionPrepared(preparePages(pages), quote, claimed, hintPage);
+}
+
 /** Page-only convenience wrapper (which page contains the quote, if any). */
 export function findQuotePage(pages: PageTextRow[], quote: string, claimed: number | null, hintPage: number | null = null): number | null {
   return findQuoteAttribution(pages, quote, claimed, hintPage)?.page ?? null;
@@ -249,24 +303,52 @@ const tokenSetUnicode = (text: string) =>
       .match(/[\p{L}\p{N}]+/gu) ?? []) as string[],
   );
 
-/** Fraction of the text's distinct tokens present on each page (cards/concepts have no verbatim quote). */
-function pageTokenContainment(pages: PageTextRow[], text: string): Map<number, number> {
+/**
+ * Precompute everything quote resolution needs, once per walk load: normalized
+ * page texts joined into single searchable strings (bounds map a match back to
+ * its page), per-page tokens for fuzzy windows, and token sets for quote-less
+ * containment. Resolving hundreds of questions then costs ~one indexOf per
+ * question instead of re-normalizing the whole book per question.
+ */
+export function preparePages(pages: PageTextRow[]): PreparedPages {
+  const norms = pages.map((p) => normSearchText(p.text));
+  const list = pages.map((p, i) => ({ page: p.page_no, toks: toksWithOffsets(norms[i]), tokenSet: tokenSetUnicode(p.text) }));
+  const norm = joinPages(pages, norms);
+  const loose = joinPages(
+    pages,
+    pages.map((p) => stripSearchText(p.text)),
+  );
+  return {
+    list,
+    joinedNorm: norm.joined,
+    normBounds: norm.bounds,
+    joinedLoose: loose.joined,
+    looseBounds: loose.bounds,
+    pageSet: new Set(pages.map((p) => p.page_no)),
+  };
+}
+
+function pageTokenContainmentPrepared(prep: PreparedPages, text: string): Map<number, number> {
   const toks = tokenSetUnicode(text);
   const out = new Map<number, number>();
   if (!toks.size) return out;
-  for (const p of pages) {
-    const pt = tokenSetUnicode(p.text);
+  for (const p of prep.list) {
     let hit = 0;
-    for (const t of toks) if (pt.has(t)) hit++;
-    out.set(p.page_no, hit / toks.size);
+    for (const t of toks) if (p.tokenSet.has(t)) hit++;
+    out.set(p.page, hit / toks.size);
   }
   return out;
 }
 
+/** Fraction of the text's distinct tokens present on each page (cards/concepts have no verbatim quote). */
+function pageTokenContainment(pages: PageTextRow[], text: string): Map<number, number> {
+  return pageTokenContainmentPrepared(preparePages(pages), text);
+}
+
 /** Conservative token-evidence page for quote-less items: only wins when it clearly beats the claim. */
-function bestTokenPage(pages: PageTextRow[], text: string, claimed: number | null): { page: number; confidence: number } | null {
+function bestTokenPage(pages: PageTextRow[], text: string, claimed: number | null, prep?: PreparedPages): { page: number; confidence: number } | null {
   if (!pages.length) return null;
-  const scores = pageTokenContainment(pages, text);
+  const scores = prep ? pageTokenContainmentPrepared(prep, text) : pageTokenContainment(pages, text);
   let bestPage: number | null = null;
   let bestScore = 0;
   for (const [pg, sc] of scores)
@@ -275,7 +357,7 @@ function bestTokenPage(pages: PageTextRow[], text: string, claimed: number | nul
       bestPage = pg;
     }
   if (bestPage == null || bestScore < 0.65) return null;
-  const claimedValid = claimed != null && pages.some((p) => p.page_no === claimed);
+  const claimedValid = claimed != null && (prep ? prep.pageSet.has(claimed) : pages.some((p) => p.page_no === claimed));
   const claimedScore = claimed != null ? (scores.get(claimed) ?? 0) : 0;
   if (claimedValid && bestPage !== claimed && bestScore < claimedScore + 0.15) return null;
   return { page: bestPage, confidence: Math.round(bestScore * 100) / 100 };
@@ -310,6 +392,9 @@ export function repairMaterialAttribution(materialId: number): AttributionRepair
   const summary: AttributionRepairSummary = { questions: emptyAttributionCounts(), cards: emptyAttributionCounts(), concepts: emptyAttributionCounts() };
   const pages = db.prepare('SELECT page_no, text FROM pages WHERE material_id = ? ORDER BY page_no').all(materialId) as PageTextRow[];
   if (!pages.length) return summary;
+  // Prepared once, only if some row actually needs re-verification.
+  let prepCache: PreparedPages | null = null;
+  const prepOf = (): PreparedPages => (prepCache ??= preparePages(pages));
   const validPage = (n: number | null | undefined) => n != null && pages.some((p) => p.page_no === n);
   const conceptPageById = new Map(
     (db.prepare('SELECT id, source_page FROM concepts WHERE material_id = ?').all(materialId) as { id: number; source_page: number | null }[]).map((c) => [c.id, c.source_page]),
@@ -329,7 +414,7 @@ export function repairMaterialAttribution(materialId: number): AttributionRepair
       continue;
     }
     const conceptPage = q.concept_id ? (conceptPageById.get(q.concept_id) ?? null) : null;
-    const found = q.source_quote ? findQuoteAttribution(pages, q.source_quote, q.source_page, validPage(conceptPage) ? conceptPage : null) : null;
+    const found = q.source_quote ? findQuoteAttributionPrepared(prepOf(), q.source_quote, q.source_page, validPage(conceptPage) ? conceptPage : null) : null;
     if (found) {
       updQ.run(found.page, found.method, found.confidence, found.offset, q.id);
       summary.questions[found.method]++;
@@ -355,7 +440,7 @@ export function repairMaterialAttribution(materialId: number): AttributionRepair
         counts.fuzzy++;
         continue;
       }
-      const scores = pageTokenContainment(pages, r.text);
+      const scores = pageTokenContainmentPrepared(prepOf(), r.text);
       let bestPage: number | null = null;
       let bestScore = 0;
       for (const [pg, sc] of scores)
