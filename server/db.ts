@@ -160,10 +160,14 @@ CREATE TABLE IF NOT EXISTS card_reviews (
 CREATE TABLE IF NOT EXISTS walk_progress (
   material_id INTEGER NOT NULL REFERENCES materials(id) ON DELETE CASCADE,
   page_no INTEGER NOT NULL,
-  state TEXT NOT NULL DEFAULT 'visited', -- visited (read, unproven) | verified | shaky
+  state TEXT NOT NULL DEFAULT 'visited', -- visited (read, unproven) | verified | shaky | in_progress (partial run only)
   correct INTEGER NOT NULL DEFAULT 0,
   total INTEGER NOT NULL DEFAULT 0,
   explained INTEGER NOT NULL DEFAULT 0,
+  proved_at TEXT,       -- last time this page reached verified
+  last_attempt_at TEXT, -- last scored question attempt in a walk run
+  run_id TEXT,          -- active partial run (cleared when the run finishes)
+  run_state TEXT,       -- JSON snapshot of the active partial run
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY (material_id, page_no)
 );
@@ -429,6 +433,21 @@ CREATE TRIGGER fts_materials_au AFTER UPDATE OF name ON materials WHEN old.name 
   SELECT new.name || ' — page ' || p.page_no, p.text, 'page', new.id || ':' || p.page_no, new.deck_id FROM pages p WHERE p.material_id = new.id;
 END;
 `);
+    },
+  },
+  {
+    id: 7,
+    name: 'walkthrough progress timestamps + resumable partial runs',
+    up: () => {
+      addColumn('walk_progress', 'proved_at', 'TEXT');
+      addColumn('walk_progress', 'last_attempt_at', 'TEXT');
+      addColumn('walk_progress', 'run_id', 'TEXT');
+      addColumn('walk_progress', 'run_state', 'TEXT');
+      // Best-known backfill for pre-existing rows: updated_at is the last progress write.
+      db.exec(`UPDATE walk_progress SET proved_at = updated_at WHERE state = 'verified' AND proved_at IS NULL`);
+      db.exec(`UPDATE walk_progress SET last_attempt_at = updated_at WHERE total > 0 AND last_attempt_at IS NULL`);
+      // Walk finish scoring looks attempts up by run context.
+      db.exec('CREATE INDEX IF NOT EXISTS idx_attempts_context ON attempts(deck_id, context, question_id, id)');
     },
   },
 ];

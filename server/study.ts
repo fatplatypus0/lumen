@@ -696,6 +696,18 @@ export function questionHistory(deckId: number, limit = 200) {
 
 // ---------------------------------------------------------------- walkthrough
 /** One page of a Walkthrough: how many questions live on it and how the walk left it. */
+export interface WalkRunState {
+  runId: string;
+  page: number;
+  questionIds: number[];
+  idx: number;
+  response: unknown;
+  reveal: unknown;
+  correctIds: number[];
+  wrongIds: number[];
+  updatedAt: string;
+}
+
 export interface WalkPageRow {
   page: number;
   questions: number;
@@ -703,6 +715,13 @@ export interface WalkPageRow {
   correct: number;
   total: number;
   explained: number;
+  proved_at: string | null;
+  last_attempt_at: string | null;
+  /** Complete means verified for a questions page, or read for a read-only page. */
+  complete: boolean;
+  read_only: boolean;
+  in_progress: boolean;
+  run_state: WalkRunState | null;
 }
 
 interface WalkProgressRow {
@@ -711,6 +730,113 @@ interface WalkProgressRow {
   correct: number;
   total: number;
   explained: number;
+  proved_at: string | null;
+  last_attempt_at: string | null;
+  run_id: string | null;
+  run_state: string | null;
+  updated_at: string;
+}
+
+type WalkCompletionState = 'visited' | 'verified' | 'shaky';
+
+const walkNowIso = () => new Date().toISOString();
+export const walkRunContext = (materialId: number, page: number, runId: string) => `walk:${materialId}:${page}:${runId}`;
+
+const isPlainRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function intArrayOrNull(v: unknown): number[] | null {
+  if (!Array.isArray(v) || !v.every((x) => Number.isInteger(x))) return null;
+  const nums = v as number[];
+  return new Set(nums).size === nums.length ? nums : null;
+}
+
+/**
+ * Validate a partial-run snapshot against the questions that currently live on the
+ * page. The checked answers must be exactly the page prefix up to the current
+ * question, so a snapshot cannot skip ahead or resurrect a run from different questions.
+ */
+function validateWalkRunState(input: unknown, page: number, expectedIds: number[]): WalkRunState {
+  const bad = (msg: string): never => {
+    throw new HttpError(400, msg);
+  };
+  if (!isPlainRecord(input)) bad('This saved run could not be read.');
+  const o = input as Record<string, unknown>;
+  const runId = typeof o.runId === 'string' ? o.runId.trim() : '';
+  if (!runId || runId.length > 128) bad('This saved run could not be read.');
+  if (Number(o.page) !== page || !Number.isInteger(Number(o.page))) bad('This saved run is for a different page.');
+  const questionIds = intArrayOrNull(o.questionIds);
+  if (!questionIds || questionIds.length !== expectedIds.length || questionIds.some((id, i) => id !== expectedIds[i])) bad('This saved run no longer matches the questions on this page.');
+  const questionIdsOk = questionIds!;
+  const idx = Number(o.idx);
+  if (!Number.isInteger(idx) || idx < 0 || idx >= Math.max(1, expectedIds.length)) bad('This saved run could not be read.');
+  const correctIds = intArrayOrNull(o.correctIds);
+  const wrongIds = intArrayOrNull(o.wrongIds);
+  if (!correctIds || !wrongIds) bad('This saved run could not be read.');
+  const correctIdsOk = correctIds!;
+  const wrongIdsOk = wrongIds!;
+  const expectedSet = new Set(expectedIds);
+  if ([...correctIdsOk, ...wrongIdsOk].some((id) => !expectedSet.has(id)) || correctIdsOk.some((id) => wrongIdsOk.includes(id))) bad('This saved run could not be read.');
+  const revealValue = o.reveal ?? null;
+  if (revealValue !== null && !isPlainRecord(revealValue)) bad('This saved run could not be read.');
+  const response = o.response ?? null;
+  if (response !== null && !isPlainRecord(response)) bad('This saved run could not be read.');
+  const checkedCount = idx + (revealValue ? 1 : 0);
+  const checked = new Set([...correctIdsOk, ...wrongIdsOk]);
+  if (checked.size !== checkedCount || expectedIds.slice(0, checkedCount).some((id) => !checked.has(id))) bad('This saved run no longer matches the questions on this page.');
+  let serialized = '';
+  try {
+    serialized = JSON.stringify(input);
+  } catch {
+    bad('This saved run could not be read.');
+  }
+  if (serialized.length > 120000) bad('This saved run is too large to save.');
+  return {
+    runId,
+    page,
+    questionIds: questionIdsOk,
+    idx,
+    response,
+    reveal: revealValue,
+    correctIds: correctIdsOk,
+    wrongIds: wrongIdsOk,
+    updatedAt: typeof o.updatedAt === 'string' && o.updatedAt.length <= 40 ? o.updatedAt : walkNowIso(),
+  };
+}
+
+function parseWalkRunState(raw: string | null, page: number, expectedIds: number[]): WalkRunState | null {
+  if (!raw) return null;
+  try {
+    return validateWalkRunState(JSON.parse(raw), page, expectedIds);
+  } catch {
+    return null;
+  }
+}
+
+function serializeWalkPage(page: number, questionCount: number, row: WalkProgressRow | undefined, expectedIds: number[]): WalkPageRow {
+  const runState = row?.run_state ? parseWalkRunState(row.run_state, page, expectedIds) : null;
+  const state = row && (row.state === 'visited' || row.state === 'verified' || row.state === 'shaky') ? (row.state as WalkCompletionState) : null;
+  const readOnly = questionCount === 0;
+  const complete = readOnly ? state === 'visited' || state === 'verified' : state === 'verified';
+  return {
+    page,
+    questions: questionCount,
+    state,
+    correct: row?.correct ?? 0,
+    total: row?.total ?? questionCount,
+    explained: row?.explained ?? 0,
+    proved_at: row?.proved_at ?? null,
+    last_attempt_at: row?.last_attempt_at ?? null,
+    complete,
+    read_only: readOnly,
+    in_progress: !!runState,
+    run_state: runState,
+  };
+}
+
+function getWalkProgressRow(materialId: number, pageNo: number): WalkProgressRow | undefined {
+  return db
+    .prepare('SELECT page_no, state, correct, total, explained, proved_at, last_attempt_at, run_id, run_state, updated_at FROM walk_progress WHERE material_id = ? AND page_no = ?')
+    .get(materialId, pageNo) as WalkProgressRow | undefined;
 }
 
 /**
@@ -769,32 +895,194 @@ export function getWalkthrough(deckId: number, materialId: number) {
   const bucketOf = (q: QuestionRow) => resolved.get(q.id) ?? pageNos[0] ?? 1;
 
   const counts = new Map<number, number>();
-  for (const q of qs) counts.set(bucketOf(q), (counts.get(bucketOf(q)) ?? 0) + 1);
-  const prog = new Map((db.prepare('SELECT page_no, state, correct, total, explained FROM walk_progress WHERE material_id = ?').all(materialId) as WalkProgressRow[]).map((r) => [r.page_no, r]));
+  const idsByPage = new Map<number, number[]>();
+  for (const q of qs) {
+    const pg = bucketOf(q);
+    counts.set(pg, (counts.get(pg) ?? 0) + 1);
+    idsByPage.set(pg, [...(idsByPage.get(pg) ?? []), q.id]);
+  }
+  const prog = new Map(
+    (
+      db
+        .prepare('SELECT page_no, state, correct, total, explained, proved_at, last_attempt_at, run_id, run_state, updated_at FROM walk_progress WHERE material_id = ?')
+        .all(materialId) as WalkProgressRow[]
+    ).map((r) => [r.page_no, r]),
+  );
   const allPages = [...new Set([...pageNos, ...qs.map(bucketOf)])].sort((a, b) => a - b);
   const pages: WalkPageRow[] = allPages.map((page) => {
     const r = prog.get(page);
-    return {
-      page,
-      questions: counts.get(page) ?? 0,
-      state: r ? ((r.state === 'verified' || r.state === 'shaky' ? r.state : 'visited') as WalkPageRow['state']) : null,
-      correct: r?.correct ?? 0,
-      total: r?.total ?? 0,
-      explained: r?.explained ?? 0,
-    };
+    const expectedIds = idsByPage.get(page) ?? [];
+    // A stored run whose questions have changed (regenerated/retired/re-attributed)
+    // is stale: clear it rather than resurrecting a mismatched run later.
+    if (r?.run_state && !parseWalkRunState(r.run_state, page, expectedIds)) {
+      try {
+        db.prepare('UPDATE walk_progress SET run_id = NULL, run_state = NULL WHERE material_id = ? AND page_no = ? AND run_state = ?').run(materialId, page, r.run_state);
+      } catch {
+        /* best-effort cleanup */
+      }
+      r.run_state = null;
+      r.run_id = null;
+    }
+    return serializeWalkPage(page, counts.get(page) ?? 0, r, expectedIds);
   });
   const questions = qs.map((q) => ({ ...publicQuestion(q, q.concept_id ? (conceptNames.get(q.concept_id) ?? null) : null), source_page: bucketOf(q) }));
   return { material: mat, pages, questions };
 }
 
 /** Upsert one page's walkthrough standing. `explained` only ever turns on, never off. */
-export function saveWalkProgress(materialId: number, pageNo: number, state: 'visited' | 'verified' | 'shaky', correct: number, total: number, explained = false) {
+export function saveWalkProgress(materialId: number, pageNo: number, state: WalkCompletionState, correct: number, total: number, explained = false) {
+  const now = walkNowIso();
   db.prepare(
-    `INSERT INTO walk_progress(material_id, page_no, state, correct, total, explained, updated_at) VALUES (?,?,?,?,?,?,datetime('now'))
+    `INSERT INTO walk_progress(material_id, page_no, state, correct, total, explained, proved_at, last_attempt_at, run_id, run_state, updated_at)
+     VALUES (?,?,?,?,?,?,?,?,NULL,NULL,?)
      ON CONFLICT(material_id, page_no) DO UPDATE SET
-       state = excluded.state, correct = excluded.correct, total = excluded.total,
-       explained = MAX(walk_progress.explained, excluded.explained), updated_at = excluded.updated_at`,
-  ).run(materialId, pageNo, state, Math.max(0, Math.floor(correct) || 0), Math.max(0, Math.floor(total) || 0), explained ? 1 : 0);
+       state = excluded.state,
+       correct = excluded.correct,
+       total = excluded.total,
+       explained = MAX(walk_progress.explained, excluded.explained),
+       proved_at = CASE WHEN excluded.state = 'verified' THEN COALESCE(walk_progress.proved_at, excluded.proved_at) ELSE walk_progress.proved_at END,
+       last_attempt_at = CASE WHEN excluded.total > 0 THEN excluded.last_attempt_at ELSE walk_progress.last_attempt_at END,
+       run_id = NULL,
+       run_state = NULL,
+       updated_at = excluded.updated_at`,
+  ).run(materialId, pageNo, state, Math.max(0, Math.floor(correct) || 0), Math.max(0, Math.floor(total) || 0), explained ? 1 : 0, state === 'verified' ? now : null, total > 0 ? now : null, now);
+}
+
+function walkPageOrThrow(deckId: number, materialId: number, pageNo: number) {
+  const w = getWalkthrough(deckId, materialId);
+  if (!w) throw new HttpError(404, 'Source not found');
+  const page = w.pages.find((p) => p.page === pageNo);
+  if (!page) throw new HttpError(400, 'That page is not in this source.');
+  const expectedIds = w.questions.filter((q) => q.source_page === pageNo).map((q) => q.id);
+  return { w, page, expectedIds };
+}
+
+function latestRunResults(deckId: number, context: string, questionIds: number[]): Map<number, boolean> {
+  const out = new Map<number, boolean>();
+  if (!questionIds.length) return out;
+  const rows = db
+    .prepare(
+      `SELECT question_id, correct FROM attempts
+       WHERE deck_id = ? AND context = ? AND action = 'answer' AND question_id IN (${questionIds.map(() => '?').join(',')})
+       ORDER BY id`,
+    )
+    .all(deckId, context, ...questionIds) as { question_id: number; correct: number | null }[];
+  for (const r of rows) out.set(r.question_id, r.correct === 1);
+  return out;
+}
+
+/**
+ * Save a partial prove run. The snapshot is validated against the page's current
+ * questions, and every already-checked question must have a recorded attempt in
+ * this run — the snapshot alone can never invent progress.
+ */
+export function saveWalkPartial(deckId: number, materialId: number, pageNo: number, input: unknown) {
+  const { page, expectedIds } = walkPageOrThrow(deckId, materialId, pageNo);
+  const snapshot = validateWalkRunState(input, pageNo, expectedIds);
+  const checkedIds = [...snapshot.correctIds, ...snapshot.wrongIds];
+  if (checkedIds.length) {
+    const results = latestRunResults(deckId, walkRunContext(materialId, pageNo, snapshot.runId), checkedIds);
+    if (checkedIds.some((id) => !results.has(id))) throw new HttpError(409, 'Save the checked answers first, then leave this page.');
+  }
+  const now = walkNowIso();
+  snapshot.updatedAt = now;
+  db.prepare(
+    `INSERT INTO walk_progress(material_id, page_no, state, correct, total, explained, proved_at, last_attempt_at, run_id, run_state, updated_at)
+     VALUES (?, ?, 'in_progress', 0, 0, 0, NULL, ?, ?, ?, ?)
+     ON CONFLICT(material_id, page_no) DO UPDATE SET
+       last_attempt_at = CASE WHEN excluded.last_attempt_at IS NOT NULL THEN excluded.last_attempt_at ELSE walk_progress.last_attempt_at END,
+       run_id = excluded.run_id,
+       run_state = excluded.run_state,
+       updated_at = excluded.updated_at`,
+  ).run(materialId, pageNo, checkedIds.length ? now : null, snapshot.runId, JSON.stringify(snapshot), now);
+  const row = getWalkProgressRow(materialId, pageNo);
+  return { ok: true, page: serializeWalkPage(page.page, expectedIds.length, row, expectedIds) };
+}
+
+/**
+ * Finish a prove run with a server-derived score: the latest recorded attempt for
+ * each question in this run decides correctness. Client-supplied tallies are ignored.
+ */
+export function finishWalkPage(deckId: number, materialId: number, pageNo: number, runIdRaw: unknown) {
+  const runId = typeof runIdRaw === 'string' ? runIdRaw.trim() : '';
+  if (!runId || runId.length > 128) throw new HttpError(400, 'This run could not be recognised. Please answer the page again.');
+  const { page, expectedIds } = walkPageOrThrow(deckId, materialId, pageNo);
+  if (page.run_state && page.run_state.runId !== runId) throw new HttpError(409, 'This page already has a newer run in progress.');
+  const now = walkNowIso();
+  if (!expectedIds.length) {
+    db.prepare(
+      `INSERT INTO walk_progress(material_id, page_no, state, correct, total, explained, proved_at, last_attempt_at, run_id, run_state, updated_at)
+       VALUES (?, ?, 'visited', 0, 0, 0, NULL, NULL, NULL, NULL, ?)
+       ON CONFLICT(material_id, page_no) DO UPDATE SET
+         state = 'visited', correct = 0, total = 0, proved_at = NULL, last_attempt_at = NULL,
+         run_id = NULL, run_state = NULL, updated_at = excluded.updated_at`,
+    ).run(materialId, pageNo, now);
+    const row = getWalkProgressRow(materialId, pageNo);
+    return { ok: true, page: serializeWalkPage(page.page, 0, row, []) };
+  }
+  const results = latestRunResults(deckId, walkRunContext(materialId, pageNo, runId), expectedIds);
+  if (expectedIds.some((id) => !results.has(id))) throw new HttpError(409, 'Some answers from this run have not been saved yet. Finish the questions, then try again.');
+  const correct = expectedIds.filter((id) => results.get(id)).length;
+  const total = expectedIds.length;
+  const state: WalkCompletionState = correct / total >= 0.7 ? 'verified' : 'shaky';
+  db.prepare(
+    `INSERT INTO walk_progress(material_id, page_no, state, correct, total, explained, proved_at, last_attempt_at, run_id, run_state, updated_at)
+     VALUES (?,?,?,?,?,0,?, ?,NULL,NULL,?)
+     ON CONFLICT(material_id, page_no) DO UPDATE SET
+       state = excluded.state,
+       correct = excluded.correct,
+       total = excluded.total,
+       proved_at = CASE WHEN excluded.state = 'verified' THEN excluded.proved_at ELSE walk_progress.proved_at END,
+       last_attempt_at = excluded.last_attempt_at,
+       run_id = NULL,
+       run_state = NULL,
+       updated_at = excluded.updated_at`,
+  ).run(materialId, pageNo, state, correct, total, state === 'verified' ? now : null, now, now);
+  const row = getWalkProgressRow(materialId, pageNo);
+  return { ok: true, page: serializeWalkPage(page.page, total, row, expectedIds) };
+}
+
+/** Mark a questions-free page read. That completes the page. */
+export function markWalkPageRead(deckId: number, materialId: number, pageNo: number) {
+  const { page, expectedIds } = walkPageOrThrow(deckId, materialId, pageNo);
+  if (expectedIds.length) throw new HttpError(400, 'This page has questions — finish them to complete it.');
+  const now = walkNowIso();
+  db.prepare(
+    `INSERT INTO walk_progress(material_id, page_no, state, correct, total, explained, proved_at, last_attempt_at, run_id, run_state, updated_at)
+     VALUES (?, ?, 'visited', 0, 0, 0, NULL, NULL, NULL, NULL, ?)
+     ON CONFLICT(material_id, page_no) DO UPDATE SET
+       state = 'visited', correct = 0, total = 0, proved_at = NULL, last_attempt_at = NULL,
+       run_id = NULL, run_state = NULL, updated_at = excluded.updated_at`,
+  ).run(materialId, pageNo, now);
+  const row = getWalkProgressRow(materialId, pageNo);
+  return { ok: true, page: serializeWalkPage(page.page, 0, row, []) };
+}
+
+/** Record only the self-explanation flag; proof timestamps/scores are left untouched. */
+export function markWalkExplained(deckId: number, materialId: number, pageNo: number) {
+  const { page, expectedIds } = walkPageOrThrow(deckId, materialId, pageNo);
+  const now = walkNowIso();
+  db.prepare(
+    `INSERT INTO walk_progress(material_id, page_no, state, correct, total, explained, proved_at, last_attempt_at, run_id, run_state, updated_at)
+     VALUES (?, ?, 'visited', 0, ?, 1, NULL, NULL, NULL, NULL, ?)
+     ON CONFLICT(material_id, page_no) DO UPDATE SET
+       explained = 1,
+       updated_at = excluded.updated_at`,
+  ).run(materialId, pageNo, expectedIds.length, now);
+  const row = getWalkProgressRow(materialId, pageNo);
+  return { ok: true, page: serializeWalkPage(page.page, expectedIds.length, row, expectedIds) };
+}
+
+/** Clear every page's walk standing for one source (ticks and partial runs). */
+export function resetWalkthrough(deckId: number, materialId: number) {
+  if (!getWalkthrough(deckId, materialId)) throw new HttpError(404, 'Source not found');
+  db.prepare('DELETE FROM walk_progress WHERE material_id = ?').run(materialId);
+  return { ok: true };
+}
+
+/** Invalidate all walk progress for a material (used when its content is regenerated). */
+export function clearWalkProgress(materialId: number) {
+  db.prepare('DELETE FROM walk_progress WHERE material_id = ?').run(materialId);
 }
 
 /** Hub listing for the Walkthrough tab: every ready source with its walk standing. */
@@ -808,27 +1096,41 @@ export function listWalkthroughs(deckId: number) {
   const pageTextsStmt = db.prepare('SELECT page_no, text FROM pages WHERE material_id = ? ORDER BY page_no');
   const qPagesStmt = db.prepare("SELECT source_page, source_quote, concept_id FROM questions WHERE deck_id = ? AND material_id = ? AND status = 'active'");
   const conceptStmt = db.prepare('SELECT id, source_page FROM concepts WHERE material_id = ?');
-  const progStmt = db.prepare('SELECT page_no, state FROM walk_progress WHERE material_id = ?');
+  const progStmt = db.prepare('SELECT page_no, state, run_state FROM walk_progress WHERE material_id = ?');
   return mats.map((m) => {
     const pageTexts = pageTextsStmt.all(m.id) as PageTextRow[];
     const pageNos = pageTexts.map((p) => p.page_no);
     const conceptPageById = new Map((conceptStmt.all(m.id) as { id: number; source_page: number | null }[]).map((c) => [c.id, c.source_page]));
     const union = new Set(pageNos);
+    const counts = new Map<number, number>();
     let questions = 0;
     for (const r of qPagesStmt.all(deckId, m.id) as Pick<QuestionRow, 'source_page' | 'source_quote' | 'concept_id'>[]) {
       questions++;
-      union.add(resolveQuestionPage(r, pageTexts, conceptPageById).page);
+      const pg = resolveQuestionPage(r, pageTexts, conceptPageById).page;
+      union.add(pg);
+      counts.set(pg, (counts.get(pg) ?? 0) + 1);
     }
     const pages = [...union].sort((a, b) => a - b);
-    const prog = new Map((progStmt.all(m.id) as { page_no: number; state: string }[]).map((r) => [r.page_no, r.state]));
+    const prog = new Map((progStmt.all(m.id) as { page_no: number; state: string; run_state: string | null }[]).map((r) => [r.page_no, r]));
+    const questionCount = (pg: number) => counts.get(pg) ?? 0;
+    const isComplete = (pg: number) => {
+      const st = prog.get(pg)?.state;
+      return questionCount(pg) === 0 ? st === 'visited' || st === 'verified' : st === 'verified';
+    };
+    const completePages = pages.filter(isComplete).length;
     return {
       material: m,
       totalPages: pages.length,
       questions,
-      verified: pages.filter((pg) => prog.get(pg) === 'verified').length,
-      visited: pages.filter((pg) => prog.get(pg) === 'visited').length,
-      shaky: pages.filter((pg) => prog.get(pg) === 'shaky').length,
-      currentPage: pages.find((pg) => prog.get(pg) !== 'verified') ?? pages[0] ?? null,
+      verified: pages.filter((pg) => questionCount(pg) > 0 && prog.get(pg)?.state === 'verified').length,
+      readOnlyPages: pages.filter((pg) => questionCount(pg) === 0).length,
+      readComplete: pages.filter((pg) => questionCount(pg) === 0 && (prog.get(pg)?.state === 'visited' || prog.get(pg)?.state === 'verified')).length,
+      completePages,
+      complete: pages.length > 0 && completePages === pages.length,
+      inProgress: pages.filter((pg) => !!prog.get(pg)?.run_state).length,
+      visited: pages.filter((pg) => questionCount(pg) > 0 && prog.get(pg)?.state === 'visited').length,
+      shaky: pages.filter((pg) => questionCount(pg) > 0 && prog.get(pg)?.state === 'shaky').length,
+      currentPage: pages.find((pg) => !isComplete(pg)) ?? pages[0] ?? null,
     };
   });
 }
