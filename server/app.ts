@@ -78,6 +78,7 @@ import {
   markWalkExplained,
   resetWalkthrough,
   generateWalkPageQuestions,
+  generateWalkAlternatives,
   weakSpots,
 } from './study.ts';
 import { searchAll } from './search.ts';
@@ -899,6 +900,13 @@ app.post(
   h(async (req) => {
     const d = getDeck(idParam(req));
     return generateWalkPageQuestions(d.id, int(req.params.materialId), int(req.params.page));
+  }),
+);
+app.post(
+  '/api/decks/:id/walk/:materialId/pages/:page/alternatives',
+  h(async (req) => {
+    const d = getDeck(idParam(req));
+    return generateWalkAlternatives(d.id, int(req.params.materialId), int(req.params.page));
   }),
 );
 app.post(
