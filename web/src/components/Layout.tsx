@@ -4,6 +4,7 @@ import {
   BookOpen,
   BookOpenCheck,
   CalendarCheck,
+  ChevronDown,
   ChevronRight,
   Crosshair,
   FileQuestion,
@@ -24,6 +25,7 @@ import {
 } from 'lucide-react';
 import { api, session, type DeckSummary, type Settings } from '../api';
 import { paths } from '../paths';
+import { deckEmoji, groupDecks } from '../subjects';
 import { Loading, btn } from './ui';
 import { ErrorBoundary } from './ErrorBoundary';
 import { ThemeMenu } from './ThemePicker';
@@ -183,14 +185,14 @@ function DeckRow({ d, collapsed, onNavigate }: { d: DeckSummary; collapsed: bool
         aria-label={d.title}
         className="relative mx-auto flex size-10 items-center justify-center rounded-lg text-[17px] transition hover:bg-sunk"
       >
-        <span aria-hidden>{d.emoji}</span>
+        <span aria-hidden>{deckEmoji(d)}</span>
         {due > 0 && <span aria-hidden className="absolute right-1 top-1 size-2 rounded-full bg-mark-strong ring-2 ring-surface" />}
       </NavLink>
     );
   return (
     <NavLink to={paths.deck(d.id)} onClick={onNavigate} className="group flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition hover:bg-sunk/70">
       <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-sunk text-[16px]">
-        {d.emoji}
+        {deckEmoji(d)}
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[13px] font-medium text-ink-2 transition group-hover:text-ink">{d.title}</span>
@@ -243,6 +245,26 @@ function SidebarContent({
   onClose?: () => void;
 }) {
   const inDeck = deckId !== null;
+  const deckGroups = groupDecks(deckList);
+  const [closedSubjects, setClosedSubjects] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem('lumen-subjects-closed') ?? '[]') as string[]);
+    } catch {
+      return new Set();
+    }
+  });
+  const toggleSubject = (name: string) =>
+    setClosedSubjects((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      try {
+        localStorage.setItem('lumen-subjects-closed', JSON.stringify([...next]));
+      } catch {
+        /* private mode — collapse choices just won't stick */
+      }
+      return next;
+    });
   const sections =
     deckId !== null
       ? [
@@ -309,9 +331,40 @@ function SidebarContent({
               )
             ) : (
               <div className="space-y-0.5">
-                {deckList.map((d) => (
-                  <DeckRow key={d.id} d={d} collapsed={collapsed} onNavigate={onNavigate} />
-                ))}
+                {collapsed || deckGroups.length <= 1
+                  ? deckList.map((d) => <DeckRow key={d.id} d={d} collapsed={collapsed} onNavigate={onNavigate} />)
+                  : deckGroups.map((g) => {
+                      const closed = closedSubjects.has(g.subject.name);
+                      return (
+                        <div key={g.subject.name} className="mb-1.5">
+                          <button
+                            type="button"
+                            onClick={() => toggleSubject(g.subject.name)}
+                            aria-expanded={!closed}
+                            className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left transition hover:bg-sunk/70"
+                          >
+                            {closed ? (
+                              <ChevronRight className="size-3.5 shrink-0 text-faint" strokeWidth={2} aria-hidden />
+                            ) : (
+                              <ChevronDown className="size-3.5 shrink-0 text-faint" strokeWidth={2} aria-hidden />
+                            )}
+                            <span aria-hidden className="text-[13px] leading-none">
+                              {g.subject.emoji}
+                            </span>
+                            <span className="text-[12px] font-semibold text-ink-2">{g.subject.name}</span>
+                            <span className="ml-auto flex items-center gap-1.5">
+                              {g.due > 0 && (
+                                <span className="num rounded bg-mark px-1 text-[10px] font-semibold text-ink" title={`${g.due} cards due across this subject`}>
+                                  {g.due}
+                                </span>
+                              )}
+                              <span className="num text-[10.5px] text-faint">{g.decks.length}</span>
+                            </span>
+                          </button>
+                          {!closed && g.decks.map((d) => <DeckRow key={d.id} d={d} collapsed={collapsed} onNavigate={onNavigate} />)}
+                        </div>
+                      );
+                    })}
               </div>
             )}
           </>
