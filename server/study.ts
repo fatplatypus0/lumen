@@ -728,6 +728,10 @@ export interface WalkPageRow {
   explained: number;
   proved_at: string | null;
   last_attempt_at: string | null;
+  /** When this verified page's proof expires; null when no recheck is scheduled (legacy rows count as fresh). */
+  next_recheck_at: string | null;
+  /** False only for a verified page whose recheck date has passed — its tick no longer counts complete. */
+  proof_fresh: boolean;
   text_chars: number;
   target_questions: number;
   coverage: 'covered' | 'few' | 'none' | 'low_text';
@@ -746,6 +750,8 @@ interface WalkProgressRow {
   explained: number;
   proved_at: string | null;
   last_attempt_at: string | null;
+  next_recheck_at: string | null;
+  proof_passes: number;
   run_id: string | null;
   run_state: string | null;
   updated_at: string;
@@ -754,6 +760,19 @@ interface WalkProgressRow {
 type WalkCompletionState = 'visited' | 'verified' | 'shaky';
 
 const walkNowIso = () => new Date().toISOString();
+
+/** Spaced rechecks: an honest verified finish stays fresh for this many days; each further pass waits longer. */
+export const WALK_RECHECK_LADDER_DAYS = [3, 7, 14, 30];
+export const WALK_SHAKY_RECHECK_DAYS = 1;
+
+const walkRecheckAt = (nowIso: string, days: number) => new Date(Date.parse(nowIso) + days * 86_400_000).toISOString();
+
+/** A proof with no scheduled recheck (legacy rows) or a future/unreadable date counts as fresh. */
+function walkProofIsFresh(nextRecheckAt: string | null | undefined): boolean {
+  if (!nextRecheckAt) return true;
+  const t = Date.parse(nextRecheckAt);
+  return Number.isNaN(t) || t > Date.now();
+}
 export const walkRunContext = (materialId: number, page: number, runId: string) => `walk:${materialId}:${page}:${runId}`;
 
 const isPlainRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -851,7 +870,8 @@ function serializeWalkPage(page: number, questionCount: number, row: WalkProgres
   const runState = row?.run_state ? parseWalkRunState(row.run_state, page, expectedIds) : null;
   const state = row && (row.state === 'visited' || row.state === 'verified' || row.state === 'shaky') ? (row.state as WalkCompletionState) : null;
   const readOnly = questionCount === 0;
-  const complete = readOnly ? state === 'visited' || state === 'verified' : state === 'verified';
+  const proofFresh = walkProofIsFresh(row?.next_recheck_at);
+  const complete = readOnly ? state === 'visited' || state === 'verified' : state === 'verified' && proofFresh;
   return {
     page,
     questions: questionCount,
@@ -861,6 +881,8 @@ function serializeWalkPage(page: number, questionCount: number, row: WalkProgres
     explained: row?.explained ?? 0,
     proved_at: row?.proved_at ?? null,
     last_attempt_at: row?.last_attempt_at ?? null,
+    next_recheck_at: row?.next_recheck_at ?? null,
+    proof_fresh: proofFresh,
     text_chars: textChars,
     target_questions: walkTargetQuestions(textChars),
     coverage: walkCoverageFor(textChars, questionCount),
@@ -873,7 +895,9 @@ function serializeWalkPage(page: number, questionCount: number, row: WalkProgres
 
 function getWalkProgressRow(materialId: number, pageNo: number): WalkProgressRow | undefined {
   return db
-    .prepare('SELECT page_no, state, correct, total, explained, proved_at, last_attempt_at, run_id, run_state, updated_at FROM walk_progress WHERE material_id = ? AND page_no = ?')
+    .prepare(
+      'SELECT page_no, state, correct, total, explained, proved_at, last_attempt_at, next_recheck_at, proof_passes, run_id, run_state, updated_at FROM walk_progress WHERE material_id = ? AND page_no = ?',
+    )
     .get(materialId, pageNo) as WalkProgressRow | undefined;
 }
 
@@ -954,7 +978,7 @@ export function getWalkthrough(deckId: number, materialId: number) {
   const prog = new Map(
     (
       db
-        .prepare('SELECT page_no, state, correct, total, explained, proved_at, last_attempt_at, run_id, run_state, updated_at FROM walk_progress WHERE material_id = ?')
+        .prepare('SELECT page_no, state, correct, total, explained, proved_at, last_attempt_at, next_recheck_at, proof_passes, run_id, run_state, updated_at FROM walk_progress WHERE material_id = ?')
         .all(materialId) as WalkProgressRow[]
     ).map((r) => [r.page_no, r]),
   );
@@ -1075,9 +1099,12 @@ export function finishWalkPage(deckId: number, materialId: number, pageNo: numbe
   const correct = expectedIds.filter((id) => results.get(id)).length;
   const total = expectedIds.length;
   const state: WalkCompletionState = correct / total >= 0.7 ? 'verified' : 'shaky';
+  const priorPasses = getWalkProgressRow(materialId, pageNo)?.proof_passes ?? 0;
+  const nextPasses = state === 'verified' ? priorPasses + 1 : priorPasses;
+  const nextRecheckAt = walkRecheckAt(now, state === 'verified' ? WALK_RECHECK_LADDER_DAYS[Math.min(priorPasses, WALK_RECHECK_LADDER_DAYS.length - 1)] : WALK_SHAKY_RECHECK_DAYS);
   db.prepare(
-    `INSERT INTO walk_progress(material_id, page_no, state, correct, total, explained, proved_at, last_attempt_at, run_id, run_state, updated_at)
-     VALUES (?,?,?,?,?,0,?, ?,NULL,NULL,?)
+    `INSERT INTO walk_progress(material_id, page_no, state, correct, total, explained, proved_at, last_attempt_at, run_id, run_state, next_recheck_at, proof_passes, updated_at)
+     VALUES (?,?,?,?,?,0,?, ?,NULL,NULL,?,?,?)
      ON CONFLICT(material_id, page_no) DO UPDATE SET
        state = excluded.state,
        correct = excluded.correct,
@@ -1086,8 +1113,10 @@ export function finishWalkPage(deckId: number, materialId: number, pageNo: numbe
        last_attempt_at = excluded.last_attempt_at,
        run_id = NULL,
        run_state = NULL,
+       next_recheck_at = excluded.next_recheck_at,
+       proof_passes = excluded.proof_passes,
        updated_at = excluded.updated_at`,
-  ).run(materialId, pageNo, state, correct, total, state === 'verified' ? now : null, now, now);
+  ).run(materialId, pageNo, state, correct, total, state === 'verified' ? now : null, now, nextRecheckAt, nextPasses, now);
   const row = getWalkProgressRow(materialId, pageNo);
   return { ok: true, page: serializeWalkPage(page.page, total, row, expectedIds, page.text_chars) };
 }
@@ -1213,7 +1242,7 @@ export function listWalkthroughs(deckId: number) {
   const pageTextsStmt = db.prepare('SELECT page_no, text FROM pages WHERE material_id = ? ORDER BY page_no');
   const qPagesStmt = db.prepare("SELECT source_page, source_quote, concept_id FROM questions WHERE deck_id = ? AND material_id = ? AND status = 'active'");
   const conceptStmt = db.prepare('SELECT id, source_page FROM concepts WHERE material_id = ?');
-  const progStmt = db.prepare('SELECT page_no, state, run_state FROM walk_progress WHERE material_id = ?');
+  const progStmt = db.prepare('SELECT page_no, state, run_state, next_recheck_at FROM walk_progress WHERE material_id = ?');
   return mats.map((m) => {
     const pageTexts = pageTextsStmt.all(m.id) as PageTextRow[];
     const pageNos = pageTexts.map((p) => p.page_no);
@@ -1229,11 +1258,11 @@ export function listWalkthroughs(deckId: number) {
     }
     const pages = [...union].sort((a, b) => a - b);
     const textCharsByPage = new Map(pageTexts.map((p) => [p.page_no, p.text.trim().length]));
-    const prog = new Map((progStmt.all(m.id) as { page_no: number; state: string; run_state: string | null }[]).map((r) => [r.page_no, r]));
+    const prog = new Map((progStmt.all(m.id) as { page_no: number; state: string; run_state: string | null; next_recheck_at: string | null }[]).map((r) => [r.page_no, r]));
     const questionCount = (pg: number) => counts.get(pg) ?? 0;
     const isComplete = (pg: number) => {
       const st = prog.get(pg)?.state;
-      return questionCount(pg) === 0 ? st === 'visited' || st === 'verified' : st === 'verified';
+      return questionCount(pg) === 0 ? st === 'visited' || st === 'verified' : st === 'verified' && walkProofIsFresh(prog.get(pg)?.next_recheck_at);
     };
     const completePages = pages.filter(isComplete).length;
     return {
@@ -1251,6 +1280,7 @@ export function listWalkthroughs(deckId: number) {
         return c === 'none' || c === 'few';
       }).length,
       lowTextPages: pages.filter((pg) => walkCoverageFor(textCharsByPage.get(pg) ?? 0, counts.get(pg) ?? 0) === 'low_text').length,
+      recheckDue: pages.filter((pg) => questionCount(pg) > 0 && prog.get(pg)?.state === 'verified' && !walkProofIsFresh(prog.get(pg)?.next_recheck_at)).length,
       visited: pages.filter((pg) => questionCount(pg) > 0 && prog.get(pg)?.state === 'visited').length,
       shaky: pages.filter((pg) => questionCount(pg) > 0 && prog.get(pg)?.state === 'shaky').length,
       currentPage: pages.find((pg) => !isComplete(pg)) ?? pages[0] ?? null,
