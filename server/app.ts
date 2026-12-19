@@ -70,6 +70,7 @@ import {
   saveWalkProgress,
   finishWalkPage,
   finishWalkSynthesis,
+  reportQuestion,
   startWalkSynthesis,
   saveWalkPartial,
   markWalkPageRead,
@@ -856,10 +857,7 @@ app.post(
 
 app.post(
   '/api/questions/:id/report',
-  h((req) => {
-    db.prepare("UPDATE questions SET status = 'retired' WHERE id = ?").run(idParam(req));
-    return { ok: true };
-  }),
+  h((req) => reportQuestion(idParam(req), (req.body ?? {}).reason)),
 );
 
 app.get(
