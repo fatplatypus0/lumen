@@ -87,6 +87,11 @@ export default function FileView() {
             Download
           </a>
           {material.status === 'ready' && (
+            <Link to={paths.walk(id, material.id)} className={btn('secondary', 'sm')}>
+              Walkthrough
+            </Link>
+          )}
+          {material.status === 'ready' && (
             <Link to={paths.practice(id, { file: material.id })} className={btn('primary', 'sm')}>
               Practice this source
             </Link>

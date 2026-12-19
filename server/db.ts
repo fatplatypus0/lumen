@@ -156,6 +156,18 @@ CREATE TABLE IF NOT EXISTS card_reviews (
 
 -- AI generation results keyed by content hash: retries, re-uploads and sample decks reuse
 -- earlier output instead of spending LLM quota again (see gen-cache.ts).
+-- Walkthrough (page-by-page guided reading) completion, one row per page.
+CREATE TABLE IF NOT EXISTS walk_progress (
+  material_id INTEGER NOT NULL REFERENCES materials(id) ON DELETE CASCADE,
+  page_no INTEGER NOT NULL,
+  state TEXT NOT NULL DEFAULT 'visited', -- visited (read, unproven) | verified | shaky
+  correct INTEGER NOT NULL DEFAULT 0,
+  total INTEGER NOT NULL DEFAULT 0,
+  explained INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (material_id, page_no)
+);
+
 CREATE TABLE IF NOT EXISTS gen_cache (
   key TEXT PRIMARY KEY,
   result TEXT NOT NULL,

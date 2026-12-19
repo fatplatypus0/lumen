@@ -692,3 +692,68 @@ export function questionHistory(deckId: number, limit = 200) {
     )
     .all(deckId, limit) as unknown[];
 }
+
+// ---------------------------------------------------------------- walkthrough
+/** One page of a Walkthrough: how many questions live on it and how the walk left it. */
+export interface WalkPageRow {
+  page: number;
+  questions: number;
+  state: 'visited' | 'verified' | 'shaky' | null;
+  correct: number;
+  total: number;
+  explained: number;
+}
+
+interface WalkProgressRow {
+  page_no: number;
+  state: string;
+  correct: number;
+  total: number;
+  explained: number;
+}
+
+/**
+ * Everything the Walkthrough split view needs for one source: its pages (from the extracted
+ * text), its active questions bucketed by source page (page-less questions ride along on the
+ * first page rather than vanishing), and the saved per-page completion. Null if the material
+ * doesn't belong to this deck.
+ */
+export function getWalkthrough(deckId: number, materialId: number) {
+  const mat = db.prepare('SELECT id, name, kind, page_count, page_from, page_to, status FROM materials WHERE id = ? AND deck_id = ?').get(materialId, deckId) as
+    { id: number; name: string; kind: string; page_count: number | null; page_from: number | null; page_to: number | null; status: string } | undefined;
+  if (!mat) return null;
+
+  const conceptNames = new Map((db.prepare('SELECT id, name FROM concepts WHERE deck_id = ?').all(deckId) as { id: number; name: string }[]).map((c) => [c.id, c.name]));
+  const qs = db.prepare("SELECT * FROM questions WHERE deck_id = ? AND material_id = ? AND status = 'active' ORDER BY id").all(deckId, materialId) as QuestionRow[];
+  const pageNos = (db.prepare('SELECT page_no FROM pages WHERE material_id = ? ORDER BY page_no').all(materialId) as { page_no: number }[]).map((r) => r.page_no);
+  const firstPage = pageNos[0] ?? 1;
+  const bucketOf = (q: QuestionRow) => q.source_page ?? firstPage;
+
+  const counts = new Map<number, number>();
+  for (const q of qs) counts.set(bucketOf(q), (counts.get(bucketOf(q)) ?? 0) + 1);
+  const prog = new Map((db.prepare('SELECT page_no, state, correct, total, explained FROM walk_progress WHERE material_id = ?').all(materialId) as WalkProgressRow[]).map((r) => [r.page_no, r]));
+  const allPages = [...new Set([...pageNos, ...qs.map(bucketOf)])].sort((a, b) => a - b);
+  const pages: WalkPageRow[] = allPages.map((page) => {
+    const r = prog.get(page);
+    return {
+      page,
+      questions: counts.get(page) ?? 0,
+      state: r ? ((r.state === 'verified' || r.state === 'shaky' ? r.state : 'visited') as WalkPageRow['state']) : null,
+      correct: r?.correct ?? 0,
+      total: r?.total ?? 0,
+      explained: r?.explained ?? 0,
+    };
+  });
+  const questions = qs.map((q) => ({ ...publicQuestion(q, q.concept_id ? (conceptNames.get(q.concept_id) ?? null) : null), source_page: q.source_page }));
+  return { material: mat, pages, questions };
+}
+
+/** Upsert one page's walkthrough standing. `explained` only ever turns on, never off. */
+export function saveWalkProgress(materialId: number, pageNo: number, state: 'visited' | 'verified' | 'shaky', correct: number, total: number, explained = false) {
+  db.prepare(
+    `INSERT INTO walk_progress(material_id, page_no, state, correct, total, explained, updated_at) VALUES (?,?,?,?,?,?,datetime('now'))
+     ON CONFLICT(material_id, page_no) DO UPDATE SET
+       state = excluded.state, correct = excluded.correct, total = excluded.total,
+       explained = MAX(walk_progress.explained, excluded.explained), updated_at = excluded.updated_at`,
+  ).run(materialId, pageNo, state, Math.max(0, Math.floor(correct) || 0), Math.max(0, Math.floor(total) || 0), explained ? 1 : 0);
+}
