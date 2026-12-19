@@ -126,7 +126,7 @@ export function CommandPalette() {
       { key: 'a-today', label: 'Today', hint: 'Go', to: paths.today() },
       { key: 'a-lib', label: 'Library', hint: 'Go', to: paths.library() },
       { key: 'a-new', label: 'New deck', hint: 'Action', to: paths.newDeck() },
-      { key: 'a-cut', label: 'PDF Cutter', hint: 'Tool', to: paths.cutter() },
+      { key: 'a-cut', label: 'Katana', hint: 'Tool', to: paths.cutter() },
       { key: 'a-set', label: 'Settings', hint: 'Go', to: paths.settings() },
     ];
     const all = [...here, ...deckItems, ...actions];

@@ -14,7 +14,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
-  Scissors,
+  Sword,
   Search,
   Settings as Gear,
   TrendingUp,
@@ -259,7 +259,7 @@ function SidebarContent({
             {!collapsed && <span className="truncate">{settings.ai && settings.llm_model ? `AI · ${modelFamily(settings.llm_model)}` : 'Offline mode'}</span>}
           </div>
         )}
-        <SideItem to={paths.cutter()} label="PDF Cutter" icon={Scissors} collapsed={collapsed} onNavigate={onNavigate} />
+        <SideItem to={paths.cutter()} label="Katana" icon={Sword} collapsed={collapsed} onNavigate={onNavigate} />
         <SideItem to={paths.settings()} label="Settings" icon={Gear} collapsed={collapsed} onNavigate={onNavigate} />
         {onToggleCollapse && (
           <button
@@ -348,7 +348,7 @@ export function Layout() {
         : seg[0] === 'new'
           ? 'New deck'
           : seg[0] === 'cutter'
-            ? 'PDF Cutter'
+            ? 'Katana'
             : seg[0] === 'settings'
               ? 'Settings'
               : 'Today';
