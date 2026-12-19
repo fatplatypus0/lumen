@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { FilePlus2, MoreHorizontal } from 'lucide-react';
-import { api, isBusy, type Material } from '../../api';
+import { api, fileIsMissing, isBusy, pickFile, restoreOriginalFile, type Material } from '../../api';
 import { paths } from '../../paths';
 import { Button, Empty, Menu, Meter, Modal, Spinner, Toggle, useToast, ask } from '../../components/ui';
 import { UploadList, appendUploads, useUploads } from '../../components/UploadList';
@@ -117,6 +117,18 @@ export default function Sources() {
           }
           items={[
             ...(m.status === 'ready' ? [{ label: 'Practice this source', onClick: () => nav(paths.practice(id, { file: m.id })) }] : []),
+            ...(fileIsMissing(m)
+              ? [
+                  {
+                    label: 'Restore original file',
+                    onClick: () =>
+                      void (async () => {
+                        const f = await pickFile('application/pdf');
+                        if (f) await act(() => restoreOriginalFile(m.id, f), 'Original file restored');
+                      })(),
+                  },
+                ]
+              : []),
             { label: 'Download', onClick: () => (window.location.href = `/api/materials/${m.id}/file?download=1`) },
             ...(m.status === 'ready' || m.status === 'error' ? [{ label: 'Re-process', onClick: () => act(() => api(`/materials/${m.id}/retry`, { body: {} }), 'Re-processing') }] : []),
             {

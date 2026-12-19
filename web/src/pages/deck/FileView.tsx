@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, X } from 'lucide-react';
-import { api, type Material } from '../../api';
+import { api, fileIsMissing, pickFile, restoreOriginalFile, type Material } from '../../api';
 import { paths } from '../../paths';
 import { Loading, Segmented, Toggle, btn, useToast } from '../../components/ui';
 import { PdfViewer } from '../../components/PdfViewer';
@@ -86,6 +86,25 @@ export default function FileView() {
           <a href={`${fileUrl}?download=1`} className={btn('secondary', 'sm')}>
             Download
           </a>
+          {fileIsMissing(material) && (
+            <button
+              type="button"
+              className={btn('secondary', 'sm')}
+              onClick={async () => {
+                const f = await pickFile('application/pdf');
+                if (!f) return;
+                try {
+                  await restoreOriginalFile(material.id, f);
+                  toast('Original file restored');
+                  location.reload();
+                } catch (e) {
+                  toast((e as Error).message, 'err');
+                }
+              }}
+            >
+              Restore original file
+            </button>
+          )}
           {material.status === 'ready' && (
             <Link to={paths.walk(id, material.id)} className={btn('secondary', 'sm')}>
               Walkthrough

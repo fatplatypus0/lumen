@@ -185,6 +185,7 @@ export interface Material {
   kind: 'pdf' | 'text' | 'docx' | 'pptx';
   name: string;
   page_count: number | null;
+  file_name: string | null;
   parent_id: number | null;
   page_from: number | null;
   page_to: number | null;
@@ -523,4 +524,31 @@ export interface SavantReview {
   page_to: number | null;
   model: string | null;
   recall: { text: string; feedback: RecallFeedback | null; summary: string[] } | null;
+}
+
+/**
+ * True when a PDF source's original file isn't in cloud storage — uploaded before
+ * Blob was connected, then wiped with the server disk. Its questions/cards are fine;
+ * only the exact-page rendering is unavailable until the file is restored.
+ */
+export function fileIsMissing(m: { kind: string; file_name: string | null }): boolean {
+  return session.cloud && m.kind === 'pdf' && !(m.file_name && m.file_name.startsWith('files/'));
+}
+
+/** Re-attach the original PDF to an existing source (see fileIsMissing). */
+export async function restoreOriginalFile(id: number, file: File) {
+  const form = new FormData();
+  form.append('files', file);
+  return api<{ ok: boolean }>(`/materials/${id}/restore`, { method: 'POST', body: form });
+}
+
+/** Open the OS file picker; resolves null when cancelled. */
+export function pickFile(accept: string): Promise<File | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = accept;
+    input.onchange = () => resolve(input.files?.[0] ?? null);
+    input.click();
+  });
 }
