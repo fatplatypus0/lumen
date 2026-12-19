@@ -15,11 +15,12 @@ export const setupProblems: string[] = [];
 if (ON_VERCEL) {
   if (!CLOUD_DB)
     setupProblems.push(
-      'TURSO_DATABASE_URL is not set, so decks are only kept in temporary memory and will disappear. Add the Turso variables in Vercel → Settings → Environment Variables, then redeploy.',
+      'Your decks are only saved temporarily and will disappear when the server restarts. Set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN in your hosting settings, then redeploy (see DEPLOY.md).',
     );
-  else if (!process.env.TURSO_AUTH_TOKEN) setupProblems.push('TURSO_AUTH_TOKEN is not set. Lumen cannot reach your Turso database without it.');
+  else if (!process.env.TURSO_AUTH_TOKEN)
+    setupProblems.push('TURSO_AUTH_TOKEN is not set — Lumen can’t reach your database without it. Add it in your hosting settings, then redeploy (see DEPLOY.md).');
   if (!CLOUD_FILES)
     setupProblems.push(
-      'No Vercel Blob store is connected, so uploaded PDFs will disappear. In your Vercel project open Storage, create a Blob store (or open the existing one), connect it to this project, then redeploy.',
+      'Uploaded files aren’t connected to permanent storage, so PDFs will disappear when the server restarts. Connect file storage in your hosting settings, then redeploy (see DEPLOY.md).',
     );
 }

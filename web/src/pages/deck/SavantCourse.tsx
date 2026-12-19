@@ -140,7 +140,7 @@ function StepView({ step, ctx, view }: { step: SavantStep; ctx: Ctx; view: Savan
       return (
         <Center title={step.ai ? 'The AI couldn’t read this chapter.' : 'Savant couldn’t build this chapter.'}>
           <span className="text-bad">{step.message}</span>
-          {step.ai && <span className="mt-2 block">Nothing was made with the offline generator. Savant only uses your AI provider.</span>}
+          {step.ai && <span className="mt-2 block">Nothing was made offline. Savant only uses your AI provider.</span>}
           <div className="mt-6 flex flex-wrap justify-center gap-2">
             {step.ai && (
               <Button variant="primary" loading={ctx.busy} onClick={() => ctx.act('retry-outline')}>
@@ -178,7 +178,7 @@ function StepView({ step, ctx, view }: { step: SavantStep; ctx: Ctx; view: Savan
           <div className="panel px-6 py-8">
             <div className="font-serif text-[20px]">{step.ai ? 'The AI couldn’t write this lesson.' : 'This subtopic couldn’t be prepared.'}</div>
             <p className="mt-2 text-[13.5px] text-bad">{step.message}</p>
-            {step.ai && <p className="mt-2 text-[13px] text-muted">Savant didn’t switch to the offline generator, so you won’t get a low-quality lesson without knowing it.</p>}
+            {step.ai && <p className="mt-2 text-[13px] text-muted">Savant needs an AI provider for this step, so you won’t get a lower-quality lesson without knowing it.</p>}
             <div className="mt-5 flex flex-wrap gap-2">
               <Button variant="primary" loading={ctx.busy} onClick={() => ctx.act('retry-prep')}>
                 <RotateCcw className="size-3.5" /> Try again

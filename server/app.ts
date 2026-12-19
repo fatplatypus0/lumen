@@ -187,14 +187,14 @@ const MAX_UPLOAD = 200 * 1024 * 1024;
 app.post(
   '/api/blob/upload',
   h(async (req) => {
-    if (!CLOUD_FILES) throw new HttpError(400, 'Cloud storage is not configured.');
+    if (!CLOUD_FILES) throw new HttpError(400, 'File storage isn’t set up for this copy of Lumen.');
     return handleUploadPresigned({
       body: req.body as HandleUploadPresignedBody,
       request: req,
       // only used to verify upload-completed webhooks, which Lumen doesn't ask for
       webhookPublicKey: process.env.BLOB_WEBHOOK_PUBLIC_KEY || 'unused',
       getSignedToken: async (pathname) => {
-        if (!CLOUD_KEY.test(pathname)) throw new HttpError(400, 'Bad upload name.');
+        if (!CLOUD_KEY.test(pathname)) throw new HttpError(400, 'That upload is invalid.');
         const validUntil = Date.now() + 60 * 60_000;
         const token = await issueSignedToken({ pathname, operations: ['put'], maximumSizeInBytes: MAX_UPLOAD, validUntil });
         return { token, urlOptions: { maximumSizeInBytes: MAX_UPLOAD, addRandomSuffix: false, allowOverwrite: false, validUntil } };
@@ -205,7 +205,7 @@ app.post(
 app.get(
   '/api/blob/access',
   h(async () => {
-    if (!CLOUD_FILES) throw new HttpError(400, 'Cloud storage is not configured.');
+    if (!CLOUD_FILES) throw new HttpError(400, 'File storage isn’t set up for this copy of Lumen.');
     return { access: await blobAccess() };
   }),
 );
@@ -268,7 +268,7 @@ app.get(
 
 // ---------------------------------------------------------------- backup & restore (one .lumen file)
 // Only where the data lives on a resettable local disk; the cloud database keeps everything itself.
-app.use('/api/backup', (_req, _res, next) => (LOCAL_STORAGE ? next() : next(new HttpError(404, 'Backups are not needed here: your data is saved in the cloud database.'))));
+app.use('/api/backup', (_req, _res, next) => (LOCAL_STORAGE ? next() : next(new HttpError(404, 'Backups aren’t needed here — your data is already saved online.'))));
 app.get(
   '/api/backup/status',
   h(() => backupStatus()),
@@ -336,7 +336,7 @@ app.put(
   '/api/settings',
   h((req) => {
     const list = (req.body ?? {}).providers;
-    if (!Array.isArray(list)) throw new HttpError(400, 'providers must be a list');
+    if (!Array.isArray(list)) throw new HttpError(400, 'The providers list is invalid.');
     if (list.length > MAX_PROVIDERS) throw new HttpError(400, `You can add up to ${MAX_PROVIDERS} providers.`);
     const old = new Map(savedProviders().map((p) => [p.id, p]));
     const next: Provider[] = list.map((raw: Record<string, unknown>, i: number) => {
@@ -455,11 +455,11 @@ async function incomingFiles(req: Request): Promise<{ name: string; bytes: Buffe
     try {
       list = JSON.parse(req.body.blobs);
     } catch {
-      throw new HttpError(400, 'Bad upload list.');
+      throw new HttpError(400, 'That upload is invalid.');
     }
     for (const b of list) {
       const key = String(b.key ?? '');
-      if (!CLOUD_FILES || !CLOUD_KEY.test(key)) throw new HttpError(400, 'Bad upload reference.');
+      if (!CLOUD_FILES || !CLOUD_KEY.test(key)) throw new HttpError(400, 'That upload is invalid.');
       out.push({ name: String(b.name ?? 'file').slice(0, 200), bytes: await readFileBytes(key), key });
     }
   }
@@ -620,7 +620,7 @@ app.patch(
     if (exam_date !== undefined) {
       if (!exam_date) exam = null;
       else if (typeof exam_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(exam_date) && !Number.isNaN(Date.parse(exam_date))) exam = exam_date;
-      else throw new HttpError(400, 'exam_date must be a YYYY-MM-DD date.');
+      else throw new HttpError(400, 'Exam date must be in year-month-day format (for example 2026-12-25).');
     }
     db.prepare('UPDATE decks SET title = ?, emoji = ?, exam_date = ? WHERE id = ?').run(
       typeof title === 'string' && title.trim() ? title.trim().slice(0, 300) : d.title,
@@ -795,7 +795,7 @@ app.post(
   '/api/questions/:id/submit',
   h(async (req) => {
     const b = req.body ?? {};
-    if (!['answer', 'skip', 'giveup'].includes(b.action)) throw new HttpError(400, 'Bad action');
+    if (!['answer', 'skip', 'giveup'].includes(b.action)) throw new HttpError(400, 'Unknown action.');
     return submitAnswer(idParam(req), { action: b.action, response: b.response, timeMs: int(b.timeMs) || undefined });
   }),
 );
@@ -928,7 +928,7 @@ app.put(
   '/api/docs/:id',
   h((req) => {
     const content = req.body?.content;
-    if (typeof content !== 'string') throw new HttpError(400, 'content required');
+    if (typeof content !== 'string') throw new HttpError(400, 'Content is required.');
     db.prepare('UPDATE docs SET content = ? WHERE id = ?').run(content, idParam(req));
     return db.prepare('SELECT * FROM docs WHERE id = ?').get(idParam(req));
   }),

@@ -8,7 +8,7 @@ import { UploadList, appendUploads, useUploads } from '../../components/UploadLi
 import { useDeck } from './DeckLayout';
 
 export function StatusText({ m }: { m: Material }) {
-  if (m.status === 'ready') return <span className="text-ink-2">Ready{m.generator === 'offline' ? ' · offline' : ''}</span>;
+  if (m.status === 'ready') return <span className="text-ink-2">Ready</span>;
   if (m.status === 'stored') return <span className="text-muted">Kept, not studied</span>;
   if (m.status === 'error') return <span className="text-bad">Failed</span>;
   return (

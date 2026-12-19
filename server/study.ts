@@ -394,7 +394,7 @@ const MAX_BACKDATE_MS = 14 * 86400000;
 export function reviewCard(cardId: number, rating: number, reviewedAt?: string) {
   const c = db.prepare('SELECT * FROM cards WHERE id = ?').get(cardId) as CardRow | undefined;
   if (!c) throw new HttpError(404, 'Card not found');
-  if (![1, 2, 3, 4].includes(rating)) throw new HttpError(400, 'Rating must be 1-4');
+  if (![1, 2, 3, 4].includes(rating)) throw new HttpError(400, 'Rating must be between 1 and 4.');
   let when = new Date();
   if (reviewedAt) {
     const t = new Date(reviewedAt);

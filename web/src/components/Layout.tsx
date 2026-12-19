@@ -251,8 +251,8 @@ function SidebarContent({
             className={`flex items-center gap-2.5 px-2.5 py-1.5 text-[11.5px] text-faint ${collapsed ? 'justify-center px-0' : ''}`}
             title={
               settings.ai
-                ? `AI: ${settings.llm_model}${settings.providers.filter((p) => p.usable).length > 1 ? ` (+${settings.providers.filter((p) => p.usable).length - 1} fallback)` : ''}`
-                : 'Offline generator — add an AI provider in Settings'
+                ? `AI: ${settings.llm_model}${settings.providers.filter((p) => p.usable).length > 1 ? ` (+${settings.providers.filter((p) => p.usable).length - 1} more)` : ''}`
+                : 'Working offline — add AI in Settings'
             }
           >
             <span className={`size-1.5 shrink-0 rounded-full ${settings.ai ? 'bg-good' : 'bg-faint'}`} />

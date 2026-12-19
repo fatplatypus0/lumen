@@ -74,7 +74,7 @@ export function OfflineNote({ ctx }: { ctx: Ctx }) {
   if (!ctx.offline) return null;
   return (
     <p className="mt-6 text-[12px] text-faint">
-      Made with the offline generator (no AI provider was available).{' '}
+      Made without AI (no provider was available).{' '}
       <Link to={paths.settings()} className="underline hover:text-ink">
         Add an AI provider
       </Link>{' '}
