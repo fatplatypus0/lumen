@@ -1,10 +1,10 @@
 import { Rich } from '../../components/Rich';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { X, CircleCheck, Crosshair, FileQuestion, SlidersHorizontal, Zap } from 'lucide-react';
+import { X, CircleCheck, Crosshair, EyeOff, FileQuestion, Flame, RotateCcw, SlidersHorizontal, Sparkles, Zap, type LucideIcon } from 'lucide-react';
 import { api, isBusy, pct, type Question, type Response, type Reveal } from '../../api';
 import { paths } from '../../paths';
-import { Button, Empty, Indeterminate, Loading, Segmented, Select, btn, useToast, askText } from '../../components/ui';
+import { Button, Empty, Indeterminate, Loading, Select, btn, useToast, askText } from '../../components/ui';
 import { QuestionView, isAnswered } from '../../components/QuestionView';
 import { useDeck, useScopeOptions } from './DeckLayout';
 import { useCountUp } from '../../motion';
@@ -180,58 +180,76 @@ export default function Practice() {
   // The "Exam day" mode only surfaces when the exam is actually close (or it's already active).
   const examDays = deck.exam_date ? Math.ceil((new Date(deck.exam_date + 'T23:59:59').getTime() - Date.now()) / 86400000) : null;
   const examSoon = examDays !== null && examDays >= 0 && examDays <= 3;
+  const MODES: { value: Mode; label: string; icon: LucideIcon }[] = [
+    { value: 'all', label: 'Adaptive', icon: Sparkles },
+    { value: 'new', label: 'Unseen', icon: EyeOff },
+    { value: 'mistakes', label: 'Mistakes', icon: RotateCcw },
+    { value: 'weak', label: 'Weak spots', icon: Crosshair },
+    ...(examSoon || mode === 'cram' ? [{ value: 'cram' as const, label: 'Exam day', icon: Zap }] : []),
+  ];
 
   return (
     <div>
       {/* controls: mode + session stats up front; source/difficulty filters fold away */}
       <div className="border-b border-line bg-surface/60">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2.5 px-5 py-2 md:px-8">
-          <Segmented
-            size="sm"
-            value={mode}
-            onChange={setMode}
-            options={[
-              { value: 'all', label: 'Adaptive' },
-              { value: 'new', label: 'Unseen' },
-              { value: 'mistakes', label: 'Mistakes' },
-              { value: 'weak', label: 'Weak spots' },
-              ...(examSoon || mode === 'cram' ? [{ value: 'cram' as const, label: 'Exam day' }] : []),
-            ]}
-          />
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-2 gap-y-2 px-5 py-2.5 md:px-8">
+          {/* modes: quiet icon chips; the active one is filled */}
+          <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Practice mode">
+            {MODES.map((m) => {
+              const Icon = m.icon;
+              const active = mode === m.value;
+              return (
+                <button
+                  key={m.value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setMode(m.value)}
+                  className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium transition ${active ? 'bg-ink text-on-ink shadow-xs' : 'text-muted hover:bg-sunk hover:text-ink'}`}
+                >
+                  <Icon className="size-3.5" strokeWidth={2} />
+                  {m.label}
+                </button>
+              );
+            })}
+          </div>
           <button
             type="button"
             onClick={() => setShowFilters((f) => !f)}
             aria-expanded={showFilters}
-            className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium transition ${showFilters || filtersActive ? 'bg-sunk text-ink' : 'text-muted hover:bg-sunk hover:text-ink'}`}
+            className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium transition ${showFilters || filtersActive ? 'bg-sunk text-ink' : 'text-muted hover:bg-sunk hover:text-ink'}`}
           >
             <SlidersHorizontal className="size-3.5" strokeWidth={1.75} />
             Filters
             {filtersActive && <span aria-hidden className="size-1.5 rounded-full bg-mark-strong" />}
           </button>
           {concept && (
-            <span className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-mark pl-2.5 pr-1.5 text-[12.5px] font-medium">
+            <span className="inline-flex h-8 items-center gap-1.5 rounded-full bg-mark pl-3 pr-1.5 text-[12.5px] font-medium">
               Focus: <Rich text={concept.name} />
-              <button onClick={() => setParam('concept', 0)} className="rounded p-0.5 hover:bg-mark-strong" aria-label="Clear focus">
+              <button onClick={() => setParam('concept', 0)} className="rounded-full p-0.5 hover:bg-mark-strong" aria-label="Clear focus">
                 <X className="size-3.5" />
               </button>
             </span>
           )}
-          <div className="num ml-auto flex items-center gap-4 text-[12.5px] text-muted">
-            <span>
-              <span className="text-ink">{session.answered}</span> answered
-            </span>
-            <span>
-              <span className="text-ink">{session.answered ? pct(session.correct / session.answered) : '—'}</span> correct
-            </span>
+          {/* session stats as a glanceable visual: accuracy ring + stacked counts */}
+          <div className="ml-auto flex items-center gap-3">
+            <AccuracyRing value={session.answered ? Math.round((session.correct / session.answered) * 100) : null} />
+            <div className="leading-tight">
+              <div className="num text-[13px] font-semibold text-ink">{session.answered ? pct(session.correct / session.answered) : '—'} correct</div>
+              <div className="num text-[11.5px] text-muted">{session.answered} answered</div>
+            </div>
             {session.streak >= 2 && (
-              <span>
-                <span className="text-ink">{session.streak}</span> in a row
+              <span className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-mark-strong" title={`${session.streak} in a row`}>
+                <Flame className="size-4" strokeWidth={2} />
+                {session.streak}
               </span>
             )}
             {session.answered > 0 && !summary && (
-              <button type="button" onClick={() => setSummary(true)} className="font-medium text-muted underline decoration-line underline-offset-2 hover:text-ink">
-                End session
-              </button>
+              <>
+                <span aria-hidden className="h-6 w-px bg-line" />
+                <button type="button" onClick={() => setSummary(true)} className="flex h-8 items-center rounded-full px-3 text-[12.5px] font-medium text-muted transition hover:bg-sunk hover:text-ink">
+                  End session
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -265,7 +283,7 @@ export default function Practice() {
           </div>
         )}
         {pool && pool.total > 0 && (
-          <div className="h-0.5 w-full bg-sunk" title={`${seen} of ${pool.total} questions seen`}>
+          <div className="h-1.5 w-full bg-sunk" title={`${seen} of ${pool.total} questions seen`}>
             <div className="h-full bg-mark-strong transition-[width] duration-500" style={{ width: `${(seen / pool.total) * 100}%` }} />
           </div>
         )}
@@ -389,6 +407,30 @@ export default function Practice() {
         )}
       </div>
     </div>
+  );
+}
+
+/** Session accuracy as a small ring — a glance, not a sentence. */
+function AccuracyRing({ value }: { value: number | null }) {
+  const r = 13;
+  const c = 2 * Math.PI * r;
+  return (
+    <span className="inline-flex size-9 shrink-0 items-center justify-center" role="img" aria-label={value === null ? 'No answers yet this session' : `${value}% correct this session`}>
+      <svg viewBox="0 0 32 32" className="size-9 -rotate-90" aria-hidden>
+        <circle cx="16" cy="16" r={r} fill="none" strokeWidth="3.5" className="stroke-line" />
+        <circle
+          cx="16"
+          cy="16"
+          r={r}
+          fill="none"
+          strokeWidth="3.5"
+          strokeLinecap="round"
+          strokeDasharray={String(c)}
+          strokeDashoffset={value === null ? c : c - (value / 100) * c}
+          className="stroke-mark-strong transition-[stroke-dashoffset] duration-500"
+        />
+      </svg>
+    </span>
   );
 }
 
