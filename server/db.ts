@@ -173,6 +173,8 @@ CREATE TABLE IF NOT EXISTS walk_progress (
   explained INTEGER NOT NULL DEFAULT 0,
   proved_at TEXT,       -- last time this page reached verified
   last_attempt_at TEXT, -- last scored question attempt in a walk run
+  next_recheck_at TEXT, -- when this page's proof expires and a fresh closed-book run is due
+  proof_passes INTEGER NOT NULL DEFAULT 0, -- honest verified finishes; drives the recheck interval ladder
   run_id TEXT,          -- active partial run (cleared when the run finishes)
   run_state TEXT,       -- JSON snapshot of the active partial run
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -468,6 +470,14 @@ END;
       addColumn('cards', 'attribution_confidence', 'REAL');
       addColumn('concepts', 'attribution', 'TEXT');
       addColumn('concepts', 'attribution_confidence', 'REAL');
+    },
+  },
+  {
+    id: 9,
+    name: 'walkthrough spaced rechecks: next_recheck_at + proof_passes',
+    up: () => {
+      addColumn('walk_progress', 'next_recheck_at', 'TEXT');
+      addColumn('walk_progress', 'proof_passes', 'INTEGER NOT NULL DEFAULT 0');
     },
   },
 ];

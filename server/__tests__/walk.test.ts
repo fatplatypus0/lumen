@@ -14,6 +14,8 @@ import {
   saveWalkProgress,
   submitAnswer,
   walkRunContext,
+  WALK_RECHECK_LADDER_DAYS,
+  WALK_SHAKY_RECHECK_DAYS,
 } from '../study.ts';
 
 let deckId: number;
@@ -317,5 +319,95 @@ describe('batch 4: closed-book runs (recall snapshot + abandon)', () => {
     expect(() => abandonWalkPage(deckId, matId, 2, 'b4-other')).toThrow(/newer run/);
     const w = getWalkthrough(deckId, matId)!;
     expect(w.pages[1].run_state?.runId).toBe('b4-real');
+  });
+});
+
+describe('batch 5: spaced rechecks (proof expiry ladder)', () => {
+  let page2Ids: number[] = [];
+  const DAY = 86_400_000;
+
+  const insAttempt = (qid: number, correct: number, runId: string) =>
+    db
+      .prepare('INSERT INTO attempts(question_id, deck_id, context, action, correct, score, response, time_ms, delta) VALUES (?,?,?,?,?,?,?,?,?)')
+      .run(qid, deckId, walkRunContext(matId, 2, runId), 'answer', correct, correct, '{}', 10, null);
+
+  const finishRun = (runId: string, corrects: boolean[]) => {
+    page2Ids.forEach((qid, i) => insAttempt(qid, corrects[i] ? 1 : 0, runId));
+    return finishWalkPage(deckId, matId, 2, runId).page;
+  };
+
+  const passesInDb = () => (db.prepare('SELECT proof_passes FROM walk_progress WHERE material_id = ? AND page_no = 2').get(matId) as { proof_passes: number }).proof_passes;
+  const approxDaysFromNow = (iso: string | null, days: number) => {
+    expect(iso).not.toBeNull();
+    expect(Math.abs(Date.parse(iso!) - (Date.now() + days * DAY))).toBeLessThan(10_000);
+  };
+
+  beforeAll(() => {
+    page2Ids = (db.prepare('SELECT id FROM questions WHERE material_id = ? AND source_page = 2 ORDER BY id').all(matId) as { id: number }[]).map((r) => r.id);
+    expect(page2Ids).toHaveLength(2);
+  });
+
+  beforeEach(() => {
+    db.prepare('DELETE FROM walk_progress WHERE material_id = ?').run(matId);
+    db.prepare('DELETE FROM attempts WHERE deck_id = ?').run(deckId);
+  });
+
+  it('uses a widening ladder: 3d, then 7d', () => {
+    expect(WALK_RECHECK_LADDER_DAYS).toEqual([3, 7, 14, 30]);
+    const first = finishRun('b5-run-1', [true, true]);
+    expect(first).toMatchObject({ state: 'verified', proof_fresh: true, complete: true });
+    approxDaysFromNow(first.next_recheck_at, 3);
+    expect(passesInDb()).toBe(1);
+
+    const second = finishRun('b5-run-2', [true, true]);
+    approxDaysFromNow(second.next_recheck_at, 7);
+    expect(passesInDb()).toBe(2);
+  });
+
+  it('shaky finishes come back tomorrow and do not widen the ladder', () => {
+    const shaky = finishRun('b5-shaky', [true, false]);
+    expect(shaky.state).toBe('shaky');
+    approxDaysFromNow(shaky.next_recheck_at, WALK_SHAKY_RECHECK_DAYS);
+    expect(passesInDb()).toBe(0);
+
+    const verified = finishRun('b5-after-shaky', [true, true]);
+    approxDaysFromNow(verified.next_recheck_at, 3);
+    expect(passesInDb()).toBe(1);
+  });
+
+  it('an expired proof stops counting complete and surfaces in the hub as due', () => {
+    finishRun('b5-expire', [true, true]);
+    saveWalkProgress(matId, 1, 'verified', 2, 2); // legacy-style row: no recheck date counts as fresh
+    db.prepare("UPDATE walk_progress SET next_recheck_at = '2000-01-01T00:00:00.000Z' WHERE material_id = ? AND page_no = 2").run(matId);
+
+    const w = getWalkthrough(deckId, matId)!;
+    const p2 = w.pages.find((p) => p.page === 2)!;
+    expect(p2).toMatchObject({ state: 'verified', proof_fresh: false, complete: false });
+    expect(w.pages.find((p) => p.page === 1)).toMatchObject({ proof_fresh: true, complete: true });
+
+    const hub = listWalkthroughs(deckId)[0];
+    expect(hub.recheckDue).toBe(1);
+    expect(hub.verified).toBe(2);
+    expect(hub.completePages).toBe(1); // only page 1; page 3 unread, page 2 overdue
+    expect(hub.complete).toBe(false);
+    expect(hub.currentPage).toBe(2);
+  });
+
+  it('abandoning an overdue recheck keeps the page due (date untouched)', () => {
+    finishRun('b5-due', [true, true]);
+    db.prepare("UPDATE walk_progress SET next_recheck_at = '2000-01-01T00:00:00.000Z' WHERE material_id = ? AND page_no = 2").run(matId);
+    saveWalkPartial(deckId, matId, 2, {
+      runId: 'b5-peek',
+      page: 2,
+      questionIds: page2Ids,
+      idx: 0,
+      response: null,
+      reveal: null,
+      correctIds: [],
+      wrongIds: [],
+    });
+    const res = abandonWalkPage(deckId, matId, 2, 'b5-peek');
+    expect(res.page).toMatchObject({ state: 'verified', proof_fresh: false, complete: false });
+    expect(res.page.next_recheck_at).toBe('2000-01-01T00:00:00.000Z');
   });
 });

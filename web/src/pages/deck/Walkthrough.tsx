@@ -40,6 +40,8 @@ interface WalkPage {
   explained: number;
   proved_at: string | null;
   last_attempt_at: string | null;
+  next_recheck_at: string | null;
+  proof_fresh: boolean;
   text_chars: number;
   target_questions: number;
   coverage: 'covered' | 'few' | 'none' | 'low_text';
@@ -57,12 +59,14 @@ interface WalkData {
 type Phase = 'predict' | 'read' | 'prove' | 'done';
 
 const STATE_LABEL: Record<WalkState, string> = { visited: 'read, not proven yet', verified: 'verified', shaky: 'shaky — revisit advised' };
-const pageComplete = (p: WalkPage) => p.complete ?? (p.read_only ? p.state === 'visited' || p.state === 'verified' : p.state === 'verified');
+const pageComplete = (p: WalkPage) => p.complete ?? (p.read_only ? p.state === 'visited' || p.state === 'verified' : p.state === 'verified' && p.proof_fresh !== false);
 const pageNeedsQuestions = (p: WalkPage) => p.coverage === 'none' || p.coverage === 'few';
 const pageStateLabel = (p: WalkPage) => {
   if (p.run_state) return `questions in progress — ${p.run_state.correctIds.length + p.run_state.wrongIds.length} of ${p.questions} answered`;
   if (p.coverage === 'low_text') return p.state ? 'read — complete (almost no readable text on this page)' : 'not visited yet (almost no readable text on this page)';
   if (p.read_only) return p.state ? `read — complete (${p.questions} of ${p.target_questions} questions, needs more)` : `not visited yet — needs questions (${p.questions} of ${p.target_questions})`;
+  if (p.state === 'verified' && p.proof_fresh === false) return 'verified earlier — recheck due';
+  if (p.state === 'verified' && p.next_recheck_at) return `verified — next recheck ${dateLabel(p.next_recheck_at)}`;
   const base = p.state ? STATE_LABEL[p.state] : 'not visited yet';
   return p.coverage === 'few' ? `${base} — needs more questions (${p.questions} of ${p.target_questions})` : base;
 };
@@ -176,7 +180,8 @@ export default function Walkthrough() {
     (p: WalkPage | undefined): Phase => {
       if (!p) return 'read';
       if (p.run_state) return 'read'; // offer Continue questions rather than forcing the run open
-      if (p.state === 'verified' || p.state === 'shaky') return 'done';
+      if (p.state === 'shaky') return 'done';
+      if (p.state === 'verified') return p.proof_fresh !== false ? 'done' : 'read'; // an expired proof reopens as a recheck, not a trophy page
       if (p.questions > 0 && p.state === null && !predictedSet().has(p.page)) return 'predict';
       return 'read';
     },
@@ -672,6 +677,9 @@ export default function Walkthrough() {
                 <div className={`h-full rounded-full ${meterColor(pct)}`} style={{ width: `${pct}%` }} />
               </div>
               {cur.proved_at && <p className="mt-2 text-[12.5px] text-faint">Proved {dateLabel(cur.proved_at)}</p>}
+              {cur.state === 'verified' && cur.next_recheck_at && (
+                <p className="mt-1 text-[12.5px] text-faint">Next recheck due {dateLabel(cur.next_recheck_at)} — passing it keeps the tick and pushes the date out</p>
+              )}
             </>
           ) : (
             <p className="mt-2 font-serif text-[22px] leading-tight">Read — this page has no questions, so reading completes it.</p>
@@ -719,21 +727,24 @@ export default function Walkthrough() {
     }
 
     // read phase
+    const recheckDueHere = cur.state === 'verified' && cur.proof_fresh === false;
     const checkedHere = cur.run_state ? cur.run_state.correctIds.length + cur.run_state.wrongIds.length : 0;
     const missingCount = pages.filter(pageNeedsQuestions).length;
     return (
       <div className="rise">
         <h2 className="font-serif text-[24px] font-[450] leading-tight">
-          {cur.run_state ? 'Pick up where you left off' : curQuestions.length > 0 ? 'Read the page, then prove it' : 'Just this page to read'}
+          {cur.run_state ? 'Pick up where you left off' : recheckDueHere ? 'Time to recheck this page' : curQuestions.length > 0 ? 'Read the page, then prove it' : 'Just this page to read'}
         </h2>
         <p className="mt-2 max-w-md text-[14px] leading-relaxed text-ink-2">
           {cur.run_state
             ? `You answered ${checkedHere} of ${curQuestions.length} questions on this page. Continue the same run, or reread first.`
-            : curQuestions.length > 0
-              ? `${curQuestions.length} question${curQuestions.length === 1 ? '' : 's'} waiting on the right. The tick for this page only turns green when you can answer them — reading alone leaves it pale. The page closes while you answer, so the answers have to come from memory.`
-              : cur.coverage === 'low_text'
-                ? 'This page has almost no readable text, so questions cannot be made from it yet. Reading still counts — marking it read completes this page.'
-                : 'No questions were made from this page yet. Reading still counts — marking it read completes this page for now.'}
+            : recheckDueHere
+              ? `You proved this page${cur.proved_at ? ` on ${dateLabel(cur.proved_at)}` : ''}. Memory fades with time, so its tick now needs a fresh closed-book run to stay green — you can skim the page first if you like.`
+              : curQuestions.length > 0
+                ? `${curQuestions.length} question${curQuestions.length === 1 ? '' : 's'} waiting on the right. The tick for this page only turns green when you can answer them — reading alone leaves it pale. The page closes while you answer, so the answers have to come from memory.`
+                : cur.coverage === 'low_text'
+                  ? 'This page has almost no readable text, so questions cannot be made from it yet. Reading still counts — marking it read completes this page.'
+                  : 'No questions were made from this page yet. Reading still counts — marking it read completes this page for now.'}
         </p>
         {pageNeedsQuestions(cur) && cur.coverage !== 'low_text' && (
           <div className="mt-4 rounded-xl border border-line bg-surface px-4 py-3.5">
@@ -763,7 +774,7 @@ export default function Walkthrough() {
               setPhase('prove');
             }}
           >
-            {cur.run_state ? 'Continue questions' : 'Start questions'}
+            {cur.run_state ? 'Continue questions' : recheckDueHere ? 'Recheck this page' : 'Start questions'}
           </Button>
         ) : (
           <Button
@@ -870,15 +881,17 @@ export default function Walkthrough() {
                 aria-label={`Page ${p.page}, ${pageStateLabel(p)}`}
                 aria-current={i === current || undefined}
                 className={`flex-1 rounded-full transition-all duration-300 ${i === current ? 'h-2.5 opacity-100' : 'h-1.5 opacity-60 hover:opacity-100'} ${
-                  p.state === 'verified' && !p.read_only
+                  p.state === 'verified' && !p.read_only && p.proof_fresh !== false
                     ? 'bg-good'
-                    : pageComplete(p)
-                      ? 'bg-good/50'
-                      : p.state === 'shaky'
-                        ? 'bg-bad'
-                        : p.run_state || p.state === 'visited'
-                          ? 'bg-mark-strong'
-                          : 'bg-line'
+                    : p.state === 'verified' && !p.read_only
+                      ? 'bg-mark-strong'
+                      : pageComplete(p)
+                        ? 'bg-good/50'
+                        : p.state === 'shaky'
+                          ? 'bg-bad'
+                          : p.run_state || p.state === 'visited'
+                            ? 'bg-mark-strong'
+                            : 'bg-line'
                 }`}
               />
             ))}
