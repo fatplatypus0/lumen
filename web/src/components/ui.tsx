@@ -359,6 +359,7 @@ function AskHost() {
           {cur.input && (
             <input
               autoFocus
+              aria-label={cur.title}
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder={cur.input.placeholder}

@@ -130,6 +130,7 @@ export function QuestionView({
         <div className="mt-5">
           <textarea
             className={`input min-h-28 font-serif text-[17px] ${reveal ? (reveal.correct ? '!border-good/50 !bg-good-bg' : '!border-bad/40 !bg-bad-bg') : ''}`}
+            aria-label="Your answer"
             placeholder="Type your answer"
             disabled={locked}
             value={typeof response?.answer === 'string' ? response.answer : ''}
@@ -203,8 +204,8 @@ export function Feedback({ reveal, deckId, onOverride, animate = false }: { reve
   const meterColor = masteryPct >= 70 ? 'bg-good' : masteryPct >= 40 ? 'bg-mark-strong' : 'bg-bad';
   return (
     <div className="rise mt-6 border-t border-line pt-5">
-      {/* verdict as a badge you see before you read */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+      {/* verdict as a badge you see before you read; role=status announces it on reveal */}
+      <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <span aria-hidden className={`flex size-8 shrink-0 items-center justify-center rounded-full ${reveal.correct ? 'bg-good text-on-ink' : 'bg-bad text-on-ink'}`}>
           {reveal.correct ? <Check className={`size-4 ${animate ? 'draw-check' : ''}`} strokeWidth={2.75} /> : <X className="size-4" strokeWidth={2.75} />}
         </span>
