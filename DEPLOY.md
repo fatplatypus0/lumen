@@ -15,6 +15,8 @@ You'll need about 20 minutes and:
 
 ## While Vercel is paused: free test hosting on Render
 
+> **Full step-by-step guide: [`RENDER.md`](RENDER.md)** — Turso setup, env vars, what's saved where, troubleshooting. The summary below is the short version.
+
 If your Vercel team is paused (e.g. the Hobby fair-use Edge Requests pause), you can test Lumen on **Render's free web service** in about five minutes. The repo root has a `render.yaml` Blueprint, so Render does the setup for you:
 
 1. Create a free account at <https://render.com> (sign in with GitHub).
