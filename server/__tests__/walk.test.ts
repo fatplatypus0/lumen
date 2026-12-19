@@ -1,7 +1,8 @@
 /** Walkthrough data: page grouping and progress persistence (server/study.ts). */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '../db.ts';
 import {
+  abandonWalkPage,
   finishWalkPage,
   generateWalkPageQuestions,
   getWalkthrough,
@@ -11,6 +12,7 @@ import {
   resetWalkthrough,
   saveWalkPartial,
   saveWalkProgress,
+  submitAnswer,
   walkRunContext,
 } from '../study.ts';
 
@@ -233,5 +235,87 @@ describe('batch 2: per-page coverage and backfill', () => {
     expect(page2qs.length).toBe(res.page.questions);
     const hub = listWalkthroughs(deck2)[0];
     expect(hub.needsQuestions).toBe(1); // only the "few" page remains
+  });
+});
+
+describe('batch 4: closed-book runs (recall snapshot + abandon)', () => {
+  let page2Ids: number[] = [];
+
+  const insAttempt = (qid: number, correct: number, runId: string) =>
+    db
+      .prepare('INSERT INTO attempts(question_id, deck_id, context, action, correct, score, response, time_ms, delta) VALUES (?,?,?,?,?,?,?,?,?)')
+      .run(qid, deckId, walkRunContext(matId, 2, runId), 'answer', correct, correct, '{}', 10, null);
+
+  const attemptsForRun = (runId: string) => (db.prepare('SELECT COUNT(*) AS n FROM attempts WHERE deck_id = ? AND context = ?').get(deckId, walkRunContext(matId, 2, runId)) as { n: number }).n;
+
+  const plainSnapshot = (runId: string) => ({ runId, page: 2, questionIds: page2Ids, idx: 0, response: null, reveal: null, correctIds: [], wrongIds: [] });
+
+  beforeAll(() => {
+    page2Ids = (db.prepare('SELECT id FROM questions WHERE material_id = ? AND source_page = 2 ORDER BY id').all(matId) as { id: number }[]).map((r) => r.id);
+    expect(page2Ids).toHaveLength(2);
+  });
+
+  beforeEach(() => {
+    db.prepare('DELETE FROM walk_progress WHERE material_id = ?').run(matId);
+    db.prepare('DELETE FROM attempts WHERE deck_id = ?').run(deckId);
+  });
+
+  it('round-trips the from-memory recall text and its done flag', () => {
+    const saved = saveWalkPartial(deckId, matId, 2, { ...plainSnapshot('b4-recall'), recall: 'the mitochondria', recallDone: true });
+    expect(saved.page.run_state?.recall).toBe('the mitochondria');
+    expect(saved.page.run_state?.recallDone).toBe(true);
+    const w = getWalkthrough(deckId, matId)!;
+    expect(w.pages[1].run_state?.recall).toBe('the mitochondria');
+  });
+
+  it('defaults recall for snapshots saved before it existed, and rejects oversized recall', () => {
+    const saved = saveWalkPartial(deckId, matId, 2, plainSnapshot('b4-legacy'));
+    expect(saved.page.run_state?.recall).toBeNull();
+    expect(saved.page.run_state?.recallDone).toBe(false);
+    expect(() => saveWalkPartial(deckId, matId, 2, { ...plainSnapshot('b4-huge'), recall: 'x'.repeat(2001), recallDone: true })).toThrow(/could not be read/);
+  });
+
+  it('abandoning a run deletes its attempts and snapshot so it can neither resume nor finish', () => {
+    saveWalkPartial(deckId, matId, 2, plainSnapshot('b4-void'));
+    insAttempt(page2Ids[0], 1, 'b4-void');
+    expect(attemptsForRun('b4-void')).toBe(1);
+
+    const res = abandonWalkPage(deckId, matId, 2, 'b4-void');
+    expect(res.page.run_state).toBeNull();
+    expect(res.page.in_progress).toBe(false);
+    expect(attemptsForRun('b4-void')).toBe(0);
+    expect(() => finishWalkPage(deckId, matId, 2, 'b4-void')).toThrow(/not been saved/);
+  });
+
+  it('abandoning a redo run keeps the page’s earlier verified standing', () => {
+    insAttempt(page2Ids[0], 1, 'b4-keep');
+    insAttempt(page2Ids[1], 1, 'b4-keep');
+    const fin = finishWalkPage(deckId, matId, 2, 'b4-keep');
+    expect(fin.page).toMatchObject({ state: 'verified', complete: true });
+    const provedAt = fin.page.proved_at;
+
+    saveWalkPartial(deckId, matId, 2, plainSnapshot('b4-peek'));
+    insAttempt(page2Ids[0], 1, 'b4-peek');
+    const res = abandonWalkPage(deckId, matId, 2, 'b4-peek');
+    expect(res.page).toMatchObject({ state: 'verified', correct: 2, total: 2 });
+    expect(res.page.proved_at).toBe(provedAt);
+    expect(res.page.run_state).toBeNull();
+  });
+
+  it('records walk-run attempts under the run context, so partial saves line up', async () => {
+    const qid = page2Ids[0]; // tf question, correct answer is true
+    const r = await submitAnswer(qid, { action: 'answer', response: { answer: true }, context: walkRunContext(matId, 2, 'b4-ctx') });
+    expect('correct' in r && r.correct).toBe(true);
+    const row = db.prepare('SELECT context FROM attempts WHERE question_id = ? ORDER BY id DESC LIMIT 1').get(qid) as { context: string };
+    expect(row.context).toBe(walkRunContext(matId, 2, 'b4-ctx'));
+    const saved = saveWalkPartial(deckId, matId, 2, { ...plainSnapshot('b4-ctx'), idx: 1, correctIds: [qid] });
+    expect(saved.page.run_state?.runId).toBe('b4-ctx');
+  });
+
+  it('refuses to abandon a different run than the one in progress', () => {
+    saveWalkPartial(deckId, matId, 2, plainSnapshot('b4-real'));
+    expect(() => abandonWalkPage(deckId, matId, 2, 'b4-other')).toThrow(/newer run/);
+    const w = getWalkthrough(deckId, matId)!;
+    expect(w.pages[1].run_state?.runId).toBe('b4-real');
   });
 });

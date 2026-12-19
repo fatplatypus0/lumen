@@ -713,6 +713,9 @@ export interface WalkRunState {
   reveal: unknown;
   correctIds: number[];
   wrongIds: number[];
+  /** The user's from-memory answer typed before the choices were shown (closed-book recall gate). */
+  recall: string | null;
+  recallDone: boolean;
   updatedAt: string;
 }
 
@@ -791,6 +794,10 @@ function validateWalkRunState(input: unknown, page: number, expectedIds: number[
   if (revealValue !== null && !isPlainRecord(revealValue)) bad('This saved run could not be read.');
   const response = o.response ?? null;
   if (response !== null && !isPlainRecord(response)) bad('This saved run could not be read.');
+  const recallValue = o.recall ?? null;
+  if (recallValue !== null && (typeof recallValue !== 'string' || recallValue.length > 2000)) bad('This saved run could not be read.');
+  const recallDoneValue = o.recallDone ?? false;
+  if (typeof recallDoneValue !== 'boolean') bad('This saved run could not be read.');
   const checkedCount = idx + (revealValue ? 1 : 0);
   const checked = new Set([...correctIdsOk, ...wrongIdsOk]);
   if (checked.size !== checkedCount || expectedIds.slice(0, checkedCount).some((id) => !checked.has(id))) bad('This saved run no longer matches the questions on this page.');
@@ -810,6 +817,8 @@ function validateWalkRunState(input: unknown, page: number, expectedIds: number[
     reveal: revealValue,
     correctIds: correctIdsOk,
     wrongIds: wrongIdsOk,
+    recall: recallValue as string | null,
+    recallDone: recallDoneValue as boolean,
     updatedAt: typeof o.updatedAt === 'string' && o.updatedAt.length <= 40 ? o.updatedAt : walkNowIso(),
   };
 }
@@ -1081,6 +1090,23 @@ export function finishWalkPage(deckId: number, materialId: number, pageNo: numbe
   ).run(materialId, pageNo, state, correct, total, state === 'verified' ? now : null, now, now);
   const row = getWalkProgressRow(materialId, pageNo);
   return { ok: true, page: serializeWalkPage(page.page, total, row, expectedIds, page.text_chars) };
+}
+
+/**
+ * Void an in-progress prove run because the user showed/hid back the page mid-run
+ * (closed-book honesty): the run's recorded attempts are deleted and the saved
+ * snapshot is cleared, so the run can neither be resumed nor finished. Any earlier
+ * standing (a page verified by a previous honest run) is left untouched.
+ */
+export function abandonWalkPage(deckId: number, materialId: number, pageNo: number, runIdRaw: unknown) {
+  const runId = typeof runIdRaw === 'string' ? runIdRaw.trim() : '';
+  if (!runId || runId.length > 128) throw new HttpError(400, 'This run could not be recognised.');
+  const { page, expectedIds } = walkPageOrThrow(deckId, materialId, pageNo);
+  if (page.run_state && page.run_state.runId !== runId) throw new HttpError(409, 'This page already has a newer run in progress.');
+  db.prepare('DELETE FROM attempts WHERE deck_id = ? AND context = ?').run(deckId, walkRunContext(materialId, pageNo, runId));
+  db.prepare('UPDATE walk_progress SET run_id = NULL, run_state = NULL WHERE material_id = ? AND page_no = ?').run(materialId, pageNo);
+  const row = getWalkProgressRow(materialId, pageNo);
+  return { ok: true, page: serializeWalkPage(page.page, expectedIds.length, row, expectedIds, page.text_chars) };
 }
 
 /** Mark a questions-free page read. That completes the page. */

@@ -71,6 +71,7 @@ import {
   finishWalkPage,
   saveWalkPartial,
   markWalkPageRead,
+  abandonWalkPage,
   markWalkExplained,
   resetWalkthrough,
   generateWalkPageQuestions,
@@ -837,7 +838,12 @@ app.post(
   h(async (req) => {
     const b = req.body ?? {};
     if (!['answer', 'skip', 'giveup'].includes(b.action)) throw new HttpError(400, 'Unknown action.');
-    return submitAnswer(idParam(req), { action: b.action, response: b.response, timeMs: int(b.timeMs) || undefined });
+    return submitAnswer(idParam(req), {
+      action: b.action,
+      response: b.response,
+      timeMs: int(b.timeMs) || undefined,
+      context: typeof b.context === 'string' && b.context ? b.context.slice(0, 200) : undefined,
+    });
   }),
 );
 
@@ -898,6 +904,7 @@ app.post(
     if (action === 'partial') return saveWalkPartial(d.id, mid, page, b.snapshot);
     if (action === 'read') return markWalkPageRead(d.id, mid, page);
     if (action === 'explain') return markWalkExplained(d.id, mid, page);
+    if (action === 'abandon') return abandonWalkPage(d.id, mid, page, b.runId);
     // Legacy payload (older open tab): state + client tally. Page is still validated.
     const w = getWalkthrough(d.id, mid);
     if (!w) throw new HttpError(404, 'Source not found');
