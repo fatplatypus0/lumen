@@ -1,5 +1,8 @@
 import { createEmptyCard } from 'ts-fsrs';
 import { db } from './db.ts';
+import { CLOUD_FILES } from './env.ts';
+import { CLOUD_KEY, deleteFile, newFileKey, saveFile } from './files.ts';
+import { HttpError, pdfPageCount } from './pdf.ts';
 import type { GenQuestion, GenResult } from './types.ts';
 
 const tokenSet = (s: string) => new Set(s.toLowerCase().match(/[a-z0-9]+/g) ?? []);
@@ -68,4 +71,35 @@ export function storeGenerated(deckId: number, materialId: number | null, gen: G
 function payloadOf(q: GenQuestion) {
   const { stem, options, answer, answers, accept, explanation, option_explanations } = q;
   return { stem, options, answer, answers, accept, explanation, option_explanations };
+}
+
+/**
+ * Re-attach an original PDF to an existing source whose file was lost (e.g. uploaded
+ * before cloud storage was connected, then wiped with the server disk). Questions,
+ * cards and progress are untouched — only the stored file bytes are replaced.
+ * The replacement must have the same page count as the original upload.
+ * `adoptedKey` lets an already-stored cloud upload be reused as-is (no re-save).
+ */
+export async function restoreMaterialFile(materialId: number, bytes: Uint8Array, adoptedKey?: string | null): Promise<string> {
+  const m = db.prepare('SELECT id, kind, page_count, file_name FROM materials WHERE id = ?').get(materialId) as
+    { id: number; kind: string; page_count: number | null; file_name: string | null } | undefined;
+  if (!m) throw new HttpError(404, 'That source no longer exists.');
+  if (m.kind !== 'pdf') throw new HttpError(400, 'Only PDF sources can have their original file restored.');
+  let pages: number;
+  try {
+    pages = await pdfPageCount(bytes);
+  } catch {
+    throw new HttpError(400, 'That file could not be read as a PDF.');
+  }
+  if (m.page_count && pages !== m.page_count)
+    throw new HttpError(
+      400,
+      `This PDF has ${pages} pages, but this source was made from a ${m.page_count}-page PDF. Upload the matching file — for a cut source, re-cut the same page range from the full PDF first (Katana can do that).`,
+    );
+  const adopt = adoptedKey && CLOUD_FILES && CLOUD_KEY.test(adoptedKey) ? adoptedKey : null;
+  const key = adopt ?? newFileKey('pdf');
+  if (!adopt) await saveFile(key, bytes, 'application/pdf');
+  db.prepare('UPDATE materials SET file_name = ? WHERE id = ?').run(key, m.id);
+  if (m.file_name && m.file_name !== key) await deleteFile(m.file_name).catch(() => undefined);
+  return key;
 }

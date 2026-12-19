@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Minus, Monitor, Plus, RotateCcw, Shuffle, Sparkles } from 'lucide-react';
-import { api, type Question, type Response, type Reveal } from '../../api';
+import { api, fileIsMissing, pickFile, restoreOriginalFile, type Question, type Response, type Reveal } from '../../api';
 import { paths } from '../../paths';
 import { Button, Loading, btn, useToast } from '../../components/ui';
 import { QuestionView, isAnswered } from '../../components/QuestionView';
@@ -27,7 +27,7 @@ interface WalkPage {
 }
 type WalkQ = Question & { source_page: number | null };
 interface WalkData {
-  material: { id: number; name: string; kind: string; page_count: number | null; page_from: number | null; page_to: number | null; status: string };
+  material: { id: number; name: string; kind: string; file_name: string | null; page_count: number | null; page_from: number | null; page_to: number | null; status: string };
   pages: WalkPage[];
   questions: WalkQ[];
 }
@@ -63,6 +63,7 @@ export default function Walkthrough() {
   const [error, setError] = useState<string | null>(null);
   const [pageTexts, setPageTexts] = useState<Record<number, string>>({});
   const [textsLoaded, setTextsLoaded] = useState(false);
+  const toast = useToast();
   const [pdfZoom, setPdfZoom] = useState(1);
   const [pdfFailed, setPdfFailed] = useState(false);
   const onPdfError = useCallback(() => setPdfFailed(true), []);
@@ -540,7 +541,28 @@ export default function Walkthrough() {
                     {data.material.page_from && data.material.page_from !== 1 ? ` · original p. ${data.material.page_from + cur.page - 1}` : ''}
                   </div>
                   {data.material.kind === 'pdf' && pdfFailed && (
-                    <p className="mt-3 rounded-md bg-sunk px-3 py-2 text-[12.5px] leading-relaxed text-muted">The original PDF isn't available right now, so you're seeing the page text instead.</p>
+                    <div className="mt-3 rounded-md bg-sunk px-3 py-2 text-[12.5px] leading-relaxed text-muted">
+                      <p>The original PDF isn't available right now, so you're seeing the page text instead.</p>
+                      {fileIsMissing(data.material) && (
+                        <button
+                          type="button"
+                          className="mt-1.5 font-medium text-ink underline underline-offset-2"
+                          onClick={async () => {
+                            const f = await pickFile('application/pdf');
+                            if (!f) return;
+                            try {
+                              await restoreOriginalFile(materialId, f);
+                              setPdfFailed(false);
+                              toast('Original file restored');
+                            } catch (e) {
+                              toast((e as Error).message, 'err');
+                            }
+                          }}
+                        >
+                          Restore the original PDF
+                        </button>
+                      )}
+                    </div>
                   )}
                   {textsLoaded && leftText === undefined ? (
                     <p className="mt-4 text-[14px] text-muted">

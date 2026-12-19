@@ -6,6 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { db, FILE_DIR, getSetting, setSetting } from './db.ts';
 import { cutPdf, HttpError, safePdfPageCount } from './pdf.ts';
+import { restoreMaterialFile } from './store.ts';
 import { enqueueMaterial, getPages, resumeStaleMaterials, type MaterialRow } from './ingest.ts';
 import { blobAccess, CLOUD_KEY, deleteFile, newFileKey, readFileBytes, saveFile, sendStoredFile } from './files.ts';
 import { authMissing, authRequired, isAuthed, login, logout, requireAuth } from './auth.ts';
@@ -670,6 +671,19 @@ app.get(
     const type = m.kind === 'pdf' ? 'application/pdf' : (OFFICE_TYPES[`.${m.kind}`] ?? 'text/plain; charset=utf-8');
     await sendStoredFile(res, m.file_name, { name: m.name, type, download: !!req.query.download });
     return undefined;
+  }),
+);
+
+app.post(
+  '/api/materials/:id/restore',
+  upload.array('files', 1),
+  h(async (req) => {
+    const m = getMaterial(idParam(req));
+    const files = await incomingFiles(req);
+    const f = files[0];
+    if (!f) throw new HttpError(400, 'No file was included. Choose the original PDF to restore.');
+    await restoreMaterialFile(m.id, f.bytes, f.key);
+    return { ok: true };
   }),
 );
 
