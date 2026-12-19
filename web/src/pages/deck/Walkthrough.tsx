@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Minus, Monitor, Plus, RotateCcw, Shuffle, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Minus, Monitor, Plus, RotateCcw, Shuffle, Sparkles } from 'lucide-react';
 import { api, fileIsMissing, pickFile, restoreOriginalFile, type Question, type Response, type Reveal } from '../../api';
 import { paths } from '../../paths';
 import { Button, Loading, btn, useToast } from '../../components/ui';
@@ -34,14 +34,6 @@ interface WalkData {
 type Phase = 'predict' | 'read' | 'prove' | 'done';
 
 const STATE_LABEL: Record<WalkState, string> = { visited: 'read, not proven yet', verified: 'verified', shaky: 'shaky — revisit advised' };
-const tickClass = (s: WalkState | null) =>
-  s === 'verified'
-    ? 'border-good bg-good text-on-ink'
-    : s === 'shaky'
-      ? 'border-bad/50 bg-bad-bg text-bad'
-      : s === 'visited'
-        ? 'border-line bg-sunk text-ink-2'
-        : 'border-line text-faint hover:text-ink';
 const meterColor = (pct: number) => (pct >= 70 ? 'bg-good' : pct >= 40 ? 'bg-mark-strong' : 'bg-bad');
 const shuffle = <T,>(arr: T[]) => {
   const a = [...arr];
@@ -422,7 +414,7 @@ export default function Walkthrough() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* header */}
-      <div className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4 md:px-5">
+      <div className="flex h-12 shrink-0 items-center gap-3 px-4 md:px-5">
         <Link to={paths.sources(deckId)} className="rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink" aria-label="Back to sources">
           <ArrowLeft className="size-4" strokeWidth={1.75} aria-hidden />
         </Link>
@@ -430,8 +422,11 @@ export default function Walkthrough() {
           <span className="block truncate font-serif text-[16px] font-[470] leading-tight">{data.material.name}</span>
         </div>
         <span className="num hidden text-[12.5px] text-muted sm:block">{pages.length ? `Page ${cur?.page ?? '–'} of ${pages.length}` : ''}</span>
-        <span className="num hidden text-[12.5px] text-muted md:block">
-          {verifiedCount} of {pages.length} verified
+        <span className="hidden items-center gap-1 text-[12.5px] text-muted md:flex" title={`${verifiedCount} of ${pages.length} pages verified`}>
+          <Check className="size-3.5 text-good" strokeWidth={2.5} aria-hidden />
+          <span className="num">
+            {verifiedCount}/{pages.length}
+          </span>
         </span>
         <div className="flex items-center gap-1">
           <button
@@ -464,6 +459,24 @@ export default function Walkthrough() {
         </button>
       </div>
 
+      {/* page progress: one slim, state-colored segment per page */}
+      <div role="group" aria-label="Pages" className="hidden shrink-0 items-center gap-[3px] border-b border-line px-4 pb-2.5 pt-0.5 md:px-5 lg:flex">
+        {pages.map((p, i) => (
+          <button
+            key={p.page}
+            type="button"
+            onClick={() => goToPage(i)}
+            title={`Page ${p.page} — ${p.state ? STATE_LABEL[p.state] : 'not visited yet'}`}
+            aria-label={`Page ${p.page}, ${p.state ? STATE_LABEL[p.state] : 'not visited yet'}`}
+            aria-current={i === current || undefined}
+            className={`flex-1 rounded-full transition-all duration-300 ${
+              i === current ? 'h-2.5 opacity-100' : 'h-1.5 opacity-60 hover:opacity-100'
+            } ${p.state === 'verified' ? 'bg-good' : p.state === 'shaky' ? 'bg-bad' : p.state === 'visited' ? 'bg-mark-strong' : 'bg-line'}`}
+          />
+        ))}
+        {pages.length === 0 && <span className="text-[12.5px] text-faint">This source has no pages to walk yet.</span>}
+      </div>
+
       {/* mobile: honest notice instead of a cramped split */}
       <div className="flex flex-1 items-center justify-center px-6 lg:hidden">
         <div className="max-w-sm text-center">
@@ -480,110 +493,92 @@ export default function Walkthrough() {
 
       {/* desktop split view */}
       <div className="hidden min-h-0 flex-1 flex-col lg:flex">
-        {/* page ticks */}
-        <div className="scroll-fade-x flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-line px-4 py-2" aria-label="Pages">
-          {pages.map((p, i) => (
-            <button
-              key={p.page}
-              type="button"
-              onClick={() => goToPage(i)}
-              title={`Page ${p.page} — ${p.state ? STATE_LABEL[p.state] : 'not visited yet'}`}
-              aria-label={`Page ${p.page}, ${p.state ? STATE_LABEL[p.state] : 'not visited yet'}`}
-              className={`num flex size-7 shrink-0 items-center justify-center rounded-md border text-[11px] transition ${tickClass(p.state)} ${i === current ? 'ring-2 ring-mark-strong ring-offset-1 ring-offset-paper font-bold' : ''}`}
-            >
-              {p.page}
-            </button>
-          ))}
-          {pages.length === 0 && <span className="text-[12.5px] text-faint">This source has no pages to walk yet.</span>}
-        </div>
-
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,7fr)_minmax(360px,5fr)]">
           {/* left: the page */}
-          <section key={cur?.page ?? 'none'} ref={leftRef} className="min-h-0 overflow-y-auto bg-paper px-6 py-6 xl:px-10" aria-label={`Page ${cur?.page ?? ''}`}>
-            {cur &&
-              (pdfMode ? (
-                <div className="mx-auto max-w-[780px]">
-                  <div className="mb-3 flex items-center justify-between gap-3">
+          <div className="relative min-h-0">
+            <section key={cur?.page ?? 'none'} ref={leftRef} className="h-full min-h-0 overflow-y-auto bg-paper px-6 py-6 xl:px-10" aria-label={`Page ${cur?.page ?? ''}`}>
+              {cur &&
+                (pdfMode ? (
+                  <div className="mx-auto max-w-[780px]">
+                    <PdfPageView url={pdfUrl} page={cur.page} zoom={pdfZoom} onError={onPdfError} />
+                  </div>
+                ) : (
+                  <div className="mx-auto max-w-[68ch] rounded-xl border border-line bg-surface px-7 py-7 shadow-xs xl:px-10 xl:py-9">
                     <div className="eyebrow">
                       Page {cur.page}
                       {data.material.page_from && data.material.page_from !== 1 ? ` · original p. ${data.material.page_from + cur.page - 1}` : ''}
                     </div>
-                    <div className="flex items-center gap-0.5 text-muted">
-                      <button
-                        type="button"
-                        aria-label="Zoom out"
-                        disabled={pdfZoom <= 0.75}
-                        onClick={() => setPdfZoom((z) => Math.max(0.75, +(z - 0.25).toFixed(2)))}
-                        className="rounded-md p-1 transition hover:bg-sunk hover:text-ink disabled:opacity-35"
-                      >
-                        <Minus className="size-4" strokeWidth={2} aria-hidden />
-                      </button>
-                      <button type="button" onClick={() => setPdfZoom(1)} title="Fit to width" className="num w-11 rounded-md py-1 text-center text-[12px] transition hover:bg-sunk hover:text-ink">
-                        {Math.round(pdfZoom * 100)}%
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Zoom in"
-                        disabled={pdfZoom >= 2}
-                        onClick={() => setPdfZoom((z) => Math.min(2, +(z + 0.25).toFixed(2)))}
-                        className="rounded-md p-1 transition hover:bg-sunk hover:text-ink disabled:opacity-35"
-                      >
-                        <Plus className="size-4" strokeWidth={2} aria-hidden />
-                      </button>
-                    </div>
+                    {data.material.kind === 'pdf' && pdfFailed && (
+                      <div className="mt-3 rounded-md bg-sunk px-3 py-2 text-[12.5px] leading-relaxed text-muted">
+                        <p>The original PDF isn't available right now, so you're seeing the page text instead.</p>
+                        {fileIsMissing(data.material) && (
+                          <button
+                            type="button"
+                            className="mt-1.5 font-medium text-ink underline underline-offset-2"
+                            onClick={async () => {
+                              const f = await pickFile('application/pdf');
+                              if (!f) return;
+                              try {
+                                await restoreOriginalFile(materialId, f);
+                                setPdfFailed(false);
+                                toast('Original file restored');
+                              } catch (e) {
+                                toast((e as Error).message, 'err');
+                              }
+                            }}
+                          >
+                            Restore the original PDF
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {textsLoaded && leftText === undefined ? (
+                      <p className="mt-4 text-[14px] text-muted">
+                        No extracted text for this page.{' '}
+                        <Link to={paths.file(deckId, materialId)} className="font-medium text-ink underline underline-offset-2">
+                          Open the original
+                        </Link>
+                      </p>
+                    ) : (
+                      <div className="mt-4 whitespace-pre-wrap font-serif text-[16px] leading-[1.8] text-ink-2">{leftText ?? 'Loading page…'}</div>
+                    )}
                   </div>
-                  <PdfPageView url={pdfUrl} page={cur.page} zoom={pdfZoom} onError={onPdfError} />
+                ))}
+              {cur && current < pages.length - 1 && (
+                <div className="mx-auto mt-5 max-w-[68ch] text-center">
+                  <button type="button" onClick={() => goToPage(current + 1)} className="text-[13px] font-medium text-muted underline decoration-line underline-offset-4 transition hover:text-ink">
+                    Next page →
+                  </button>
                 </div>
-              ) : (
-                <div className="mx-auto max-w-[68ch] rounded-xl border border-line bg-surface px-7 py-7 shadow-xs xl:px-10 xl:py-9">
-                  <div className="eyebrow">
-                    Page {cur.page}
-                    {data.material.page_from && data.material.page_from !== 1 ? ` · original p. ${data.material.page_from + cur.page - 1}` : ''}
-                  </div>
-                  {data.material.kind === 'pdf' && pdfFailed && (
-                    <div className="mt-3 rounded-md bg-sunk px-3 py-2 text-[12.5px] leading-relaxed text-muted">
-                      <p>The original PDF isn't available right now, so you're seeing the page text instead.</p>
-                      {fileIsMissing(data.material) && (
-                        <button
-                          type="button"
-                          className="mt-1.5 font-medium text-ink underline underline-offset-2"
-                          onClick={async () => {
-                            const f = await pickFile('application/pdf');
-                            if (!f) return;
-                            try {
-                              await restoreOriginalFile(materialId, f);
-                              setPdfFailed(false);
-                              toast('Original file restored');
-                            } catch (e) {
-                              toast((e as Error).message, 'err');
-                            }
-                          }}
-                        >
-                          Restore the original PDF
-                        </button>
-                      )}
-                    </div>
-                  )}
-                  {textsLoaded && leftText === undefined ? (
-                    <p className="mt-4 text-[14px] text-muted">
-                      No extracted text for this page.{' '}
-                      <Link to={paths.file(deckId, materialId)} className="font-medium text-ink underline underline-offset-2">
-                        Open the original
-                      </Link>
-                    </p>
-                  ) : (
-                    <div className="mt-4 whitespace-pre-wrap font-serif text-[16px] leading-[1.8] text-ink-2">{leftText ?? 'Loading page…'}</div>
-                  )}
-                </div>
-              ))}
-            {cur && current < pages.length - 1 && (
-              <div className="mx-auto mt-5 max-w-[68ch] text-center">
-                <button type="button" onClick={() => goToPage(current + 1)} className="text-[13px] font-medium text-muted underline decoration-line underline-offset-4 transition hover:text-ink">
-                  Next page →
+              )}
+            </section>
+            {pdfMode && cur && (
+              <div className="absolute right-3 top-3 z-10 flex items-center gap-0.5 rounded-full bg-surface/95 py-0.5 pl-3 pr-1 text-muted shadow-md ring-1 ring-line backdrop-blur">
+                {data.material.page_from && data.material.page_from !== 1 ? <span className="num mr-1 text-[11px]">original p. {data.material.page_from + cur.page - 1}</span> : null}
+                <button
+                  type="button"
+                  aria-label="Zoom out"
+                  disabled={pdfZoom <= 0.75}
+                  onClick={() => setPdfZoom((z) => Math.max(0.75, +(z - 0.25).toFixed(2)))}
+                  className="rounded-full p-1 transition hover:bg-sunk hover:text-ink disabled:opacity-35"
+                >
+                  <Minus className="size-3.5" strokeWidth={2} aria-hidden />
+                </button>
+                <button type="button" onClick={() => setPdfZoom(1)} title="Fit to width" className="num w-10 rounded-full py-0.5 text-center text-[11.5px] transition hover:bg-sunk hover:text-ink">
+                  {Math.round(pdfZoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  aria-label="Zoom in"
+                  disabled={pdfZoom >= 2}
+                  onClick={() => setPdfZoom((z) => Math.min(2, +(z + 0.25).toFixed(2)))}
+                  className="rounded-full p-1 transition hover:bg-sunk hover:text-ink disabled:opacity-35"
+                >
+                  <Plus className="size-3.5" strokeWidth={2} aria-hidden />
                 </button>
               </div>
             )}
-          </section>
+          </div>
 
           {/* right: the work */}
           <aside className="min-h-0 overflow-y-auto border-l border-line bg-surface/40 px-6 py-6 xl:px-8" aria-label="Questions">
