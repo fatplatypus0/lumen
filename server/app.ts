@@ -64,6 +64,8 @@ import {
   submitAnswer,
   submitTest,
   undoReview,
+  getWalkthrough,
+  saveWalkProgress,
   weakSpots,
 } from './study.ts';
 import { searchAll } from './search.ts';
@@ -820,6 +822,32 @@ app.get(
 app.get(
   '/api/decks/:id/insights',
   h((req) => deckInsights(getDeck(idParam(req)).id)),
+);
+
+// ------------------------------------------------------------------ walkthrough
+app.get(
+  '/api/decks/:id/walk/:materialId',
+  h((req) => {
+    const d = getDeck(idParam(req));
+    const w = getWalkthrough(d.id, int(req.params.materialId));
+    if (!w) throw new HttpError(404, 'Source not found');
+    return w;
+  }),
+);
+app.post(
+  '/api/decks/:id/walk/:materialId/progress',
+  h((req) => {
+    const d = getDeck(idParam(req));
+    const mid = int(req.params.materialId);
+    if (!getWalkthrough(d.id, mid)) throw new HttpError(404, 'Source not found');
+    const b = req.body ?? {};
+    const page = int(b.page);
+    if (!page) throw new HttpError(400, 'A page number is required.');
+    const state = b.state === 'verified' || b.state === 'shaky' || b.state === 'visited' ? b.state : null;
+    if (!state) throw new HttpError(400, 'Unknown walkthrough state.');
+    saveWalkProgress(mid, page, state, int(b.correct), int(b.total), !!b.explained);
+    return { ok: true };
+  }),
 );
 
 // ------------------------------------------------------------------ flashcards

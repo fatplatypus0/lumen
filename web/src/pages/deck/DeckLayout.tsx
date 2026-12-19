@@ -14,6 +14,7 @@ const SECTIONS: Record<string, string> = {
   insights: 'Insights',
   guide: 'Guide',
   sources: 'Sources',
+  walk: 'Walkthrough',
 };
 
 type Ctx = { deck: DeckDetail; reload: () => Promise<void> };
@@ -77,7 +78,7 @@ export default function DeckLayout() {
     );
 
   const busy = deck.materials.filter(isBusy);
-  const viewer = /\/sources\/\d+/.test(loc.pathname);
+  const viewer = /\/(sources|walk)\/\d+/.test(loc.pathname);
   const id = deck.id;
   // Deck sections live in the app sidebar (see Layout); this header is one slim row —
   // title + actions — so studying pages start near the top of the screen.

@@ -99,6 +99,11 @@ export default function Sources() {
         <Link to={paths.file(id, m.id)} className="rounded-md px-2 py-1 text-[12.5px] font-medium text-ink-2 hover:bg-sunk">
           Open
         </Link>
+        {m.status === 'ready' && (
+          <Link to={paths.walk(id, m.id)} className="rounded-md px-2 py-1 text-[12.5px] font-medium text-ink-2 hover:bg-sunk">
+            Walkthrough
+          </Link>
+        )}
         {m.kind === 'pdf' && (
           <Link to={paths.file(id, m.id, { cut: true })} className="rounded-md px-2 py-1 text-[12.5px] font-medium text-ink-2 hover:bg-sunk">
             Cut
