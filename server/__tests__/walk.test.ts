@@ -1,7 +1,7 @@
 /** Walkthrough data: page grouping and progress persistence (server/study.ts). */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../db.ts';
-import { getWalkthrough, saveWalkProgress } from '../study.ts';
+import { getWalkthrough, listWalkthroughs, saveWalkProgress } from '../study.ts';
 
 let deckId: number;
 let matId: number;
@@ -63,5 +63,12 @@ describe('saveWalkProgress', () => {
     saveWalkProgress(matId, 2, 'shaky', 1, 2);
     w = getWalkthrough(deckId, matId)!;
     expect(w.pages[1]).toMatchObject({ state: 'shaky', correct: 1, total: 2, explained: 0 });
+  });
+
+  it('summarizes the hub standing: counts, current page, question total', () => {
+    const hub = listWalkthroughs(deckId);
+    expect(hub).toHaveLength(1);
+    expect(hub[0].material.id).toBe(matId);
+    expect(hub[0]).toMatchObject({ totalPages: 3, questions: 4, verified: 1, visited: 0, shaky: 1, currentPage: 2 });
   });
 });

@@ -22,6 +22,7 @@ export const paths = {
   sources: (id: number) => `/deck/${id}/sources`,
   savant: (id: number) => `/deck/${id}/savant`,
   savantCourse: (id: number, courseId: number) => `/deck/${id}/savant/${courseId}`,
+  walkHub: (id: number) => `/deck/${id}/walk`,
   walk: (id: number, materialId: number) => `/deck/${id}/walk/${materialId}`,
   file: (id: number, fileId: number, o: { page?: number | null; cut?: boolean; fresh?: boolean } = {}) =>
     `/deck/${id}/sources/${fileId}${q({ page: o.page ?? undefined, cut: o.cut ? 1 : undefined, fresh: o.fresh ? 1 : undefined })}`,

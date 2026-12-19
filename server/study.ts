@@ -757,3 +757,37 @@ export function saveWalkProgress(materialId: number, pageNo: number, state: 'vis
        explained = MAX(walk_progress.explained, excluded.explained), updated_at = excluded.updated_at`,
   ).run(materialId, pageNo, state, Math.max(0, Math.floor(correct) || 0), Math.max(0, Math.floor(total) || 0), explained ? 1 : 0);
 }
+
+/** Hub listing for the Walkthrough tab: every ready source with its walk standing. */
+export function listWalkthroughs(deckId: number) {
+  const mats = db.prepare("SELECT id, name, kind, page_count FROM materials WHERE deck_id = ? AND status = 'ready' ORDER BY id").all(deckId) as {
+    id: number;
+    name: string;
+    kind: string;
+    page_count: number | null;
+  }[];
+  const pageNosStmt = db.prepare('SELECT page_no FROM pages WHERE material_id = ? ORDER BY page_no');
+  const qPagesStmt = db.prepare("SELECT source_page FROM questions WHERE deck_id = ? AND material_id = ? AND status = 'active'");
+  const progStmt = db.prepare('SELECT page_no, state FROM walk_progress WHERE material_id = ?');
+  return mats.map((m) => {
+    const pageNos = (pageNosStmt.all(m.id) as { page_no: number }[]).map((r) => r.page_no);
+    const first = pageNos[0] ?? 1;
+    const union = new Set(pageNos);
+    let questions = 0;
+    for (const r of qPagesStmt.all(deckId, m.id) as { source_page: number | null }[]) {
+      questions++;
+      union.add(r.source_page ?? first);
+    }
+    const pages = [...union].sort((a, b) => a - b);
+    const prog = new Map((progStmt.all(m.id) as { page_no: number; state: string }[]).map((r) => [r.page_no, r.state]));
+    return {
+      material: m,
+      totalPages: pages.length,
+      questions,
+      verified: pages.filter((pg) => prog.get(pg) === 'verified').length,
+      visited: pages.filter((pg) => prog.get(pg) === 'visited').length,
+      shaky: pages.filter((pg) => prog.get(pg) === 'shaky').length,
+      currentPage: pages.find((pg) => prog.get(pg) !== 'verified') ?? pages[0] ?? null,
+    };
+  });
+}

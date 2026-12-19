@@ -539,7 +539,8 @@ const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 
 function insertMaterial(deckId: number, name: string, notes: string[]): number {
   const mid = Number(
-    db.prepare('INSERT INTO materials(deck_id, kind, name, page_count, study, status, progress, generator) VALUES (?,?,?,?,1,1,1,?)').run(deckId, 'text', name, notes.length, 'demo').lastInsertRowid,
+    db.prepare("INSERT INTO materials(deck_id, kind, name, page_count, study, status, progress, generator) VALUES (?,?,?,?,1,'ready',1,?)").run(deckId, 'text', name, notes.length, 'demo')
+      .lastInsertRowid,
   );
   const insPage = db.prepare('INSERT INTO pages(material_id, page_no, text) VALUES (?,?,?)');
   notes.forEach((text, i) => insPage.run(mid, i + 1, text));
