@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, ChevronsDown, ChevronsUp, EyeOff, Maximize, Minus, Monitor, Plus, RotateCcw, Shuffle, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, ChevronsDown, ChevronsUp, EyeOff, Maximize, Minus, Monitor, Plus, RotateCcw, Shuffle, SkipForward, Sparkles } from 'lucide-react';
 import { api, fileIsMissing, pickFile, restoreOriginalFile, type Question, type Response, type Reveal } from '../../api';
 import { paths } from '../../paths';
 import { Button, Loading, ask, askText, btn, useToast } from '../../components/ui';
@@ -61,6 +61,7 @@ interface WalkData {
 }
 type Phase = 'predict' | 'read' | 'prove' | 'done';
 
+const TEXT_SIZES = [15, 16, 17, 18, 20];
 const STATE_LABEL: Record<WalkState, string> = { visited: 'read, not proven yet', verified: 'verified', shaky: 'shaky — revisit advised' };
 const pageComplete = (p: WalkPage) => p.complete ?? (p.read_only ? p.state === 'visited' || p.state === 'verified' : p.state === 'verified' && p.proof_fresh !== false);
 const pageNeedsQuestions = (p: WalkPage) => p.coverage === 'none' || p.coverage === 'few';
@@ -141,6 +142,22 @@ export default function Walkthrough() {
     [],
   );
   const [pdfZoom, setPdfZoom] = useState(1);
+  const [textSizeIdx, setTextSizeIdx] = useState(() => {
+    try {
+      const i = TEXT_SIZES.indexOf(Number(localStorage.getItem('lumen-walk-textsize')));
+      return i >= 0 ? i : 1;
+    } catch {
+      return 1;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('lumen-walk-textsize', String(TEXT_SIZES[textSizeIdx]));
+    } catch {
+      /* private mode — the choice just won't stick */
+    }
+  }, [textSizeIdx]);
+  const [pageJump, setPageJump] = useState('');
   const [pdfFailed, setPdfFailed] = useState(false);
   const onPdfError = useCallback(() => setPdfFailed(true), []);
   const [current, setCurrent] = useState(0);
@@ -240,6 +257,9 @@ export default function Walkthrough() {
   }, [data]);
 
   const cur = pages[current];
+  useEffect(() => {
+    setPageJump(cur?.page != null ? String(cur.page) : '');
+  }, [cur?.page]);
   const curQuestions = cur ? (pageQ.get(cur.page) ?? []) : [];
   const verifiedCount = pages.filter((p) => !p.read_only && p.state === 'verified').length;
   const readCompleteCount = pages.filter((p) => p.read_only && pageComplete(p)).length;
@@ -448,9 +468,50 @@ export default function Walkthrough() {
     },
     [pages, initialPhase],
   );
+  /** Type-ahead page jump: accepts a page number, or a position when numbers are offset (cut sources). */
+  const commitPageJump = useCallback(
+    (raw: string) => {
+      const n = parseInt(raw, 10);
+      if (!Number.isFinite(n) || !pages.length) {
+        setPageJump(cur?.page != null ? String(cur.page) : '');
+        return;
+      }
+      const byNumber = pages.findIndex((pg) => pg.page === n);
+      goToPage(byNumber >= 0 ? byNumber : Math.max(0, Math.min(n - 1, pages.length - 1)));
+    },
+    [pages, cur, goToPage],
+  );
+
+  /** Jump to the next page still needing attention: unproved, shaky, in progress, or recheck overdue. */
+  const goToNextAttention = useCallback(() => {
+    if (!pages.length) return;
+    const needs = (pg: WalkPage) => !pageComplete(pg);
+    let next = pages.findIndex((pg, i) => i > current && needs(pg));
+    if (next < 0) next = pages.findIndex(needs);
+    if (next < 0) {
+      toast('Nothing waiting — every page is proved and fresh.');
+      return;
+    }
+    if (next === current) {
+      toast('This page is the one waiting.');
+      return;
+    }
+    goToPage(next);
+  }, [pages, current, goToPage, toast]);
+
+  /** +/- reading size: PDF zoom in PDF mode, text size in extracted-text mode. */
+  const stepReading = useCallback(
+    (dir: 1 | -1) => {
+      if (data?.material.kind === 'pdf' && !pdfFailed) setPdfZoom((z) => Math.min(2, Math.max(0.75, +(z + dir * 0.05).toFixed(2))));
+      else setTextSizeIdx((i) => Math.max(0, Math.min(TEXT_SIZES.length - 1, i + dir)));
+    },
+    [data?.material.kind, pdfFailed],
+  );
+
   const mode = modeState(recap, warmup);
 
-  // ←/→ turn pages (but never while proving, or typing)
+  // Page keys (but never while proving/retrying, or typing): ←/→ or PgUp/PgDn turn,
+  // Home/End jump to the ends, N finds the next page needing attention, +/- resize.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
@@ -463,13 +524,47 @@ export default function Walkthrough() {
         toggleFitPage();
         return;
       }
-      if (mode !== 'walk' || phase === 'prove' || warmup === 'run' || recap === 'run') return;
-      if (e.key === 'ArrowRight' && current < pages.length - 1) goToPage(current + 1);
-      if (e.key === 'ArrowLeft' && current > 0) goToPage(current - 1);
+      if (mode !== 'walk' || phase === 'prove' || warmup === 'run' || recap === 'run' || remed) return;
+      if (e.key === 'ArrowRight' || e.key === 'PageDown') {
+        if (current < pages.length - 1) {
+          e.preventDefault();
+          goToPage(current + 1);
+        }
+        return;
+      }
+      if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+        if (current > 0) {
+          e.preventDefault();
+          goToPage(current - 1);
+        }
+        return;
+      }
+      if (e.key === 'Home') {
+        e.preventDefault();
+        goToPage(0);
+        return;
+      }
+      if (e.key === 'End') {
+        e.preventDefault();
+        goToPage(pages.length - 1);
+        return;
+      }
+      if (e.key.toLowerCase() === 'n') {
+        goToNextAttention();
+        return;
+      }
+      if (e.key === '+' || e.key === '=') {
+        stepReading(1);
+        return;
+      }
+      if (e.key === '-') {
+        stepReading(-1);
+        return;
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [current, pages.length, phase, mode, warmup, recap, goToPage, toggleChrome, toggleFitPage]);
+  }, [current, pages.length, phase, mode, warmup, recap, remed, goToPage, goToNextAttention, stepReading, toggleChrome, toggleFitPage]);
 
   if (error)
     return (
@@ -976,7 +1071,30 @@ export default function Walkthrough() {
             <div className="min-w-0 flex-1">
               <span className="block truncate font-serif text-[16px] font-[470] leading-tight">{data.material.name}</span>
             </div>
-            <span className="num hidden text-[12.5px] text-muted sm:block">{pages.length ? `Page ${cur?.page ?? '–'} of ${pages.length}` : ''}</span>
+            {pages.length > 0 && (
+              <span className="num hidden items-center gap-1 text-[12.5px] text-muted sm:flex">
+                Page
+                <input
+                  value={pageJump}
+                  disabled={navLocked}
+                  onChange={(e) => setPageJump(e.target.value.replace(/[^\d]/g, '').slice(0, 4))}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onBlur={() => commitPageJump(pageJump)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      commitPageJump(pageJump);
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  inputMode="numeric"
+                  aria-label="Go to page"
+                  title="Type a page number and press Enter"
+                  className="w-10 rounded-md bg-sunk px-1 py-0.5 text-center text-[12.5px] text-ink outline-none ring-line transition focus:ring-1 disabled:opacity-40"
+                />
+                of {pages.length}
+              </span>
+            )}
             <span className="hidden items-center gap-1 text-[12.5px] text-muted md:flex" title={`${verifiedCount} verified · ${readCompleteCount} read-only complete · ${shakyCount} shaky`}>
               <Check className="size-3.5 text-good" strokeWidth={2.5} aria-hidden />
               <span className="num">
@@ -1005,6 +1123,16 @@ export default function Walkthrough() {
             </div>
             <button
               type="button"
+              disabled={navLocked}
+              onClick={goToNextAttention}
+              aria-label="Next page that needs attention (N)"
+              title="Next page that needs attention (N)"
+              className="rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-30"
+            >
+              <SkipForward className="size-4" strokeWidth={2} aria-hidden />
+            </button>
+            <button
+              type="button"
               onClick={toggleChrome}
               aria-label="Hide controls for more reading space (H)"
               title="Hide controls — more room for the page (H)"
@@ -1014,7 +1142,7 @@ export default function Walkthrough() {
             </button>
             <button
               type="button"
-              disabled={phase === 'prove' || warmup === 'run' || recap === 'run' || progressBusy}
+              disabled={phase === 'prove' || warmup === 'run' || recap === 'run' || !!remed || progressBusy}
               onClick={() => void resetWalk()}
               aria-label="Reset this walk"
               title="Reset this walk"
@@ -1140,7 +1268,9 @@ export default function Walkthrough() {
                         </Link>
                       </p>
                     ) : (
-                      <div className="mt-4 whitespace-pre-wrap font-serif text-[16px] leading-[1.8] text-ink-2">{leftText ?? 'Loading page…'}</div>
+                      <div className="mt-4 whitespace-pre-wrap font-serif leading-[1.8] text-ink-2" style={{ fontSize: TEXT_SIZES[textSizeIdx] }}>
+                        {leftText ?? 'Loading page…'}
+                      </div>
                     )}
                   </div>
                 ))}
@@ -1152,6 +1282,31 @@ export default function Walkthrough() {
                 </div>
               )}
             </section>
+            {!pdfMode && cur && !closedKind && (
+              <div className="absolute right-3 top-3 z-10 flex items-center gap-0.5 rounded-full bg-surface/95 py-0.5 pl-1 pr-2 text-muted opacity-0 shadow-md ring-1 ring-line backdrop-blur transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100">
+                <button
+                  type="button"
+                  aria-label="Smaller text"
+                  title="Smaller text (-)"
+                  disabled={textSizeIdx <= 0}
+                  onClick={() => stepReading(-1)}
+                  className="rounded-full p-1 transition hover:bg-sunk hover:text-ink disabled:opacity-35"
+                >
+                  <Minus className="size-3.5" strokeWidth={2} aria-hidden />
+                </button>
+                <span className="num w-10 text-center text-[11px]">{Math.round((TEXT_SIZES[textSizeIdx] / 16) * 100)}%</span>
+                <button
+                  type="button"
+                  aria-label="Larger text"
+                  title="Larger text (+)"
+                  disabled={textSizeIdx >= TEXT_SIZES.length - 1}
+                  onClick={() => stepReading(1)}
+                  className="rounded-full p-1 transition hover:bg-sunk hover:text-ink disabled:opacity-35"
+                >
+                  <Plus className="size-3.5" strokeWidth={2} aria-hidden />
+                </button>
+              </div>
+            )}
             {pdfMode && cur && !closedKind && (
               <div className="absolute right-3 top-3 z-10 flex items-center gap-0.5 rounded-full bg-surface/95 py-0.5 pl-3 pr-1 text-muted opacity-0 shadow-md ring-1 ring-line backdrop-blur transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100">
                 {data.material.page_from && data.material.page_from !== 1 ? <span className="num mr-1 text-[11px]">original p. {data.material.page_from + cur.page - 1}</span> : null}
