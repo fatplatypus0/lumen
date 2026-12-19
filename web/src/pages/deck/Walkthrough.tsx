@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, ChevronsDown, ChevronsUp, EyeOff, Maximize, Minus, Monitor, Plus, RotateCcw, Shuffle, SkipForward, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, ChevronsDown, ChevronsUp, EyeOff, Maximize, Minus, Plus, RotateCcw, Shuffle, SkipForward, Sparkles } from 'lucide-react';
 import { api, fileIsMissing, pickFile, restoreOriginalFile, type Question, type Response, type Reveal } from '../../api';
 import { paths } from '../../paths';
 import { Button, Loading, ask, askText, btn, useToast } from '../../components/ui';
@@ -10,10 +10,12 @@ import { PdfPageView } from '../../components/PdfPage';
 import { useDeck } from './DeckLayout';
 import { useTitle } from '../../title';
 import { RecallScoringNotice, WalkPageCheckResult } from './WalkthroughSummary';
+import { WalkthroughPlanner } from './WalkthroughPlanner';
+import { nextWeakPageIndex } from './walkPlanning';
 
 /**
- * Walkthrough: guided page-by-page reading of one source in a desktop split view —
- * the page on the left, its questions on the right. Built on the science of retrieval
+ * Walkthrough: guided page-by-page reading, with a desktop split view and
+ * a mobile page/questions switcher. Built on the science of retrieval
  * practice: predict (guess before reading) → read → prove (answer with the page closed)
  * → honest per-page ticks, synthesis runs that expose weak pages, and warm-up recalls. A page only counts as
  * verified once its questions have been answered; reading alone leaves it pale.
@@ -163,6 +165,9 @@ export default function Walkthrough() {
   const onPdfError = useCallback(() => setPdfFailed(true), []);
   const [current, setCurrent] = useState(0);
   const [phase, setPhase] = useState<Phase>('read');
+  const [mobilePane, setMobilePane] = useState<'page' | 'work'>('page');
+  const [visitGoal, setVisitGoal] = useState(5);
+  const [workedPages, setWorkedPages] = useState<number[]>([]);
   const [redoNonce, setRedoNonce] = useState(0);
   const [warmup, setWarmup] = useState<'off' | 'intro' | 'run' | 'done'>('off');
   const [recap, setRecap] = useState<'idle' | 'run' | 'done'>('idle');
@@ -180,6 +185,11 @@ export default function Walkthrough() {
   const [progressBusy, setProgressBusy] = useState(false);
   const [genBusyPage, setGenBusyPage] = useState<number | null>(null);
   const [fillProgress, setFillProgress] = useState<{ done: number; total: number; page: number } | null>(null);
+  // A visit is deliberately ephemeral; permanent page progress remains on the server.
+  const recordWorked = useCallback((page: number) => {
+    setWorkedPages((prior) => (prior.includes(page) ? prior : [...prior, page]));
+  }, []);
+
   const partialFailedRef = useRef(false);
   const runnerVoidRef = useRef(false);
   const activeRunRef = useRef<string | null>(null);
@@ -221,6 +231,7 @@ export default function Walkthrough() {
 
   useEffect(() => {
     let alive = true;
+    setWorkedPages([]);
     (async () => {
       try {
         const w = await api<WalkData>(`/decks/${deckId}/walk/${materialId}`);
@@ -321,6 +332,7 @@ export default function Walkthrough() {
       setProgressBusy(true);
       try {
         await postWalkProgress({ action: 'read', page });
+        recordWorked(page);
         return true;
       } catch (e) {
         toast((e as Error).message, 'err');
@@ -329,7 +341,7 @@ export default function Walkthrough() {
         setProgressBusy(false);
       }
     },
-    [postWalkProgress, toast],
+    [postWalkProgress, recordWorked, toast],
   );
 
   const saveExplained = useCallback(
@@ -465,7 +477,9 @@ export default function Walkthrough() {
       setPdfFailed(false);
       setRecap('idle');
       setRecapResult(null);
-      setPhase(initialPhase(pages[clamped]));
+      const nextPhase = initialPhase(pages[clamped]);
+      setPhase(nextPhase);
+      setMobilePane(nextPhase === 'read' ? 'page' : 'work');
     },
     [pages, initialPhase],
   );
@@ -499,6 +513,24 @@ export default function Walkthrough() {
     }
     goToPage(next);
   }, [pages, current, goToPage, toast]);
+
+  const goToWeakPage = useCallback(() => {
+    const next = nextWeakPageIndex(pages, current);
+    if (next < 0) return;
+    if (next === current) {
+      toast('This page is the one to revisit.');
+      return;
+    }
+    goToPage(next);
+  }, [pages, current, goToPage, toast]);
+
+  // On a narrow screen follow the workflow: read the source, then show the
+  // question or result. Switching panes never opens a closed-book source.
+  const makingQuestions = fillProgress !== null;
+  useEffect(() => {
+    const showWork = phase !== 'read' || warmup === 'intro' || warmup === 'run' || recap !== 'idle' || !!remed || makingQuestions;
+    setMobilePane(showWork ? 'work' : 'page');
+  }, [phase, warmup, recap, remed, makingQuestions]);
 
   /** +/- reading size: PDF zoom in PDF mode, text size in extracted-text mode. */
   const stepReading = useCallback(
@@ -599,6 +631,7 @@ export default function Walkthrough() {
     setProgressBusy(true);
     try {
       await postWalkProgress({ action: 'finish', page: cur.page, runId: r.runId });
+      recordWorked(cur.page);
       activeRunRef.current = null;
       setPhase('done');
     } catch (e) {
@@ -1144,7 +1177,7 @@ export default function Walkthrough() {
               onClick={toggleChrome}
               aria-label="Hide controls for more reading space (H)"
               title="Hide controls — more room for the page (H)"
-              className="rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink"
+              className="hidden rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink md:block"
             >
               <ChevronsUp className="size-4" strokeWidth={2} aria-hidden />
             </button>
@@ -1154,7 +1187,7 @@ export default function Walkthrough() {
               onClick={() => void resetWalk()}
               aria-label="Reset this walk"
               title="Reset this walk"
-              className="rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-30"
+              className="hidden rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-30 md:block"
             >
               <RotateCcw className="size-4" strokeWidth={2} aria-hidden />
             </button>
@@ -1162,10 +1195,11 @@ export default function Walkthrough() {
               type="button"
               disabled={!synthEligible || navLocked}
               onClick={() => void startSynthesis()}
+              aria-label="Start synthesis"
               title={synthEligible ? 'Mixed questions from pages with a passed check — weak pages get marked for another look' : 'Pass a few page checks first'}
-              className="hidden h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-40 md:flex"
+              className="flex h-8 items-center gap-1.5 rounded-full px-1 text-[12.5px] font-medium text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-40 md:px-3"
             >
-              <Shuffle className="size-3.5" strokeWidth={2} aria-hidden /> Synthesis
+              <Shuffle className="size-4 md:size-3.5" strokeWidth={2} aria-hidden /> <span className="hidden md:inline">Synthesis</span>
             </button>
           </div>
 
@@ -1205,31 +1239,49 @@ export default function Walkthrough() {
           onClick={toggleChrome}
           aria-label="Show controls (H)"
           title="Show controls (H)"
-          className="absolute left-3 top-2 z-20 flex items-center gap-1 rounded-full bg-surface/85 py-1 pl-2 pr-3 text-[11.5px] font-medium text-muted opacity-0 shadow-md ring-1 ring-line backdrop-blur transition-opacity duration-200 hover:opacity-100 focus-visible:opacity-100"
+          className="absolute left-3 top-2 z-20 flex items-center gap-1 rounded-full bg-surface/85 py-1 pl-2 pr-3 text-[11.5px] font-medium text-muted opacity-100 shadow-md md:opacity-0 ring-1 ring-line backdrop-blur transition-opacity duration-200 hover:opacity-100 focus-visible:opacity-100"
         >
           <ChevronsDown className="size-3.5" strokeWidth={2} aria-hidden /> Controls
         </button>
       )}
 
-      {/* mobile: honest notice instead of a cramped split */}
-      <div className="flex flex-1 items-center justify-center px-6 md:hidden">
-        <div className="max-w-sm text-center">
-          <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-sunk text-muted" aria-hidden>
-            <Monitor className="size-6" strokeWidth={1.5} />
-          </span>
-          <h2 className="mt-4 font-serif text-[22px] font-[450]">Walkthrough needs a wider screen</h2>
-          <p className="mt-2 text-[14px] leading-relaxed text-muted">It’s a side-by-side reading mode, so it’s designed for desktop. On this device, open the source and use Practice instead.</p>
-          <Link to={paths.file(deckId, materialId)} className={btn('primary', 'md', 'mt-5')}>
-            Open this source
-          </Link>
-        </div>
+      <WalkthroughPlanner
+        pages={pages}
+        current={current}
+        goal={visitGoal}
+        worked={workedPages.length}
+        locked={navLocked}
+        onGoal={setVisitGoal}
+        onReset={() => setWorkedPages([])}
+        onJump={goToPage}
+        onWeak={goToWeakPage}
+        onResetWalk={() => void resetWalk()}
+      />
+      <div className="flex shrink-0 border-b border-line bg-surface px-4 md:hidden" role="group" aria-label="Walkthrough view">
+        <button
+          type="button"
+          aria-pressed={mobilePane === 'page'}
+          onClick={() => setMobilePane('page')}
+          className={`flex-1 border-b-2 px-3 py-3 text-sm font-medium ${mobilePane === 'page' ? 'border-ink text-ink' : 'border-transparent text-muted'}`}
+        >
+          Page {cur?.page ?? ''}
+          {closedKind ? ' (closed)' : ''}
+        </button>
+        <button
+          type="button"
+          aria-pressed={mobilePane === 'work'}
+          onClick={() => setMobilePane('work')}
+          className={`flex-1 border-b-2 px-3 py-3 text-sm font-medium ${mobilePane === 'work' ? 'border-ink text-ink' : 'border-transparent text-muted'}`}
+        >
+          Questions & progress
+        </button>
       </div>
 
-      {/* desktop split view */}
-      <div className="hidden min-h-0 flex-1 flex-col md:flex">
-        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,7fr)_minmax(290px,4fr)] xl:grid-cols-[minmax(0,7fr)_minmax(360px,5fr)]">
+      {/* One shared workflow: a switcher on phones and a split view on wider screens. */}
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col md:grid md:grid-cols-[minmax(0,7fr)_minmax(290px,4fr)] xl:grid-cols-[minmax(0,7fr)_minmax(360px,5fr)]">
           {/* left: the page */}
-          <div className="relative min-h-0">
+          <div className={`relative min-h-0 flex-1 md:block ${mobilePane === 'page' ? 'block' : 'hidden'}`}>
             <section key={cur?.page ?? 'none'} ref={leftRef} className="h-full min-h-0 overflow-y-auto bg-paper px-6 py-6 xl:px-10" aria-label={`Page ${cur?.page ?? ''}`}>
               {cur &&
                 (closedKind ? (
@@ -1291,7 +1343,7 @@ export default function Walkthrough() {
               )}
             </section>
             {!pdfMode && cur && !closedKind && (
-              <div className="absolute right-3 top-3 z-10 flex items-center gap-0.5 rounded-full bg-surface/95 py-0.5 pl-1 pr-2 text-muted opacity-0 shadow-md ring-1 ring-line backdrop-blur transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100">
+              <div className="absolute right-3 top-3 z-10 flex items-center gap-0.5 rounded-full bg-surface/95 py-0.5 pl-1 pr-2 text-muted opacity-100 shadow-md md:opacity-0 ring-1 ring-line backdrop-blur transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100">
                 <button
                   type="button"
                   aria-label="Smaller text"
@@ -1316,7 +1368,7 @@ export default function Walkthrough() {
               </div>
             )}
             {pdfMode && cur && !closedKind && (
-              <div className="absolute right-3 top-3 z-10 flex items-center gap-0.5 rounded-full bg-surface/95 py-0.5 pl-3 pr-1 text-muted opacity-0 shadow-md ring-1 ring-line backdrop-blur transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100">
+              <div className="absolute right-3 top-3 z-10 flex items-center gap-0.5 rounded-full bg-surface/95 py-0.5 pl-3 pr-1 text-muted opacity-100 shadow-md md:opacity-0 ring-1 ring-line backdrop-blur transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100">
                 {data.material.page_from && data.material.page_from !== 1 ? <span className="num mr-1 text-[11px]">original p. {data.material.page_from + cur.page - 1}</span> : null}
                 <button
                   type="button"
@@ -1362,7 +1414,10 @@ export default function Walkthrough() {
           </div>
 
           {/* right: the work */}
-          <aside className="min-h-0 overflow-y-auto border-l border-line bg-surface/40 px-4 py-5 md:px-5 xl:px-8" aria-label="Questions">
+          <aside
+            className={`min-h-0 flex-1 overflow-y-auto bg-surface/40 px-4 py-5 md:block md:border-l md:border-line md:px-5 xl:px-8 ${mobilePane === 'work' ? 'block' : 'hidden'}`}
+            aria-label="Questions"
+          >
             {pages.length === 0 ? (
               <p className="text-[14px] leading-relaxed text-muted">This source has no pages to walk yet. Once it finishes processing, its pages and questions will appear here.</p>
             ) : (
