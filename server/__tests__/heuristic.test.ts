@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { findDefinitions, generateOffline, splitSentences } from '../heuristic.ts';
 import type { PageText } from '../types.ts';
 
@@ -48,6 +48,17 @@ describe('offline generator', () => {
         }
       }
       if (q.type === 'short') expect(String(q.answer).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('generates a question from a single definition even without distractors', () => {
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    try {
+      const result = generateOffline([{ page_no: 1, text: 'Osmosis is the diffusion of water across a selectively permeable membrane.' }]);
+      expect(result.questions).toHaveLength(1);
+      expect(['short', 'tf']).toContain(result.questions[0].type);
+    } finally {
+      random.mockRestore();
     }
   });
 

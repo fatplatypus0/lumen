@@ -237,7 +237,9 @@ export function generateOffline(pages: PageText[]): GenResult {
   for (const d of defs) {
     cards.push({ front: d.term, back: cap(d.def), concept: d.term, page: d.page });
     const others = defs.filter((x) => x !== d);
-    const kinds = shuffle(['mcDef', 'mcTerm', 'short', 'tf']).slice(0, others.length >= 3 ? 3 : 1);
+    // Multiple choice needs three other definitions; never randomly pick a kind
+    // we cannot actually generate for a short page.
+    const kinds = others.length >= 3 ? shuffle(['mcDef', 'mcTerm', 'short', 'tf']).slice(0, 3) : shuffle(['short', 'tf']).slice(0, 1);
     for (const kind of kinds) {
       if ((kind === 'mcDef' || kind === 'mcTerm') && others.length < 3) continue;
       if (kind === 'mcDef') {

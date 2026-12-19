@@ -613,9 +613,7 @@ describe('batch 10: scale — a big source resolves fast and buckets correctly',
 
   beforeAll(() => {
     deck10 = Number(db.prepare("INSERT INTO decks(title) VALUES ('Scale deck')").run().lastInsertRowid);
-    mat10 = Number(
-      db.prepare("INSERT INTO materials(deck_id, kind, name, page_count, status) VALUES (?, 'text', 'Big book', ?, 'ready')").run(deck10, PAGES10).lastInsertRowid,
-    );
+    mat10 = Number(db.prepare("INSERT INTO materials(deck_id, kind, name, page_count, status) VALUES (?, 'text', 'Big book', ?, 'ready')").run(deck10, PAGES10).lastInsertRowid);
     const insPage = db.prepare('INSERT INTO pages(material_id, page_no, text) VALUES (?,?,?)');
     for (let i = 1; i <= PAGES10; i++) {
       const text = `${sentence10(i)}. ${'The process continues in an orderly fashion across the whole system. '.repeat(14)}Closing notes for section ${i} end here.`;
@@ -623,7 +621,8 @@ describe('batch 10: scale — a big source resolves fast and buckets correctly',
     }
     const insQ10 = (page: number, quote: string | null, claimed: number) =>
       Number(
-        db.prepare('INSERT INTO questions(deck_id, material_id, type, level, payload, source_page, source_quote) VALUES (?,?,?,?,?,?,?)')
+        db
+          .prepare('INSERT INTO questions(deck_id, material_id, type, level, payload, source_page, source_quote) VALUES (?,?,?,?,?,?,?)')
           .run(deck10, mat10, 'mc', 2, JSON.stringify({ stem: `Scale question ${page} ${quote ?? 'claimed'}?`, options: ['a', 'b'], answer: 0, explanation: 'x' }), claimed, quote).lastInsertRowid,
       );
     // Exact-quote questions on every 3rd page (x2), all claiming page 1.

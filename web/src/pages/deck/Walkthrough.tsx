@@ -9,6 +9,7 @@ import { Rich } from '../../components/Rich';
 import { PdfPageView } from '../../components/PdfPage';
 import { useDeck } from './DeckLayout';
 import { useTitle } from '../../title';
+import { RecallScoringNotice, WalkPageCheckResult } from './WalkthroughSummary';
 
 /**
  * Walkthrough: guided page-by-page reading of one source in a desktop split view —
@@ -62,17 +63,17 @@ interface WalkData {
 type Phase = 'predict' | 'read' | 'prove' | 'done';
 
 const TEXT_SIZES = [15, 16, 17, 18, 20];
-const STATE_LABEL: Record<WalkState, string> = { visited: 'read, not proven yet', verified: 'verified', shaky: 'shaky — revisit advised' };
+const STATE_LABEL: Record<WalkState, string> = { visited: 'read, not checked yet', verified: 'page check passed', shaky: 'check not passed — revisit advised' };
 const pageComplete = (p: WalkPage) => p.complete ?? (p.read_only ? p.state === 'visited' || p.state === 'verified' : p.state === 'verified' && p.proof_fresh !== false);
 const pageNeedsQuestions = (p: WalkPage) => p.coverage === 'none' || p.coverage === 'few';
 const pageStateLabel = (p: WalkPage) => {
   if (p.run_state) return `questions in progress — ${p.run_state.correctIds.length + p.run_state.wrongIds.length} of ${p.questions} answered`;
-  if (p.coverage === 'low_text') return p.state ? 'read — complete (almost no readable text on this page)' : 'not visited yet (almost no readable text on this page)';
-  if (p.read_only) return p.state ? `read — complete (${p.questions} of ${p.target_questions} questions, needs more)` : `not visited yet — needs questions (${p.questions} of ${p.target_questions})`;
-  if (p.state === 'verified' && p.proof_fresh === false) return 'verified earlier — recheck due';
-  if (p.state === 'verified' && p.next_recheck_at) return `verified — next recheck ${dateLabel(p.next_recheck_at)}`;
-  const base = p.state ? STATE_LABEL[p.state] : 'not visited yet';
-  return p.coverage === 'few' ? `${base} — needs more questions (${p.questions} of ${p.target_questions})` : base;
+  if (p.read_only) return p.state ? 'marked read — not tested (no questions)' : 'not visited yet — no questions';
+  const base = p.state === 'verified' && p.proof_fresh === false ? 'check passed earlier — recheck due' : p.state ? STATE_LABEL[p.state] : 'not visited yet';
+  const score = p.total > 0 && (p.state === 'verified' || p.state === 'shaky') ? ` — last score ${p.correct}/${p.total}` : '';
+  const coverage = p.coverage === 'few' ? ` — ${p.questions} of ${p.target_questions} suggested questions` : p.coverage === 'low_text' ? ' — little readable text; coverage unknown' : '';
+  const recheck = p.state === 'verified' && p.proof_fresh !== false && p.next_recheck_at ? ` — next recheck ${dateLabel(p.next_recheck_at)}` : '';
+  return `${base}${score}${coverage}${recheck}`;
 };
 const dateLabel = (iso: string | null) => {
   if (!iso) return '';
@@ -261,10 +262,10 @@ export default function Walkthrough() {
     setPageJump(cur?.page != null ? String(cur.page) : '');
   }, [cur?.page]);
   const curQuestions = cur ? (pageQ.get(cur.page) ?? []) : [];
-  const verifiedCount = pages.filter((p) => !p.read_only && p.state === 'verified').length;
+  const passedCount = pages.filter((p) => !p.read_only && p.state === 'verified' && p.proof_fresh !== false).length;
+  const recheckDueCount = pages.filter((p) => !p.read_only && p.state === 'verified' && p.proof_fresh === false).length;
   const readCompleteCount = pages.filter((p) => p.read_only && pageComplete(p)).length;
   const shakyCount = pages.filter((p) => !p.read_only && p.state === 'shaky').length;
-  const completeCount = pages.filter(pageComplete).length;
   const synthEligible = useMemo(() => {
     const verifiedPages = new Set(pages.filter((p) => p.state === 'verified').map((p) => p.page));
     return (data?.questions ?? []).filter((q) => q.source_page != null && verifiedPages.has(q.source_page)).length >= 3;
@@ -489,7 +490,7 @@ export default function Walkthrough() {
     let next = pages.findIndex((pg, i) => i > current && needs(pg));
     if (next < 0) next = pages.findIndex(needs);
     if (next < 0) {
-      toast('Nothing waiting — every page is proved and fresh.');
+      toast('Nothing waiting — page checks are current and pages without questions are marked read.');
       return;
     }
     if (next === current) {
@@ -613,7 +614,7 @@ export default function Walkthrough() {
       const res = await api<{ runId: string; questionIds: number[] }>(`/decks/${deckId}/walk/${materialId}/synthesis`, { body: { action: 'start' } });
       const byId = new Map((data?.questions ?? []).map((q) => [q.id, q]));
       const qs = res.questionIds.map((id) => byId.get(id)).filter((q): q is WalkQ => !!q);
-      if (!qs.length) throw new Error('No verified questions to mix yet — prove a few pages first.');
+      if (!qs.length) throw new Error('No questions to mix yet — pass a few page checks first.');
       setSynthRunId(res.runId);
       setSynthQuestions(qs);
       setRecapResult(null);
@@ -799,7 +800,7 @@ export default function Walkthrough() {
           <div className="mt-2 flex items-end gap-4">
             <span className="num font-serif text-[52px] font-[400] leading-[0.9] tracking-[-0.02em]">{pct}%</span>
             <p className="pb-1 text-[13.5px] text-ink-2">
-              {recapResult.correct} of {recapResult.total} across your verified pages.
+              {recapResult.correct} of {recapResult.total} across pages with a passed check.
             </p>
           </div>
           <div className="mt-4 h-2 max-w-[240px] overflow-hidden rounded-full bg-line" aria-hidden>
@@ -813,7 +814,7 @@ export default function Walkthrough() {
             <div className="mt-6">
               <p className="text-[13px] font-medium text-ink-2">
                 {markedShaky.length > 0
-                  ? 'Pages that didn’t hold together — they’re marked shaky. Re-read and re-prove them; the missed questions will be waiting to retry:'
+                  ? 'Pages that didn’t hold together — they’re marked shaky. Re-read and check them again; the missed questions will be waiting to retry:'
                   : 'Pages that need another look:'}
               </p>
               <div className="mt-2 flex flex-wrap gap-1.5">
@@ -912,32 +913,22 @@ export default function Walkthrough() {
 
     if (phase === 'done') {
       const missedHere = remediation && cur.state === 'verified' ? remediation.questionIds.filter((id) => data.questions.find((q) => q.id === id)?.source_page === cur.page) : [];
-      const pct = cur.total ? Math.round((cur.correct / cur.total) * 100) : 0;
       const hasNext = current < pages.length - 1;
       return (
         <div className="rise">
           <div className="eyebrow outline-none" tabIndex={-1} data-done-heading>
             Page {cur.page}
           </div>
-          {cur.total > 0 ? (
+          {!cur.read_only && cur.total > 0 ? (
             <>
-              <div className="mt-2 flex items-end gap-4">
-                <span className="num font-serif text-[52px] font-[400] leading-[0.9] tracking-[-0.02em]">
-                  {cur.correct}
-                  <span className="text-[28px] text-faint">/{cur.total}</span>
-                </span>
-                <p className="pb-1 text-[13.5px] text-ink-2">{cur.state === 'verified' ? 'Verified — you proved this page.' : 'Shaky — worth a re-read of the highlighted sentences, then retry.'}</p>
-              </div>
-              <div className="mt-4 h-2 max-w-[240px] overflow-hidden rounded-full bg-line" aria-hidden>
-                <div className={`h-full rounded-full ${meterColor(pct)}`} style={{ width: `${pct}%` }} />
-              </div>
-              {cur.proved_at && <p className="mt-2 text-[12.5px] text-faint">Proved {dateLabel(cur.proved_at)}</p>}
+              <WalkPageCheckResult correct={cur.correct} total={cur.total} passed={cur.state === 'verified'} questions={cur.questions} targetQuestions={cur.target_questions} coverage={cur.coverage} />
+              {cur.proved_at && <p className="mt-2 text-[12.5px] text-faint">Last passed {dateLabel(cur.proved_at)}</p>}
               {cur.state === 'verified' && cur.next_recheck_at && (
                 <p className="mt-1 text-[12.5px] text-faint">Next recheck due {dateLabel(cur.next_recheck_at)} — passing it keeps the tick and pushes the date out</p>
               )}
             </>
           ) : (
-            <p className="mt-2 font-serif text-[22px] leading-tight">Read — this page has no questions, so reading completes it.</p>
+            <p className="mt-2 font-serif text-[22px] leading-tight">Read-only — this page has no active questions and is not currently tested.</p>
           )}
 
           <ExplainBack
@@ -954,8 +945,8 @@ export default function Walkthrough() {
           {missedHere.length > 0 && (
             <div className="mt-5 rounded-xl border border-line bg-surface px-4 py-3.5">
               <p className="text-[13.5px] leading-relaxed text-ink-2">
-                You missed {missedHere.length} synthesis question{missedHere.length === 1 ? '' : 's'} from this page. Now that it’s proved again, retry {missedHere.length === 1 ? 'it' : 'them'} from
-                memory to close the loop.
+                You missed {missedHere.length} synthesis question{missedHere.length === 1 ? '' : 's'} from this page. Now that its check is passed again, retry{' '}
+                {missedHere.length === 1 ? 'it' : 'them'} from memory to close the loop.
               </p>
               <Button variant="secondary" size="sm" className="mt-3" onClick={() => setRemed({ ids: missedHere })}>
                 Retry the missed questions
@@ -964,7 +955,7 @@ export default function Walkthrough() {
           )}
 
           <div className="mt-6 flex flex-wrap items-center gap-2">
-            {cur.total > 0 && (
+            {!cur.read_only && cur.total > 0 && (
               <Button
                 variant="ghost"
                 size="lg"
@@ -1000,18 +991,18 @@ export default function Walkthrough() {
     return (
       <div className="rise">
         <h2 className="font-serif text-[24px] font-[450] leading-tight">
-          {cur.run_state ? 'Pick up where you left off' : recheckDueHere ? 'Time to recheck this page' : curQuestions.length > 0 ? 'Read the page, then prove it' : 'Just this page to read'}
+          {cur.run_state ? 'Pick up where you left off' : recheckDueHere ? 'Time to recheck this page' : curQuestions.length > 0 ? 'Read the page, then check it' : 'Just this page to read'}
         </h2>
         <p className="mt-2 max-w-md text-[14px] leading-relaxed text-ink-2">
           {cur.run_state
             ? `You answered ${checkedHere} of ${curQuestions.length} questions on this page. Continue the same run, or reread first.`
             : recheckDueHere
-              ? `You proved this page${cur.proved_at ? ` on ${dateLabel(cur.proved_at)}` : ''}. Memory fades with time, so its tick now needs a fresh closed-book run to stay green — you can skim the page first if you like.`
+              ? `You passed this page’s check${cur.proved_at ? ` on ${dateLabel(cur.proved_at)}` : ''}. Memory fades with time, so its tick now needs a fresh closed-book run to stay green — you can skim the page first if you like.`
               : curQuestions.length > 0
-                ? `${curQuestions.length} question${curQuestions.length === 1 ? '' : 's'} waiting on the right. The tick for this page only turns green when you can answer them — reading alone leaves it pale. The page closes while you answer, so the answers have to come from memory.`
+                ? `${curQuestions.length} question${curQuestions.length === 1 ? '' : 's'} waiting on the right. Answer at least 70% correctly to pass this check. The page closes while you answer; choices may still help you recognize an answer. Questions may not cover every idea.`
                 : cur.coverage === 'low_text'
-                  ? 'This page has almost no readable text, so questions cannot be made from it yet. Reading still counts — marking it read completes this page.'
-                  : 'No questions were made from this page yet. Reading still counts — marking it read completes this page for now.'}
+                  ? 'This page has almost no readable text, so questions cannot be made from it yet. You can mark it read, but it will remain untested.'
+                  : 'No questions were made from this page yet. You can mark it read, but it will remain untested.'}
         </p>
         {pageNeedsQuestions(cur) && cur.coverage !== 'low_text' && (
           <div className="mt-4 rounded-xl border border-line bg-surface px-4 py-3.5">
@@ -1022,7 +1013,7 @@ export default function Walkthrough() {
             {cur.gen_tries > 0 && cur.gen_last_note && (
               <p className="mt-2 text-[12.5px] leading-relaxed text-faint">
                 Tried to make questions {cur.gen_tries}× — last time: {cur.gen_last_note}
-                {cur.gen_tries >= 3 && (cur.questions > 0 ? ' This page seems hard to generate from.' : ' This page may be mostly figures or tables — reading it still completes it.')}
+                {cur.gen_tries >= 3 && (cur.questions > 0 ? ' This page seems hard to generate from.' : ' This page may be mostly figures or tables — you can mark it read, but it remains untested.')}
               </p>
             )}
             <div className="mt-3 flex flex-wrap gap-2">
@@ -1109,10 +1100,13 @@ export default function Walkthrough() {
                 of {pages.length}
               </span>
             )}
-            <span className="hidden items-center gap-1 text-[12.5px] text-muted md:flex" title={`${verifiedCount} verified · ${readCompleteCount} read-only complete · ${shakyCount} shaky`}>
+            <span
+              className="hidden items-center gap-1 text-[12.5px] text-muted md:flex"
+              title={`${passedCount} current passed checks · ${readCompleteCount} marked read without questions · ${recheckDueCount} due for recheck · ${shakyCount} need another try`}
+            >
               <Check className="size-3.5 text-good" strokeWidth={2.5} aria-hidden />
               <span className="num">
-                {completeCount}/{pages.length}
+                {passedCount}/{pages.length} passed · {readCompleteCount} read only
               </span>
             </span>
             <div className="flex items-center gap-1">
@@ -1168,7 +1162,7 @@ export default function Walkthrough() {
               type="button"
               disabled={!synthEligible || navLocked}
               onClick={() => void startSynthesis()}
-              title={synthEligible ? 'Mixed questions from verified pages — weak pages get marked for another look' : 'Verify a few pages first'}
+              title={synthEligible ? 'Mixed questions from pages with a passed check — weak pages get marked for another look' : 'Pass a few page checks first'}
               className="hidden h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-40 md:flex"
             >
               <Shuffle className="size-3.5" strokeWidth={2} aria-hidden /> Synthesis
@@ -1407,7 +1401,7 @@ function ClosedBookPanel({ kind, page, onPeek }: { kind: ClosedKind; page: numbe
     },
     recap: {
       title: 'From memory',
-      body: 'Mixed questions from your verified pages, answered with the book shut.',
+      body: 'Mixed questions from pages with a passed check, answered with the book shut.',
       peek: 'Show the page — end the recap',
     },
     remed: {
@@ -1753,6 +1747,7 @@ function QuizRunner({
               <Rich text={q.stem} />
             </h2>
             <p className="mt-2 text-[13.5px] text-muted">Say the answer in your own words before you see the choices.</p>
+            <RecallScoringNotice />
             <textarea
               data-recall
               value={recall}
@@ -1776,7 +1771,7 @@ function QuizRunner({
             <QuestionView q={q} deckId={deckId} response={response} onChange={changeResponse} reveal={reveal} animate />
             {reveal && recallFirst && q.type !== 'short' && recall.trim() && (
               <p className="mt-3 text-[13px] text-muted">
-                You wrote: <span className="text-ink-2">“{recall}”</span>
+                Your ungraded recall: <span className="text-ink-2">“{recall}”</span>
               </p>
             )}
           </>
