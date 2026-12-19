@@ -98,25 +98,30 @@ export function QuestionView({
 
   return (
     <div>
-      <div className="flex items-center gap-2 text-[12px] text-muted">
-        {number !== undefined && <span className="num font-mono font-medium text-ink">{String(number).padStart(2, '0')}</span>}
-        <span>{TYPE[q.type]}</span>
-        {q.concept && (
-          <>
-            <span className="text-faint">·</span>
-            <span className="truncate text-ink-2">{q.concept}</span>
-          </>
-        )}
-        <span className="text-faint">·</span>
-        <span title="Difficulty">Level {q.level}</span>
-        {onReport && (
-          <button onClick={onReport} className="ml-auto text-faint transition hover:text-ink">
-            Report
-          </button>
-        )}
-      </div>
+      {/* Meta row (type · concept · level · Report): only where questions are numbered
+          (tests & reviews). On focused question screens (Practice, Savant) it's just
+          clutter above the stem — the question type is obvious from the controls. */}
+      {number !== undefined && (
+        <div className="flex items-center gap-2 text-[12px] text-muted">
+          <span className="num font-mono font-medium text-ink">{String(number).padStart(2, '0')}</span>
+          <span>{TYPE[q.type]}</span>
+          {q.concept && (
+            <>
+              <span className="text-faint">·</span>
+              <span className="truncate text-ink-2">{q.concept}</span>
+            </>
+          )}
+          <span className="text-faint">·</span>
+          <span title="Difficulty">Level {q.level}</span>
+          {onReport && (
+            <button onClick={onReport} className="ml-auto text-faint transition hover:text-ink">
+              Report
+            </button>
+          )}
+        </div>
+      )}
 
-      <h2 className={`mt-3 font-serif font-[430] leading-[1.3] tracking-[-0.01em] text-ink ${size === 'lg' ? 'text-[25px] md:text-[27px]' : 'text-[20px]'}`}>
+      <h2 className={`${number !== undefined ? 'mt-3 ' : ''}font-serif font-[430] leading-[1.3] tracking-[-0.01em] text-ink ${size === 'lg' ? 'text-[25px] md:text-[27px]' : 'text-[20px]'}`}>
         <Rich text={q.stem} />
       </h2>
       {q.type === 'multi' && !locked && <p className="mt-2 text-[13px] text-muted">Select {q.selectCount ? `${q.selectCount}` : 'all that apply'}.</p>}
