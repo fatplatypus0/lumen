@@ -539,7 +539,7 @@ export function fileIsMissing(m: { kind: string; file_name: string | null }): bo
 export async function restoreOriginalFile(id: number, file: File) {
   const form = new FormData();
   form.append('files', file);
-  return api<{ ok: boolean }>(`/materials/${id}/restore`, { method: 'POST', body: form });
+  return api<{ ok: boolean }>(`/materials/${id}/restore`, { form });
 }
 
 /** Open the OS file picker; resolves null when cancelled. */
