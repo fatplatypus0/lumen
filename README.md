@@ -23,6 +23,8 @@ npm run format       # prettier --write
 
 Data lives in `data/` (SQLite `lumen.db` plus uploaded files). Override it with `LUMEN_DATA_DIR`. A sample PDF is in `samples/`.
 
+**Demo deck:** on the first run against an empty database (no decks at all), Lumen automatically seeds a ready-made study deck — “Biology — Cells, Mitosis & DNA” (🧬) with 26 questions, 12 flashcards and a few days of practice history — so every screen has something to explore. It never re-seeds once you have decks of your own; delete it like any deck. Opt out with `LUMEN_DISABLE_DEMO_SEED=1`, or create it on demand in an existing library with `npm run seed:demo`.
+
 ## Put it online
 
 Lumen can run as a private, password-protected website on **Vercel**, with decks in **Turso** and PDFs in **Vercel Blob**. Step-by-step guide: [`DEPLOY.md`](DEPLOY.md).
