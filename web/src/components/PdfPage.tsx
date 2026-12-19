@@ -1,13 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { loadPdf, renderPage, type PdfDoc } from '../pdf';
+import { TextLayer } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { loadPdf, type PdfDoc } from '../pdf';
 
 /**
  * Renders one exact page of a PDF (the material's own file) to a canvas —
  * figures, layout and all — instead of extracted text. Fits the pane width,
  * scales with `zoom`, and reports failure via `onError` (missing file,
  * out-of-range page, load problem) so the caller can fall back to page text.
- * Built on the app's shared pdf.ts loader/renderer (same worker setup as the
- * reader and Katana).
+ *
+ * Quality details:
+ * - Supersampled: the canvas is rendered above CSS resolution (device pixels
+ *   × headroom, capped) so glyphs stay crisp at any zoom or display scaling.
+ * - A PDF.js text layer sits over the canvas (same pattern as the reader):
+ *   text is selectable/copyable while the canvas shows the true glyphs.
+ *   Scanned-image PDFs simply have no text items and stay canvas-only.
  */
 let cached: { url: string; promise: Promise<PdfDoc> } | null = null;
 function loadDoc(url: string): Promise<PdfDoc> {
@@ -32,6 +38,7 @@ export function PdfPageView({
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const layerRef = useRef<HTMLDivElement>(null);
   const errRef = useRef(onError);
   errRef.current = onError;
   const [fitW, setFitW] = useState(0);
@@ -50,7 +57,10 @@ export function PdfPageView({
   useEffect(() => {
     if (!fitW || !canvasRef.current) return;
     let cancelled = false;
-    let cancelRender = () => {};
+    let rendered = false;
+    let task: ReturnType<Awaited<ReturnType<PdfDoc['getPage']>>['render']> | null = null;
+    let layer: TextLayer | null = null;
+    const box = layerRef.current;
     (async () => {
       try {
         const doc = await loadDoc(url);
@@ -59,17 +69,48 @@ export function PdfPageView({
           errRef.current();
           return;
         }
-        const job = renderPage(doc, page, canvasRef.current!, fitW * zoom);
-        cancelRender = job.cancel;
-        await job.promise;
-        if (!cancelled) setReadyPage(page);
+        const pg = await doc.getPage(page);
+        const canvas = canvasRef.current;
+        if (cancelled || !canvas) return;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          errRef.current();
+          return;
+        }
+        const base = pg.getViewport({ scale: 1 });
+        const targetW = fitW * zoom;
+        const cssScale = targetW / base.width;
+        // Supersample: render beyond CSS pixels (capped canvas width) so the
+        // browser's downscale keeps edges crisp instead of soft.
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const pxScale = Math.min(cssScale * dpr * 1.6, 4096 / base.width);
+        const viewport = pg.getViewport({ scale: pxScale });
+        canvas.width = Math.max(1, Math.floor(viewport.width));
+        canvas.height = Math.max(1, Math.floor(viewport.height));
+        canvas.style.width = `${Math.round(targetW)}px`;
+        canvas.style.height = `${Math.round(targetW * (base.height / base.width))}px`;
+        task = pg.render({ canvasContext: ctx, viewport });
+        await task.promise;
+        if (cancelled) return;
+        setReadyPage(page);
+        rendered = true;
+        // Selectable text over the canvas (best-effort: image-only pages skip it).
+        if (box?.isConnected) {
+          box.replaceChildren();
+          layer = new TextLayer({ textContentSource: pg.streamTextContent(), container: box, viewport: pg.getViewport({ scale: cssScale }) });
+          await layer.render();
+        }
       } catch {
-        if (!cancelled) errRef.current();
+        // Once the canvas is on screen, later failures (e.g. text layer on an
+        // image-only page) must not trigger the text fallback.
+        if (!cancelled && !rendered) errRef.current();
       }
     })();
     return () => {
       cancelled = true;
-      cancelRender();
+      task?.cancel();
+      layer?.cancel();
+      box?.replaceChildren();
     };
   }, [url, page, zoom, fitW]);
 
@@ -78,9 +119,10 @@ export function PdfPageView({
       {!ready && <div className="aspect-[1/1.3] w-full animate-pulse rounded-md bg-sunk" aria-hidden />}
       <div
         style={{ width: fitW ? `${Math.round(fitW * zoom)}px` : '100%' }}
-        className={ready ? 'mx-auto overflow-hidden rounded-md bg-white shadow-[0_2px_18px_rgba(30,25,15,0.16)] ring-1 ring-line' : 'hidden'}
+        className={ready ? 'relative mx-auto overflow-hidden rounded-md bg-white shadow-[0_2px_18px_rgba(30,25,15,0.16)] ring-1 ring-line' : 'hidden'}
       >
-        <canvas ref={canvasRef} className="block h-auto w-full" aria-label={`PDF page ${page}`} />
+        <canvas ref={canvasRef} className="block" aria-label={`PDF page ${page}`} />
+        <div ref={layerRef} className="pdf-text-layer" role="group" aria-label={`Page ${page} text`} />
       </div>
     </div>
   );
