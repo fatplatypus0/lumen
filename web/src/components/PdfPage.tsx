@@ -92,12 +92,10 @@ export function PdfPageView({
         const targetW = fitPage && availH > 0 ? Math.min(fitW, (availH * base.width) / base.height) : fitW * zoom;
         setSheetW(targetW);
         const cssScale = targetW / base.width;
-        // Supersample hard: render well beyond CSS pixels (device pixels ×2
-        // headroom, canvas size capped for memory) so the browser's downscale
-        // keeps edges crisp at any zoom or display scaling.
-        const dpr = Math.min(window.devicePixelRatio || 1, 3);
-        const maxScale = Math.min(6144 / base.width, 6144 / base.height, Math.sqrt(36e6 / (base.width * base.height)));
-        const pxScale = Math.min(cssScale * dpr * 2, maxScale);
+        // Supersample: render beyond CSS pixels (capped canvas width) so the
+        // browser's downscale keeps edges crisp instead of soft.
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const pxScale = Math.min(cssScale * dpr * 1.6, 4096 / base.width);
         const viewport = pg.getViewport({ scale: pxScale });
         canvas.width = Math.max(1, Math.floor(viewport.width));
         canvas.height = Math.max(1, Math.floor(viewport.height));
@@ -132,13 +130,8 @@ export function PdfPageView({
     <div ref={wrapRef} className="relative">
       {!ready && <div className="aspect-[1/1.3] w-full animate-pulse rounded-md bg-sunk" aria-hidden />}
       <div
-        style={{
-          width: sheetW ? `${Math.round(sheetW)}px` : '100%',
-          // Integer-pixel centering: a half-pixel offset makes the browser
-          // composite the sheet softly ("fuzzy" text) even when the canvas is sharp.
-          marginLeft: sheetW && fitW > sheetW ? `${Math.round((fitW - sheetW) / 2)}px` : undefined,
-        }}
-        className={ready ? 'relative overflow-hidden rounded-md bg-white shadow-[0_2px_18px_rgba(30,25,15,0.16)] ring-1 ring-line' : 'hidden'}
+        style={{ width: sheetW ? `${Math.round(sheetW)}px` : '100%' }}
+        className={ready ? 'relative mx-auto overflow-hidden rounded-md bg-white shadow-[0_2px_18px_rgba(30,25,15,0.16)] ring-1 ring-line' : 'hidden'}
       >
         <canvas ref={canvasRef} className="block" aria-label={`PDF page ${page}`} />
         <div ref={layerRef} className="pdf-text-layer" role="group" aria-label={`Page ${page} text`} />
