@@ -1,7 +1,18 @@
 /** Walkthrough data: page grouping and progress persistence (server/study.ts). */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../db.ts';
-import { finishWalkPage, getWalkthrough, listWalkthroughs, markWalkExplained, markWalkPageRead, resetWalkthrough, saveWalkPartial, saveWalkProgress, walkRunContext } from '../study.ts';
+import {
+  finishWalkPage,
+  generateWalkPageQuestions,
+  getWalkthrough,
+  listWalkthroughs,
+  markWalkExplained,
+  markWalkPageRead,
+  resetWalkthrough,
+  saveWalkPartial,
+  saveWalkProgress,
+  walkRunContext,
+} from '../study.ts';
 
 let deckId: number;
 let matId: number;
@@ -152,5 +163,75 @@ describe('batch 1: trustworthy progress', () => {
     const w = getWalkthrough(deckId, matId)!;
     expect(w.pages.every((p) => p.state === null && !p.complete && !p.in_progress && p.proved_at === null)).toBe(true);
     expect(listWalkthroughs(deckId)[0]).toMatchObject({ verified: 0, readComplete: 0, completePages: 0, complete: false, inProgress: 0 });
+  });
+});
+
+describe('batch 2: per-page coverage and backfill', () => {
+  let deck2: number;
+  let mat2: number;
+
+  const insQ2 = (stem: string, page: number) =>
+    Number(
+      db
+        .prepare('INSERT INTO questions(deck_id, material_id, type, level, payload, source_page) VALUES (?,?,?,?,?,?)')
+        .run(deck2, mat2, 'mc', 2, JSON.stringify({ stem, options: ['a', 'b', 'c'], answer: 0, explanation: 'x' }), page).lastInsertRowid,
+    );
+
+  beforeAll(() => {
+    deck2 = Number(db.prepare("INSERT INTO decks(title) VALUES ('Coverage deck')").run().lastInsertRowid);
+    mat2 = Number(db.prepare("INSERT INTO materials(deck_id, kind, name, page_count, status) VALUES (?, 'text', 'Coverage notes', 4, 'ready')").run(deck2).lastInsertRowid);
+    const insPage = db.prepare('INSERT INTO pages(material_id, page_no, text) VALUES (?,?,?)');
+    const longSentence = 'The mitochondrion produces ATP through oxidative phosphorylation in the inner membrane. ';
+    insPage.run(mat2, 1, longSentence.repeat(36)); // ~3.2k chars -> target 4
+    insPage.run(
+      mat2,
+      2,
+      [
+        'Photosynthesis is the process by which green plants make food from sunlight water and carbon dioxide.',
+        'Chlorophyll is the green pigment in plant leaves that absorbs light energy for photosynthesis.',
+        'Mitochondria are organelles inside cells that release energy from food during respiration.',
+        'Respiration is the process by which living cells release energy from glucose for all life processes.',
+      ].join(' '),
+    ); // ~450 chars -> target 2, no questions yet
+    insPage.run(mat2, 3, 'Figure 2.1'); // low readable text
+    insPage.run(mat2, 4, 'Cellular respiration takes place mainly in the mitochondria of the cell. '.repeat(26)); // ~2k chars -> target 3
+
+    for (let i = 1; i <= 4; i++) insQ2(`Covered page question ${i}?`, 1);
+    insQ2('Lonely question on page four?', 4);
+  });
+
+  afterAll(() => {
+    db.prepare('DELETE FROM decks WHERE id = ?').run(deck2);
+  });
+
+  it('classifies coverage per page and counts hub gaps', () => {
+    const w = getWalkthrough(deck2, mat2)!;
+    expect(w.pages.map((p) => [p.page, p.coverage, p.target_questions])).toEqual([
+      [1, 'covered', 4],
+      [2, 'none', 2],
+      [3, 'low_text', 0],
+      [4, 'few', 3],
+    ]);
+    const hub = listWalkthroughs(deck2)[0];
+    expect(hub).toMatchObject({ totalPages: 4, needsQuestions: 2, lowTextPages: 1 });
+  });
+
+  it('refuses low-text pages plainly and leaves covered pages alone', async () => {
+    await expect(generateWalkPageQuestions(deck2, mat2, 3)).rejects.toThrow(/almost no readable text/);
+    const covered = await generateWalkPageQuestions(deck2, mat2, 1);
+    expect(covered.added).toBe(0);
+    expect(covered.message).toMatch(/already has enough/);
+  });
+
+  it('backfills a none page with on-page questions (offline path)', async () => {
+    const res = await generateWalkPageQuestions(deck2, mat2, 2);
+    expect(res.added).toBeGreaterThanOrEqual(1);
+    expect(res.page.questions).toBeGreaterThanOrEqual(2);
+    expect(res.page.coverage).toBe('covered');
+    const w = getWalkthrough(deck2, mat2)!;
+    const page2qs = w.questions.filter((q) => q.source_page === 2);
+    expect(page2qs.length).toBe(res.page.questions);
+    const hub = listWalkthroughs(deck2)[0];
+    expect(hub.needsQuestions).toBe(1); // only the "few" page remains
   });
 });

@@ -22,6 +22,8 @@ interface HubItem {
   completePages: number;
   complete: boolean;
   inProgress: number;
+  needsQuestions: number;
+  lowTextPages: number;
   visited: number;
   shaky: number;
   currentPage: number | null;
@@ -62,6 +64,7 @@ export default function WalkthroughHub() {
           const visited = h?.visited ?? 0;
           const shaky = h?.shaky ?? 0;
           const inProgress = h?.inProgress ?? 0;
+          const needsQuestions = h?.needsQuestions ?? 0;
           const started = verified + readComplete + visited + shaky + inProgress > 0;
           const complete = h?.complete ?? (total > 0 && completePages === total);
           const pct = (n: number) => (total ? `${Math.round((n / total) * 100)}%` : '0%');
@@ -75,6 +78,12 @@ export default function WalkthroughHub() {
                 <div className="num mt-0.5 text-[12.5px] text-muted">
                   {total} page{total === 1 ? '' : 's'}
                   {h && h.questions > 0 ? ` · ${h.questions} questions` : ''}
+                  {needsQuestions > 0 && (
+                    <span className="text-bad">
+                      {' '}
+                      · {needsQuestions} page{needsQuestions === 1 ? '' : 's'} need{needsQuestions === 1 ? 's' : ''} questions
+                    </span>
+                  )}
                 </div>
                 {started && (
                   <>

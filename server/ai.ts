@@ -123,6 +123,40 @@ ${
   return (raw.questions ?? []).map((q) => normalizeQuestion(q, pageNos)).filter(Boolean) as GenQuestion[];
 }
 
+/**
+ * Backfill questions for one Walkthrough page. Unlike chunk generation, the model
+ * sees a single page and must return a small, exact count, so coverage can be
+ * repaired page by page without attribution drifting to neighbouring pages.
+ */
+export async function generatePageQuestionsAI(page: PageText, count: number, focusConcepts: string[], existingStems: string[]): Promise<GenQuestion[]> {
+  const n = Math.max(1, Math.min(8, Math.round(count) || 1));
+  const user = `Write exactly ${n} NEW questions grounded ONLY in the single page below.
+Return JSON: { "questions": [ ... ] }
+${QUESTION_SPEC}
+
+PAGE ${page.page_no}:
+${page.text}
+
+Focus on these concepts when relevant: ${focusConcepts.join('; ') || 'the most important ideas on this page'}.
+Spread difficulty levels sensibly for just ${n} question${n === 1 ? '' : 's'}.
+Every question must be supported by this page alone, with a verbatim quote from this page.
+They must test different facts or angles than these existing questions (do not repeat or rephrase them):
+${
+  existingStems
+    .slice(0, 40)
+    .map((s) => `- ${s.split(/\s+/).slice(0, 12).join(' ')}`)
+    .join('\n') || '- (none)'
+}`;
+  const raw = await chatJSON<{ questions?: unknown[] }>(SYSTEM, user, {
+    maxTokens: Math.min(5000, 1500 + n * 700),
+    temperature: 0.5,
+  });
+  return (raw.questions ?? [])
+    .map((q) => normalizeQuestion(q, [page.page_no]))
+    .filter(Boolean)
+    .slice(0, n) as GenQuestion[];
+}
+
 export async function generateDocAI(kind: 'guide' | 'summary', title: string, pages: PageText[], instructions: string | undefined, pageOffset: number): Promise<string> {
   const sys = `You are an expert teacher who writes clear, well-structured study material in Markdown. Use only facts from the source text.\n${MATH_STYLE}`;
   const cite = pageOffset

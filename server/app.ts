@@ -73,6 +73,7 @@ import {
   markWalkPageRead,
   markWalkExplained,
   resetWalkthrough,
+  generateWalkPageQuestions,
   weakSpots,
 } from './study.ts';
 import { searchAll } from './search.ts';
@@ -859,6 +860,13 @@ app.get(
     const w = getWalkthrough(d.id, int(req.params.materialId));
     if (!w) throw new HttpError(404, 'Source not found');
     return w;
+  }),
+);
+app.post(
+  '/api/decks/:id/walk/:materialId/pages/:page/questions',
+  h(async (req) => {
+    const d = getDeck(idParam(req));
+    return generateWalkPageQuestions(d.id, int(req.params.materialId), int(req.params.page));
   }),
 );
 app.post(
