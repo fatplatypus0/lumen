@@ -4,7 +4,7 @@ import { aiEnabled } from './llm.ts';
 import { generatePageQuestionsAI, gradeShortAI } from './ai.ts';
 import { generateOffline } from './heuristic.ts';
 import { topUpQuestions } from './ingest.ts';
-import { findQuoteAttribution, jaccard, repairMaterialAttribution, storeGenerated, type PageTextRow, type QuoteAttribution } from './store.ts';
+import { findQuoteAttributionPrepared, jaccard, preparePages, repairMaterialAttribution, storeGenerated, type PageTextRow, type PreparedPages, type QuoteAttribution } from './store.ts';
 import { HttpError } from './pdf.ts';
 import { gradeLocal, masteryLabel, masteryOf, minutesSince, scoreCandidate, sigmoid, type Response } from './grading.ts';
 import { calibration, conceptRetention, deckReadiness, effectiveMastery, nextStability, parseUtc, shouldRetire } from './memory.ts';
@@ -922,10 +922,12 @@ function resolveQuestionPage(
   q: Pick<QuestionRow, 'source_page' | 'source_quote' | 'concept_id'>,
   pageTexts: PageTextRow[],
   conceptPageById: Map<number, number | null>,
+  prep?: PreparedPages,
 ): { page: number; attribution: QuoteAttribution | null } {
-  const valid = (n: number | null | undefined) => n != null && (pageTexts.length === 0 || pageTexts.some((p) => p.page_no === n));
+  const P = prep ?? (pageTexts.length ? preparePages(pageTexts) : null);
+  const valid = (n: number | null | undefined) => n != null && (P === null || P.pageSet.has(n));
   const cp = q.concept_id ? (conceptPageById.get(q.concept_id) ?? null) : null;
-  const attribution = q.source_quote ? findQuoteAttribution(pageTexts, q.source_quote, valid(q.source_page) ? q.source_page : null, valid(cp) ? cp : null) : null;
+  const attribution = q.source_quote && P ? findQuoteAttributionPrepared(P, q.source_quote, valid(q.source_page) ? q.source_page : null, valid(cp) ? cp : null) : null;
   if (attribution) return { page: attribution.page, attribution };
   if (valid(q.source_page)) return { page: q.source_page!, attribution };
   if (valid(cp)) return { page: cp!, attribution };
@@ -953,6 +955,7 @@ export function getWalkthrough(deckId: number, materialId: number) {
   const qs = db.prepare("SELECT * FROM questions WHERE deck_id = ? AND material_id = ? AND status = 'active' ORDER BY id").all(deckId, materialId) as QuestionRow[];
   const pageTexts = db.prepare('SELECT page_no, text FROM pages WHERE material_id = ? ORDER BY page_no').all(materialId) as PageTextRow[];
   const pageNos = pageTexts.map((p) => p.page_no);
+  const prep = preparePages(pageTexts);
   const conceptPageById = new Map(
     (db.prepare('SELECT id, source_page FROM concepts WHERE material_id = ?').all(materialId) as { id: number; source_page: number | null }[]).map((c) => [c.id, c.source_page]),
   );
@@ -960,7 +963,7 @@ export function getWalkthrough(deckId: number, materialId: number) {
   // Resolve each question's real page once; persist quote-verified corrections (page + how we know).
   const resolved = new Map<number, number>();
   for (const q of qs) {
-    const r = resolveQuestionPage(q, pageTexts, conceptPageById);
+    const r = resolveQuestionPage(q, pageTexts, conceptPageById, prep);
     resolved.set(q.id, r.page);
     const a = r.attribution;
     if (a && (a.page !== q.source_page || a.method !== q.attribution || a.confidence !== q.attribution_confidence || a.offset !== q.evidence_offset)) {
@@ -1405,6 +1408,7 @@ export function listWalkthroughs(deckId: number) {
   const progStmt = db.prepare('SELECT page_no, state, run_state, next_recheck_at, gen_tries FROM walk_progress WHERE material_id = ?');
   return mats.map((m) => {
     const pageTexts = pageTextsStmt.all(m.id) as PageTextRow[];
+    const prep = preparePages(pageTexts);
     const pageNos = pageTexts.map((p) => p.page_no);
     const conceptPageById = new Map((conceptStmt.all(m.id) as { id: number; source_page: number | null }[]).map((c) => [c.id, c.source_page]));
     const union = new Set(pageNos);
@@ -1412,7 +1416,7 @@ export function listWalkthroughs(deckId: number) {
     let questions = 0;
     for (const r of qPagesStmt.all(deckId, m.id) as Pick<QuestionRow, 'source_page' | 'source_quote' | 'concept_id'>[]) {
       questions++;
-      const pg = resolveQuestionPage(r, pageTexts, conceptPageById).page;
+      const pg = resolveQuestionPage(r, pageTexts, conceptPageById, prep).page;
       union.add(pg);
       counts.set(pg, (counts.get(pg) ?? 0) + 1);
     }

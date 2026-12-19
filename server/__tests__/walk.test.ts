@@ -602,3 +602,71 @@ describe('batch 7: question quality controls & hard pages', () => {
     expect(hub.hardPages).toBe(1);
   });
 });
+
+describe('batch 10: scale — a big source resolves fast and buckets correctly', () => {
+  const PAGES10 = 240;
+  let deck10: number;
+  let mat10: number;
+  const truth10 = new Map<number, number[]>(); // page -> question ids that belong there
+  const sentence10 = (i: number) => `Zebra quokka section ${i} explains the femur lever mechanism in detail`;
+  const expectOn = (page: number, id: number) => truth10.set(page, [...(truth10.get(page) ?? []), id]);
+
+  beforeAll(() => {
+    deck10 = Number(db.prepare("INSERT INTO decks(title) VALUES ('Scale deck')").run().lastInsertRowid);
+    mat10 = Number(
+      db.prepare("INSERT INTO materials(deck_id, kind, name, page_count, status) VALUES (?, 'text', 'Big book', ?, 'ready')").run(deck10, PAGES10).lastInsertRowid,
+    );
+    const insPage = db.prepare('INSERT INTO pages(material_id, page_no, text) VALUES (?,?,?)');
+    for (let i = 1; i <= PAGES10; i++) {
+      const text = `${sentence10(i)}. ${'The process continues in an orderly fashion across the whole system. '.repeat(14)}Closing notes for section ${i} end here.`;
+      insPage.run(mat10, i, text);
+    }
+    const insQ10 = (page: number, quote: string | null, claimed: number) =>
+      Number(
+        db.prepare('INSERT INTO questions(deck_id, material_id, type, level, payload, source_page, source_quote) VALUES (?,?,?,?,?,?,?)')
+          .run(deck10, mat10, 'mc', 2, JSON.stringify({ stem: `Scale question ${page} ${quote ?? 'claimed'}?`, options: ['a', 'b'], answer: 0, explanation: 'x' }), claimed, quote).lastInsertRowid,
+      );
+    // Exact-quote questions on every 3rd page (x2), all claiming page 1.
+    for (let i = 1; i <= PAGES10; i += 3) {
+      expectOn(i, insQ10(i, sentence10(i), 1));
+      expectOn(i, insQ10(i, sentence10(i), 1));
+    }
+    // Loose-quote questions (punctuation moved): exact miss, punctuation-insensitive hit.
+    for (let i = 2; i <= PAGES10; i += 3) expectOn(i, insQ10(i, sentence10(i).replace(' explains', ', explains'), 1));
+    // Fuzzy questions (one word changed): only a token-window match can place them.
+    for (let i = 3; i <= PAGES10; i += 3) expectOn(i, insQ10(i, sentence10(i).replace('lever', 'pulley'), 1));
+    // Quote-less questions fall back to their claimed page.
+    for (let k = 0; k < 10; k++) {
+      const pg = ((k * 7) % PAGES10) + 1;
+      expectOn(pg, insQ10(pg, null, pg));
+    }
+    // A handful of progressed pages for hub agreement.
+    for (let i = 1; i <= 30; i += 3) saveWalkProgress(mat10, i, 'verified', 2, 2);
+  });
+
+  afterAll(() => {
+    db.prepare('DELETE FROM decks WHERE id = ?').run(deck10);
+  });
+
+  it('buckets every question onto its true page', () => {
+    const w = getWalkthrough(deck10, mat10)!;
+    expect(w.questions).toHaveLength(330);
+    expect(w.pages).toHaveLength(PAGES10);
+    const byId = new Map(w.questions.map((q) => [q.id, q.source_page]));
+    for (const [page, ids] of truth10) for (const id of ids) expect(byId.get(id)).toBe(page);
+  });
+
+  it('hub totals agree with the walk', () => {
+    const hub = listWalkthroughs(deck10)[0];
+    expect(hub.questions).toBe(330);
+    expect(hub.totalPages).toBe(PAGES10);
+    expect(hub.verified).toBe(10);
+  });
+
+  it('resolving a big source stays fast (no per-question full-text re-normalization)', () => {
+    const t0 = Date.now();
+    getWalkthrough(deck10, mat10);
+    listWalkthroughs(deck10);
+    expect(Date.now() - t0).toBeLessThan(4000);
+  });
+});
