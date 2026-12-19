@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, BookOpen, Check } from 'lucide-react';
+import { ArrowRight, BookOpen } from 'lucide-react';
+import { WalkProgressSummary } from './WalkthroughSummary';
 import { api } from '../../api';
 import { paths } from '../../paths';
 import { Loading, btn } from '../../components/ui';
@@ -50,10 +51,10 @@ export default function WalkthroughHub() {
   return (
     <div className="mx-auto max-w-3xl px-5 pb-24 pt-8 md:px-8">
       <div className="eyebrow">Walkthrough</div>
-      <h1 className="mt-1.5 font-serif text-[28px] font-[450] leading-tight tracking-[-0.015em]">Every page, proven.</h1>
+      <h1 className="mt-1.5 font-serif text-[28px] font-[450] leading-tight tracking-[-0.015em]">Read, check, and revisit.</h1>
       <p className="mt-2 max-w-xl text-[14px] leading-relaxed text-muted">
-        Read a source page by page and answer its questions before moving on — so nothing slips through untested. A green tick means you proved that page (and proved it recently — ticks come up for a
-        fresh recheck after a few days); pages with no questions count complete once read. Practice and Savant keep cycling the material afterwards.
+        Read a source page by page, then check what you remember. A passed check means at least 70% of its questions were answered correctly, not that every idea was tested. Pages without questions
+        can be marked read, but remain untested. Passed checks come due for a recheck after a few days.
       </p>
 
       <div className="mt-8 space-y-3">
@@ -72,7 +73,6 @@ export default function WalkthroughHub() {
           const freshVerified = Math.max(0, verified - recheckDue);
           const started = verified + readComplete + visited + shaky + inProgress > 0;
           const complete = h?.complete ?? (total > 0 && completePages === total);
-          const pct = (n: number) => (total ? `${Math.round((n / total) * 100)}%` : '0%');
           return (
             <div key={m.id} className="flex items-center gap-4 rounded-xl border border-line bg-surface px-5 py-4 shadow-xs">
               <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-sunk text-muted" aria-hidden>
@@ -96,37 +96,17 @@ export default function WalkthroughHub() {
                     </span>
                   )}
                 </div>
-                {started && (
-                  <>
-                    <div className="mt-2.5 flex h-2 max-w-sm overflow-hidden rounded-full bg-line" role="img" aria-label={`${completePages} of ${total} pages complete`}>
-                      {freshVerified > 0 && <span className="h-full bg-good transition-[width] duration-500" style={{ width: pct(freshVerified) }} />}
-                      {readComplete > 0 && <span className="h-full bg-good/35 transition-[width] duration-500" style={{ width: pct(readComplete) }} />}
-                      {visited + recheckDue > 0 && <span className="h-full bg-mark-strong transition-[width] duration-500" style={{ width: pct(visited + recheckDue) }} />}
-                      {shaky > 0 && <span className="h-full bg-bad transition-[width] duration-500" style={{ width: pct(shaky) }} />}
-                    </div>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[12px] text-muted">
-                      {complete ? (
-                        <span className="inline-flex items-center gap-1 font-medium text-good">
-                          <Check className="size-3.5" strokeWidth={2.5} aria-hidden /> Complete — every page proved or read
-                        </span>
-                      ) : (
-                        <>
-                          <span>
-                            <span className="num font-semibold text-ink-2">{completePages}</span> of {total} complete
-                          </span>
-                          <span className="num">
-                            · {verified} verified
-                            {readComplete > 0 ? ` · ${readComplete} read-only` : ''}
-                            {visited > 0 ? ` · ${visited} read` : ''}
-                          </span>
-                          {recheckDue > 0 && <span className="num text-mark-strong">· {recheckDue} due for a recheck</span>}
-                          {shaky > 0 && <span className="num text-bad">· {shaky} shaky</span>}
-                          {inProgress > 0 && <span>· questions in progress</span>}
-                          {h?.currentPage != null && <span>· resumes at page {h.currentPage}</span>}
-                        </>
-                      )}
-                    </div>
-                  </>
+                {h && (
+                  <WalkProgressSummary
+                    total={total}
+                    passed={freshVerified}
+                    readOnly={readComplete}
+                    recheckDue={recheckDue}
+                    shaky={shaky}
+                    inProgress={inProgress}
+                    currentPage={h.currentPage}
+                    complete={complete}
+                  />
                 )}
               </div>
               <Link to={paths.walk(deck.id, m.id)} className={btn(complete ? 'secondary' : 'primary', 'sm', 'shrink-0')}>
