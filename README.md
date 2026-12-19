@@ -1,6 +1,6 @@
 # Lumen
 
-Turn PDFs and notes into an adaptive study set: adaptive practice, spaced-repetition flashcards, practice tests, and study guides. Every answer links back to the page it came from. There is also a built-in **PDF page cutter**.
+Turn PDFs and notes into an adaptive study set: adaptive practice, spaced-repetition flashcards, practice tests, and study guides. Every answer links back to the page it came from. There is also a built-in page cutter, **Katana**.
 
 ## Run it
 
@@ -72,7 +72,7 @@ To check the fallback logic yourself: run `npx tsx scripts/mock-llm.ts 4010` (a 
 
 ## Features
 
-- **PDF cutter.** Pick "from page X to page Y" with live thumbnails (click start, then end; shift-click extends), cut, and view **only the cut file**.
+- **Katana.** Pick "from page X to page Y" with live thumbnails (click start, then end; shift-click extends), cut, and view **only the cut file**.
   - Inside a deck the cut becomes its own file that you can study on its own. Citations keep the original page numbers.
   - `/cutter` is a standalone, fully client-side tool with Download and Save to deck.
   - You can also choose a page range for each PDF while uploading.
@@ -123,7 +123,7 @@ Themes are plain CSS: each `[data-theme="…"]` block in `web/src/index.css` set
 |---|---|
 | `/` | Library (welcome screen with a sample deck when empty) |
 | `/new` | New deck |
-| `/cutter` | Standalone PDF cutter, runs in the browser |
+| `/cutter` | Katana — standalone PDF page cutter, runs in the browser |
 | `/settings` | AI provider settings |
 | `/deck/:id` | Overview: readiness, concepts, recent answers |
 | `/deck/:id/practice` | Adaptive practice (`?file=` to practice one source, `?concept=`) |
@@ -131,6 +131,6 @@ Themes are plain CSS: each `[data-theme="…"]` block in `web/src/index.css` set
 | `/deck/:id/tests`, `/deck/:id/tests/:testId` | Practice tests and results |
 | `/deck/:id/guide` | Study guides and summaries |
 | `/deck/:id/sources` | Sources; cuts are listed under their original |
-| `/deck/:id/sources/:fileId` | Reader (`?page=`), cutter (`?cut=1`), cut result (`?fresh=1`) |
+| `/deck/:id/sources/:fileId` | Reader (`?page=`), Katana (`?cut=1`), cut result (`?fresh=1`) |
 
 All in-app links are built with `web/src/paths.ts`, so they're always absolute. Old URLs (`/deck/:id/drill`, `/files/...`) redirect to the new ones.

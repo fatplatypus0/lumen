@@ -23,7 +23,7 @@ function errorFor(status: number, data: unknown): string {
   if (own) return own;
   if (status === 0 || status === 502 || status === 503 || status === 504) return SERVER_DOWN;
   if (status === 403 || status === 401) return 'The preview link has expired. Reload the page and try again.';
-  if (status === 413) return 'That file is too large to upload here. Try cutting it to the pages you need first (PDF Cutter).';
+  if (status === 413) return 'That file is too large to upload here. Try cutting it to the pages you need first (Katana).';
   return `Request failed (${status})`;
 }
 const parse = (text: string): unknown => {
