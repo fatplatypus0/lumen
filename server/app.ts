@@ -326,7 +326,7 @@ function settingsView() {
   const served = lastServed();
   const now = Date.now();
   const view = (p: Provider, i: number) => {
-    const h = healthOf(p.id);
+    const health = healthOf(p.id);
     return {
       id: p.id,
       name: p.name,
@@ -337,7 +337,7 @@ function settingsView() {
       key_hint: keyHint(p.apiKey),
       usable: usable(p),
       position: i,
-      health: { ...h, cooling: !!h.cooldownUntil && h.cooldownUntil > now, last_served: served === p.id },
+      health: { ...health, cooling: !!health.cooldownUntil && health.cooldownUntil > now, last_served: served === p.id },
     };
   };
   const active = chain.find((p) => !(healthOf(p.id).cooldownUntil! > now)) ?? chain[0];
@@ -366,6 +366,28 @@ app.put(
     const b = (req.body ?? {}) as { goals?: unknown };
     if (typeof b.goals !== 'object' || b.goals === null || Array.isArray(b.goals)) throw new HttpError(400, 'The goals object is invalid.');
     return { goals: setDailyGoals(b.goals as { newPerDay?: unknown; practicePerDay?: unknown }) };
+  }),
+);
+
+// Client crash reports (window error / unhandledrejection / render crashes). Message +
+// stack only — never URLs or study content — logged here, rate-limited per IP, and
+// nothing is persisted: this is visibility, not telemetry.
+const clientErrorHits = new Map<string, number[]>();
+app.post(
+  '/api/client-errors',
+  h((req) => {
+    const now = Date.now();
+    const ip = req.ip ?? '?';
+    const hits = (clientErrorHits.get(ip) ?? []).filter((t) => now - t < 600_000);
+    if (hits.length >= 10) throw new HttpError(429, 'Too many error reports.');
+    hits.push(now);
+    clientErrorHits.set(ip, hits);
+    const b = (typeof req.body === 'object' && req.body !== null ? req.body : {}) as Record<string, unknown>;
+    const kind = b.kind === 'unhandledrejection' ? 'unhandledrejection' : 'error';
+    const message = typeof b.message === 'string' && b.message ? b.message.slice(0, 500) : '(no message)';
+    const stack = typeof b.stack === 'string' ? b.stack.slice(0, 2000) : '';
+    console.error(`[client-error] ${kind}: ${message}${stack ? `\n${stack}` : ''}`);
+    return { ok: true };
   }),
 );
 

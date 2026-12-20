@@ -443,6 +443,7 @@ export function Segmented<T extends string>({
     measure();
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
+    // eslint-disable-next-line react/exhaustive-effect-dependencies -- options/size change the control layout; re-measure is the point
   }, [idx, options.length, size]);
   return (
     <div ref={wrap} role="group" aria-label={label} className="relative inline-flex rounded-lg border border-line bg-sunk/70 p-0.5">

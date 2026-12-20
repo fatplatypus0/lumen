@@ -100,7 +100,7 @@ export function PdfCutter({
   const [toText, setToText] = useState(String(clamp(initialTo ?? total)));
   const [range, setRange] = useState({ from: clamp(initialFrom), to: clamp(initialTo ?? total) });
   const [anchor, setAnchor] = useState<number | null>(null);
-  const [aspect, setAspect] = useState(1.414);
+  const [aspect, setAspect] = useState(Math.SQRT2);
   const thumbs = useRef<(HTMLButtonElement | null)[]>([]);
 
   useEffect(() => {

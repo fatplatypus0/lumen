@@ -469,6 +469,7 @@ export function Layout() {
       window.removeEventListener('focus', load);
       clearInterval(t);
     };
+    // eslint-disable-next-line react/exhaustive-effect-dependencies -- pathname is the intentional trigger: refresh sidebar decks on navigation
   }, [loc.pathname]);
   useEffect(() => {
     if (!drawerOpen) return;

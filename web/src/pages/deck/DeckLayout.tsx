@@ -45,6 +45,7 @@ export default function DeckLayout() {
     } catch (e) {
       setError((e as Error).message);
     }
+    // eslint-disable-next-line react/memo-dependencies -- reload schedules its own retry timer; its identity tracks deckId
   }, [deckId]);
 
   useEffect(() => {

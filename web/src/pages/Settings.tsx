@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Check, Plus, Trash2, X } from 'lucide-react';
 import { api, session, type Attempt, type ProviderView, type Settings } from '../api';
 import { Button, Loading, Toggle, useToast } from '../components/ui';
@@ -61,16 +61,16 @@ export default function SettingsPage() {
   const [busy, setBusy] = useState(false);
   const [chain, setChain] = useState<{ busy: boolean; result?: { ok: boolean; served_by?: string; error?: string; attempts: Attempt[] } }>({ busy: false });
 
-  const adopt = (r: Settings, keepOpen = false) => {
+  const adopt = useCallback((r: Settings, keepOpen = false) => {
     setS(r);
     const d = r.providers.map(toDraft);
     setDrafts(d);
     setSnapshot(JSON.stringify(payload(d)));
     if (!keepOpen) setOpen(new Set(r.providers.filter((p) => !p.usable).map((p) => p.id)));
-  };
+  }, []);
   useEffect(() => {
     api<Settings>('/settings').then((r) => adopt(r));
-  }, []);
+  }, [adopt]);
   // refresh health every 10 s while the page is open (without touching unsaved edits)
   useEffect(() => {
     const t = setInterval(

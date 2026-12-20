@@ -67,7 +67,7 @@ export function openRemoteDb(url: string, authToken: string | undefined): Better
     }
   }
   const strip = <T>(row: T): T => {
-    if (row && typeof row === 'object' && '_metadata' in row) delete (row as Record<string, unknown>)._metadata;
+    if (row && typeof row === 'object' && '_metadata' in row) delete (row as Record<string, unknown>)['_metadata'];
     return row;
   };
 

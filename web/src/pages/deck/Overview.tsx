@@ -29,6 +29,7 @@ export default function Overview() {
     api<WeakSpot[]>(`/decks/${id}/weakspots`)
       .then(setWeak)
       .catch(() => {});
+    // eslint-disable-next-line react/exhaustive-effect-dependencies -- questions.seen is the intentional trigger: refresh history after reviews
   }, [id, s.questions.seen]);
 
   const errors = deck.materials.filter((m) => m.status === 'error');

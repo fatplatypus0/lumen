@@ -532,7 +532,7 @@ export function runMigrations() {
     try {
       m.up();
     } catch (e) {
-      throw new Error(`Database migration ${m.id} (${m.name}) failed: ${e instanceof Error ? e.message : e}`);
+      throw new Error(`Database migration ${m.id} (${m.name}) failed: ${e instanceof Error ? e.message : e}`, { cause: e });
     }
     setSetting('schema_version', String(m.id));
   }
