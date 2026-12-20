@@ -4,6 +4,7 @@ import { db } from './db.ts';
 import { aiEnabled } from './llm.ts';
 import { resumePending } from './ingest.ts';
 import { resumeSavant } from './savant.ts';
+import { runReminderSweep } from './push.ts';
 import { seedDemoDeckIfEmpty } from './seedDemo.ts';
 import { repairAllAttribution } from './store.ts';
 import { CLOUD_DB } from './env.ts';
@@ -31,3 +32,9 @@ app.listen(port, '0.0.0.0', () => {
   resumePending();
   resumeSavant();
 });
+
+// Browser push reminders: one pass a minute, each pass only nudges browsers whose
+// local reminder time just arrived (and at most once per browser per local day).
+setInterval(() => {
+  runReminderSweep().catch((e) => console.warn('[push] sweep failed', e instanceof Error ? e.message : e));
+}, 60_000).unref();

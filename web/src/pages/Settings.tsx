@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Check, Plus, Trash2, X } from 'lucide-react';
 import { api, session, type Attempt, type ProviderView, type Settings } from '../api';
 import { Button, Loading, Toggle, useToast } from '../components/ui';
 import { AppearanceSettings } from '../components/ThemePicker';
+import { Reminders } from '../components/Reminders';
 import { DownloadBackup, RestoreBackup, backupAgo } from '../components/Backup';
 import { useTitle } from '../title';
 
@@ -142,7 +143,12 @@ export default function SettingsPage() {
 
   return (
     <div className="mx-auto max-w-3xl px-5 pb-24 pt-10 md:px-8">
-      <h1 className="title">Settings</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="title">Settings</h1>
+        <Button variant="ghost" size="sm" onClick={() => window.dispatchEvent(new CustomEvent('lumen:tour-start'))} data-tour-replay>
+          Replay the tour
+        </Button>
+      </div>
 
       {session.backups && (
         <section className="mt-10" id="backup">
@@ -171,6 +177,15 @@ export default function SettingsPage() {
         </div>
         <div className="pt-6">
           <AppearanceSettings />
+        </div>
+      </section>
+
+      <section className="mt-14" id="reminders">
+        <div className="border-b border-ink pb-2">
+          <h2 className="eyebrow">Reminders</h2>
+        </div>
+        <div className="pt-6">
+          <Reminders publicKey={s.push?.publicKey ?? null} />
         </div>
       </section>
 

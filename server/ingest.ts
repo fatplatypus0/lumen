@@ -3,6 +3,7 @@ import { db, FILE_DIR } from './db.ts';
 import { readFileBytes } from './files.ts';
 import { bg, jobClock, STALE_MS } from './bg.ts';
 import { extractPdfPages } from './pdf.ts';
+import { ocrPdfPages, pageNeedsOcr } from './ocr.ts';
 import { extractDocxPages, extractPptxPages } from './office.ts';
 import { aiEnabled, AllProvidersFailedError, FatalLlmError } from './llm.ts';
 import { critiqueAI, generateFromChunkAI, generateMoreAI } from './ai.ts';
@@ -168,6 +169,29 @@ async function processMaterial(id: number) {
             : m.kind === 'pptx'
               ? extractPptxPages(new Uint8Array(raw))
               : textToPages(raw.toString('utf8'));
+
+      // Scanned pages have no text layer: render them at 150 dpi and OCR before we
+      // conclude the document is unreadable. Only studied sources pay this cost, and a
+      // failed OCR pass just keeps whatever the text layer gave us (the <200-char
+      // guard below still reports a genuinely image-only file).
+      if (m.kind === 'pdf' && m.study) {
+        const weak = texts.map((t, i) => (pageNeedsOcr(t) ? i : -1)).filter((i) => i >= 0);
+        if (weak.length) {
+          try {
+            const ocr = await ocrPdfPages(
+              new Uint8Array(raw),
+              weak.map((i) => i + 1),
+              (done, total) => setStatus(id, 'extracting', { progress: 0.02 + (done / total) * 0.4 }),
+            );
+            for (const i of weak) {
+              const text = ocr.get(i + 1);
+              if (text && text.length > texts[i].trim().length) texts[i] = text;
+            }
+          } catch (e) {
+            console.warn('[ocr] pass failed:', (e as Error).message);
+          }
+        }
+      }
 
       db.transaction(() => {
         db.prepare('DELETE FROM pages WHERE material_id = ?').run(id);

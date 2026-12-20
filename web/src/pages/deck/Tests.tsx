@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
+
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { api, type QType, type Test } from '../../api';
@@ -22,6 +23,126 @@ const TYPES: { value: QType; label: string }[] = [
 ];
 
 const when = (s: string) => new Date(s.includes('T') ? s : s.replace(' ', 'T') + 'Z');
+
+interface SprintDay {
+  date: string;
+  daysLeft: number;
+  newCards: number;
+  reviews: number;
+  practice: number;
+  exam: boolean;
+}
+
+interface SprintRes {
+  exam_date: string | null;
+  exam_past: boolean;
+  days_left: number | null;
+  plan: { examDate: string; daysLeft: number; days: SprintDay[]; totals: { newCards: number; reviews: number; practice: number } } | null;
+}
+
+/** Exam-Sprint: set the date, get the day-by-day plan (see server/sprint.ts). */
+function SprintPanel() {
+  const { deck, reload } = useDeck();
+  const toast = useToast();
+  const [date, setDate] = useState(deck.exam_date ?? '');
+  const [busy, setBusy] = useState(false);
+  const [sprint, setSprint] = useState<SprintRes | null>(null);
+  const todayStr = new Date().toISOString().slice(0, 10);
+
+  useEffect(() => {
+    let cancelled = false;
+    api<SprintRes>(`/decks/${deck.id}/sprint`)
+      .then((r) => {
+        if (!cancelled) setSprint(r);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refetch when the exam date changes, not just the deck
+  }, [deck.id, deck.exam_date]);
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api(`/decks/${deck.id}`, { method: 'PATCH', body: { exam_date: date } });
+      toast(date ? 'Exam date saved — sprint updated' : 'Exam date cleared');
+      await reload();
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="lg:col-span-2">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-ink pb-2">
+        <div>
+          <h2 className="font-serif text-[22px]">Exam sprint</h2>
+          <p className="mt-1 text-[13px] text-muted">Every day until the exam: reviews already scheduled, new cards ramped down, practice ramped up.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <label className="text-[12.5px] text-muted" htmlFor="exam-date">
+            Exam date
+          </label>
+          <input id="exam-date" type="date" className="input num h-9 w-40 px-2.5 text-[13px]" value={date} onChange={(e) => setDate(e.target.value)} />
+          <Button size="sm" loading={busy} disabled={date === (deck.exam_date ?? '')} onClick={() => void save()}>
+            {deck.exam_date ? 'Update' : 'Set'}
+          </Button>
+        </div>
+      </div>
+
+      {!deck.exam_date && (
+        <div className="mt-4 rounded-xl border border-dashed border-line-strong px-5 py-8 text-center text-[13px] leading-relaxed text-muted">
+          Set an exam date and Lumen lays out every day until it — how many new cards to add, which reviews land when, and how much practice each day.
+        </div>
+      )}
+      {deck.exam_date && sprint?.exam_past && (
+        <div className="mt-4 rounded-xl border border-line bg-surface px-5 py-6 text-[13px] text-muted">That exam date has passed — pick a new one above to plan the next sprint.</div>
+      )}
+      {sprint?.plan && (
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full text-[13.5px]">
+            <thead>
+              <tr className="border-b border-line text-left text-[11.5px] tracking-[0.06em] text-faint uppercase">
+                <th className="py-2 pr-4 font-medium">Day</th>
+                <th className="py-2 pr-4 text-right font-medium">New</th>
+                <th className="py-2 pr-4 text-right font-medium">Reviews</th>
+                <th className="py-2 text-right font-medium">Practice</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sprint.plan.days.map((d) => (
+                <tr key={d.date} className={`border-b border-line ${d.exam ? 'bg-mark/10 font-medium' : ''}`}>
+                  <td className="py-2 pr-4">
+                    {new Date(`${d.date}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })}
+                    {d.date === todayStr && <span className="ml-2 rounded bg-mark px-1.5 py-0.5 text-[10.5px]">Today</span>}
+                    {d.exam && <span className="ml-2 rounded bg-mark-strong px-1.5 py-0.5 text-[10.5px]">Exam day</span>}
+                  </td>
+                  <td className="num py-2 pr-4 text-right">{d.newCards || '—'}</td>
+                  <td className="num py-2 pr-4 text-right">{d.reviews || '—'}</td>
+                  <td className="num py-2 text-right">{d.practice || '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="text-[12.5px] text-muted">
+                <td className="py-2 pr-4">
+                  Total · {sprint.plan.days.length} days · {sprint.plan.daysLeft} left
+                </td>
+                <td className="num py-2 pr-4 text-right">{sprint.plan.totals.newCards}</td>
+                <td className="num py-2 pr-4 text-right">{sprint.plan.totals.reviews}</td>
+                <td className="num py-2 text-right">{sprint.plan.totals.practice}</td>
+              </tr>
+            </tfoot>
+          </table>
+          <p className="mt-2 text-[12px] text-faint">Reviews are cards already scheduled on that day. New cards stop on exam day — review, don’t cram.</p>
+        </div>
+      )}
+    </section>
+  );
+}
 
 export default function Tests() {
   const { deck } = useDeck();
@@ -192,6 +313,8 @@ export default function Tests() {
           </div>
         )}
       </section>
+
+      <SprintPanel />
     </div>
   );
 }

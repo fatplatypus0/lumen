@@ -33,6 +33,9 @@ export default function Sources() {
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [ankiBusy, setAnkiBusy] = useState(false);
+  const [link, setLink] = useState('');
+  const [linkBusy, setLinkBusy] = useState(false);
   const uploads = useUploads();
   const nav = useNavigate();
   const id = deck.id;
@@ -53,6 +56,41 @@ export default function Sources() {
       toast((e as Error).message, 'err');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const importAnki = async () => {
+    const f = await pickFile('.apkg,application/apkg');
+    if (!f) return;
+    setAnkiBusy(true);
+    try {
+      const form = new FormData();
+      form.append('file', f);
+      const r = await api<{ imported: number; skipped: number }>(`/decks/${id}/import-anki`, { form });
+      setAdding(false);
+      toast(`Imported ${r.imported} card${r.imported === 1 ? '' : 's'}${r.skipped ? ` · skipped ${r.skipped}` : ''}`);
+      void reload();
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setAnkiBusy(false);
+    }
+  };
+
+  const importFromLink = async () => {
+    const url = link.trim();
+    if (!url) return;
+    setLinkBusy(true);
+    try {
+      const r = await api<{ name: string; chars: number }>(`/decks/${id}/import-link`, { body: { url } });
+      setLink('');
+      setAdding(false);
+      toast(`Importing “${r.name}” — ${r.chars.toLocaleString()} characters`);
+      void reload();
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setLinkBusy(false);
     }
   };
 
@@ -188,6 +226,31 @@ export default function Sources() {
             <summary className="cursor-pointer list-none text-[13px] font-medium text-muted hover:text-ink">+ Paste text</summary>
             <textarea className="input mt-2 min-h-32 font-serif text-[15px]" value={text} onChange={(e) => setText(e.target.value)} placeholder="At least 200 characters" />
           </details>
+          <div className="border-t border-line pt-4">
+            <p className="eyebrow mb-2">From a link</p>
+            <div className="flex gap-2">
+              <input
+                className="input min-w-0 flex-1"
+                placeholder="https://… article or YouTube video"
+                value={link}
+                onChange={(e) => setLink(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void importFromLink();
+                }}
+              />
+              <Button variant="ghost" loading={linkBusy} disabled={!link.trim()} onClick={() => void importFromLink()}>
+                Import
+              </Button>
+            </div>
+            <p className="mt-1.5 text-[12.5px] text-muted">Articles become a text source; YouTube videos need captions on.</p>
+          </div>
+          <div className="border-t border-line pt-4">
+            <p className="eyebrow mb-2">From Anki</p>
+            <Button variant="ghost" loading={ankiBusy} onClick={() => void importAnki()}>
+              Import an .apkg deck…
+            </Button>
+            <p className="mt-1.5 text-[12.5px] text-muted">Cards keep their due dates and intervals; suspended and duplicate cards are skipped.</p>
+          </div>
           <div className="flex justify-end gap-2 border-t border-line pt-4">
             <Button variant="ghost" onClick={() => setAdding(false)}>
               Cancel

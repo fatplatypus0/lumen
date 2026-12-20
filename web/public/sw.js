@@ -8,7 +8,7 @@
  * - /api/*       → untouched: the app layer handles offline data (queued ratings, cached
  *                  card queues in localStorage) with real sync semantics
  */
-const CACHE = 'lumen-shell-v1';
+const CACHE = 'lumen-shell-v2';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -25,6 +25,42 @@ self.addEventListener('activate', (event) => {
       .keys()
       .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
+  );
+});
+
+// ---------------------------------------------------------------- reminders
+// Push notifications from the server's reminder sweep (server/push.ts). The payload
+// is { title, body, url }; a bad body still shows something useful.
+self.addEventListener('push', (event) => {
+  let data = { title: 'Lumen', body: 'Work is waiting.', url: '/' };
+  try {
+    data = { ...data, ...(event.data ? event.data.json() : {}) };
+  } catch {
+    if (event.data) data.body = event.data.text();
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title, {
+      body: data.body,
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      data: { url: data.url },
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || '/';
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      for (const client of list) {
+        if ('focus' in client) {
+          if ('navigate' in client) void client.navigate(url);
+          return client.focus();
+        }
+      }
+      return clients.openWindow(url);
+    }),
   );
 });
 

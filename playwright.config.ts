@@ -22,6 +22,9 @@ export default defineConfig({
     baseURL: `http://localhost:${PORT}`,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
+    // Existing specs run as a returning user; e2e/tour.spec.ts opts into a fresh
+    // state (e2e/fresh-state.json) to exercise the first-run guided tour.
+    storageState: 'e2e/seeded-state.json',
     ...(executablePath
       ? {
           launchOptions: {

@@ -83,6 +83,12 @@ import {
 } from './study.ts';
 import { searchAll } from './search.ts';
 import { buildApkg } from './anki.ts';
+import { importApkg } from './ankiImport.ts';
+import { extractArticle } from './article.ts';
+import { fetchLinkText } from './linkFetch.ts';
+import { fetchYoutubeTranscript, isYouTubeUrl } from './youtube.ts';
+import { sprintPlan } from './sprint.ts';
+import { runReminderSweep, subscribePush, unsubscribePush, vapidPublicKey } from './push.ts';
 import { deckInsights } from './insights.ts';
 import { createEmptyCard } from 'ts-fsrs';
 import type { PageText } from './types.ts';
@@ -186,6 +192,7 @@ app.get('/api/cron/sweep', (req, res) => {
     repairAttributionOnce();
     resumeStaleMaterials();
     resumeStaleSavant();
+    void runReminderSweep().catch((e) => console.warn('[push] sweep failed', e instanceof Error ? e.message : e));
     lastSweep = Date.now();
     res.json({ ok: true });
   } catch (e) {
@@ -288,6 +295,7 @@ function settingsView() {
     env_provider: saved.some(usable) ? null : envProviderInfo(),
     activity: recentActivity(),
     backup: LOCAL_STORAGE ? backupStatus() : undefined,
+    push: { publicKey: vapidPublicKey() },
   };
 }
 
@@ -361,6 +369,18 @@ app.put(
     setSetting('appearance', JSON.stringify(next));
     return next;
   }),
+);
+// ---------------------------------------------------------------- browser push reminders
+app.post(
+  '/api/push/subscribe',
+  h((req) => {
+    const b = (req.body ?? {}) as { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown }; tz?: unknown; time?: unknown };
+    return { ok: true, sub: subscribePush(b) };
+  }),
+);
+app.post(
+  '/api/push/unsubscribe',
+  h((req) => ({ ok: unsubscribePush((req.body ?? {}).endpoint) })),
 );
 app.put(
   '/api/settings',
@@ -803,6 +823,79 @@ app.get(
     res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`);
     res.end(bytes);
     return undefined;
+  }),
+);
+
+// ------------------------------------------------------------------ Anki import
+// Upload a .apkg; cards land directly in the deck with their scheduling approximated
+// (see ankiImport.ts). The temp copy multer writes is removed either way.
+const apkgUpload = multer({ dest: os.tmpdir(), limits: { fileSize: 200 * 1024 * 1024, files: 1 } });
+app.post(
+  '/api/decks/:id/import-anki',
+  apkgUpload.single('file'),
+  h(async (req) => {
+    const deck = getDeck(idParam(req));
+    if (!req.file) throw new HttpError(400, 'Choose an .apkg file.');
+    try {
+      return importApkg(deck.id, new Uint8Array(fs.readFileSync(req.file.path)));
+    } finally {
+      fs.rmSync(req.file.path, { force: true });
+    }
+  }),
+);
+
+// ------------------------------------------------------------------ link import
+// A URL becomes a text material through the same pipeline as pasted notes: articles are
+// extracted from the page's DOM, YouTube videos via their public caption tracks.
+app.post(
+  '/api/decks/:id/import-link',
+  h(async (req) => {
+    const deck = getDeck(idParam(req));
+    const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+    if (!url) throw new HttpError(400, 'Paste a link to import.');
+    let title: string;
+    let text: string;
+    if (isYouTubeUrl(url)) {
+      ({ title, text } = await fetchYoutubeTranscript(url));
+    } else {
+      const page = await fetchLinkText(url);
+      if (page.contentType && !/html|xml|text\/plain/.test(page.contentType)) throw new HttpError(400, 'That link isn’t a web page — there’s no article to read.');
+      ({ title, text } = extractArticle(page.text));
+      if (!title) {
+        try {
+          title = new URL(page.url).hostname.replace(/^www\./, '');
+        } catch {
+          title = 'Imported link';
+        }
+      }
+    }
+    const fileName = newFileKey('txt');
+    await saveFile(fileName, text, 'text/plain; charset=utf-8');
+    const name = title.slice(0, 120);
+    const mid = Number(
+      db
+        .prepare('INSERT INTO materials(deck_id, kind, name, file_name, page_count, page_from, page_to, study, status) VALUES (?,?,?,?,?,?,?,?,?)')
+        .run(deck.id, 'text', name, fileName, null, null, null, 1, 'pending').lastInsertRowid,
+    );
+    enqueueMaterial(mid);
+    return { materialId: mid, name, chars: text.length };
+  }),
+);
+
+// ------------------------------------------------------------------ exam sprint
+// Day-by-day plan to the exam: overdue + already-scheduled reviews per day, the
+// exam-driven new-card ramp, and the practice ramp (see sprint.ts for the model).
+app.get(
+  '/api/decks/:id/sprint',
+  h((req) => {
+    const d = getDeck(idParam(req));
+    const today = deckToday(d);
+    const nowIso = new Date().toISOString();
+    const scheduled = db
+      .prepare('SELECT substr(due, 1, 10) AS day, COUNT(*) AS n FROM cards WHERE deck_id = ? AND enabled = 1 AND state != 0 AND due > ? AND due IS NOT NULL GROUP BY day ORDER BY day')
+      .all(d.id, nowIso) as { day: string; n: number }[];
+    const plan = d.exam_date ? sprintPlan({ examDate: d.exam_date, now: Date.now(), overdue: today.reviews_due, fresh: today.new_remaining, scheduled, practiceTotal: today.questions }) : null;
+    return { exam_date: d.exam_date, exam_past: today.exam_past, days_left: today.days_left, plan };
   }),
 );
 
