@@ -66,7 +66,8 @@ function ThemeCard({ id, selected, active }: { id: ThemeId; selected: boolean; a
     <button
       onClick={() => chooseTheme(id)}
       aria-pressed={selected}
-      aria-label={`${t.name} theme`}
+      // No aria-label: the card's own visible text (name, note, "In use") IS the
+      // accessible name — a shorter label would violate label-content-name-mismatch.
       className={`group rounded-xl border p-1.5 text-left transition ${selected ? 'border-ink ring-1 ring-ink' : 'border-line hover:border-line-strong'}`}
     >
       <ThemePreview id={id} mode={t.mode} className="aspect-[16/10] rounded-lg border border-line/60" />

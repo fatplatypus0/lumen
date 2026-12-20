@@ -77,6 +77,22 @@ async function getWorker(): Promise<Worker> {
   return workerPromise;
 }
 
+/**
+ * OCR a single picture (PNG/JPEG/GIF/BMP/TIFF/WebP) — the images embedded in Word and
+ * PowerPoint files, where the content is often a scanned page or a diagram. Returns ''
+ * when Tesseract can't read the image; the caller keeps whatever text it already had.
+ */
+export async function ocrImageData(data: Uint8Array): Promise<string> {
+  try {
+    const w = await getWorker();
+    const { data: result } = await w.recognize(Buffer.from(data));
+    return (result?.text ?? '').trim();
+  } catch (e) {
+    console.warn('[ocr] image failed:', e instanceof Error ? e.message : e);
+    return '';
+  }
+}
+
 /** Test/shutdown hook: terminate the shared worker (it holds a thread alive). */
 export async function shutdownOcr(): Promise<void> {
   if (workerPromise) {

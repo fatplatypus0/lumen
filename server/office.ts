@@ -65,6 +65,22 @@ export function extractDocxPages(bytes: Uint8Array): string[] {
   return segments.length > 1 ? pages : chunkText(pages.join('\n'));
 }
 
+const IMAGE_RE = /\.(png|jpe?g|gif|bmp|tiff?|webp)$/i;
+
+/**
+ * Pictures embedded in an Office file (`word/media/…` or `ppt/media/…`): scanned pages,
+ * diagrams and charts. Returned in natural order (image2 before image10) so page
+ * citations stay stable.
+ */
+export function extractOfficeImages(bytes: Uint8Array, kind: 'docx' | 'pptx'): { name: string; data: Uint8Array }[] {
+  const zip = openZip(bytes, kind === 'docx' ? '.docx' : '.pptx');
+  const prefix = kind === 'docx' ? 'word/media/' : 'ppt/media/';
+  return Object.entries(zip)
+    .filter(([name, data]) => name.startsWith(prefix) && IMAGE_RE.test(name) && data.length > 0)
+    .sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }))
+    .map(([name, data]) => ({ name, data }));
+}
+
 /** Presentation → one "page" per slide (slide numbers match what the student sees). */
 export function extractPptxPages(bytes: Uint8Array): string[] {
   const zip = openZip(bytes, '.pptx');

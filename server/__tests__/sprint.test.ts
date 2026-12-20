@@ -56,6 +56,21 @@ describe('sprintPlan', () => {
     expect(first.newCards).toBe(Math.min(40, Math.max(5, Math.ceil(40 / Math.max(1, first.daysLeft - 1))), 40));
   });
 
+  it('honors explicit daily goals instead of the automatic ramp (exam day still wins)', () => {
+    const plan = sprintPlan(base({ goals: { newPerDay: 7, practicePerDay: 3 } }))!;
+    expect(plan.days[0].newCards).toBe(7);
+    expect(plan.days[1].newCards).toBe(7);
+    expect(plan.days.every((d) => d.practice === 3)).toBe(true); // override beats the ramp even near the exam
+    expect(plan.days[5].newCards).toBe(0); // exam day: review, don't cram
+  });
+
+  it('goals of zero mean no new cards and no practice at all', () => {
+    const plan = sprintPlan(base({ goals: { newPerDay: 0, practicePerDay: 0 } }))!;
+    expect(plan.totals.newCards).toBe(0);
+    expect(plan.totals.practice).toBe(0);
+    expect(plan.totals.reviews).toBeGreaterThan(0); // reviews are never capped by goals
+  });
+
   it('finishes a small backlog within a couple of days (the 5/day floor)', () => {
     const plan = sprintPlan(base({ fresh: 8 }))!;
     expect(plan.totals.newCards).toBe(8);

@@ -1,5 +1,5 @@
 import { fsrs, Rating, State, type Card, type Grade } from 'ts-fsrs';
-import { db } from './db.ts';
+import { dailyGoals, db } from './db.ts';
 import { aiEnabled } from './llm.ts';
 import { generatePageQuestionsAI, gradeShortAI } from './ai.ts';
 import { generateOffline } from './heuristic.ts';
@@ -378,8 +378,10 @@ export function dueCards(deckId: number, materialId?: number | null, limit = 50,
   const scope = materialId ? 'AND material_id = ?' : '';
   const args = materialId ? [deckId, materialId] : [deckId];
   const due = db.prepare(`SELECT * FROM cards WHERE deck_id = ? ${scope} AND enabled = 1 AND state != 0 AND due <= ? ORDER BY due LIMIT ?`).all(...args, now, limit) as CardRow[];
-  // the day planner caps how many brand-new cards join the queue (its pacing quota)
-  const freshCap = Math.max(0, Math.min(newLimit ?? 20, 20, limit - due.length));
+  // The day planner's pacing quota arrives as newLimit; without one, cap new cards at 20 per
+  // session. An explicit goal (Settings → Daily goals) is the user's own number, so it's
+  // respected up to the session's card limit instead of being re-capped at 20.
+  const freshCap = Math.max(0, Math.min(newLimit ?? 20, limit - due.length));
   const fresh = db.prepare(`SELECT * FROM cards WHERE deck_id = ? ${scope} AND enabled = 1 AND state = 0 ORDER BY id LIMIT ?`).all(...args, freshCap) as CardRow[];
   return [...due, ...fresh].map(publicCard);
 }
@@ -575,15 +577,19 @@ export function deckToday(d: { id: number; title: string; emoji: string; exam_da
 
   const reviewsDue = c.due_now ?? 0;
   const fresh = c.fresh ?? 0;
+  // Settings → Daily goals: an explicit number replaces the automatic ramp (exam day still
+  // gets zero new cards — "review, don't cram" wins over any goal).
+  const goals = dailyGoals();
   let newQuota = 0;
   if (fresh > 0) {
     if (daysLeft === 0)
       newQuota = 0; // exam day: review, don't cram new cards
+    else if (goals.newPerDay != null) newQuota = Math.min(fresh, goals.newPerDay);
     else if (daysLeft === null) newQuota = Math.min(fresh, 10);
     else newQuota = Math.min(fresh, Math.max(5, Math.ceil(fresh / Math.max(1, daysLeft - 1))), 40);
   }
-  // Practice leans in as the exam approaches.
-  const practiceGoal = q.total === 0 ? 0 : daysLeft === null ? 10 : daysLeft <= 2 ? 20 : daysLeft <= 7 ? 15 : 10;
+  // Practice leans in as the exam approaches — unless the user set their own daily number.
+  const practiceGoal = q.total === 0 ? 0 : goals.practicePerDay != null ? goals.practicePerDay : daysLeft === null ? 10 : daysLeft <= 2 ? 20 : daysLeft <= 7 ? 15 : 10;
   const weak = weakSpots(d.id, 3, nowMs);
 
   return {

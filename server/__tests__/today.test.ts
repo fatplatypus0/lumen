@@ -2,7 +2,7 @@
  * exam-aware pacing of new cards, practice goals, and today's progress. */
 import { createEmptyCard } from 'ts-fsrs';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { db } from '../db.ts';
+import { db, setDailyGoals } from '../db.ts';
 import { deckToday, dueCards } from '../study.ts';
 
 const DAY = 86_400_000;
@@ -116,6 +116,53 @@ describe('dueCards new-card quota', () => {
   it('a zero quota means reviews only, and the default cap still applies', () => {
     expect(dueCards(plainId, null, 50, 0).filter((c) => c.stage === 'New')).toHaveLength(0);
     expect(dueCards(plainId, null, 50).filter((c) => c.stage === 'New')).toHaveLength(20); // old behaviour untouched
-    expect(dueCards(plainId, null, 50, 99).filter((c) => c.stage === 'New')).toHaveLength(20); // never above the session cap
+    // an explicit daily goal is the user's own number: honoured (no 20 re-cap) up to the session limit
+    expect(dueCards(plainId, null, 50, 99).filter((c) => c.stage === 'New')).toHaveLength(25); // all 25 unseen join
+  });
+});
+
+describe('daily goals override (Settings → Daily goals)', () => {
+  it('replaces both automatic quotas, then reverts when cleared', () => {
+    setDailyGoals({ newPerDay: 4, practicePerDay: 6 });
+    try {
+      const t = deckToday(row(plainId)); // no exam: auto would be 10 / 10
+      expect(t.new_quota).toBe(4);
+      expect(t.practice_goal).toBe(6);
+      const e = deckToday(row(examId)); // exam ramp would be 8 / 15
+      expect(e.new_quota).toBe(4);
+      expect(e.practice_goal).toBe(6);
+      setDailyGoals({ newPerDay: null, practicePerDay: null });
+      expect(deckToday(row(plainId)).new_quota).toBe(10);
+      expect(deckToday(row(plainId)).practice_goal).toBe(10);
+      expect(deckToday(row(examId)).practice_goal).toBe(15);
+    } finally {
+      setDailyGoals({ newPerDay: null, practicePerDay: null });
+    }
+  });
+
+  it('applies a goal when the exam is only hours away (daysLeft = 1 under ceil semantics)', () => {
+    const examSoon = mkDeck('Exam in six hours', new Date(Date.now() + 6 * 3600_000).toISOString());
+    mkCards(examSoon, 10);
+    mkQuestions(examSoon, 3);
+    setDailyGoals({ newPerDay: 9, practicePerDay: 2 });
+    try {
+      const t = deckToday(row(examSoon));
+      expect(t.days_left).toBe(1); // ceil semantics: hours away is still one day out
+      expect(t.new_quota).toBe(9); // explicit goal replaces the ramp
+      expect(t.practice_goal).toBe(2);
+    } finally {
+      setDailyGoals({ newPerDay: null, practicePerDay: null });
+    }
+  });
+
+  it('a goal of 0 means deliberately none', () => {
+    setDailyGoals({ newPerDay: 0, practicePerDay: 0 });
+    try {
+      const t = deckToday(row(plainId));
+      expect(t.new_quota).toBe(0);
+      expect(t.practice_goal).toBe(0);
+    } finally {
+      setDailyGoals({ newPerDay: null, practicePerDay: null });
+    }
   });
 });

@@ -561,7 +561,8 @@ export function Layout() {
                 type="button"
                 onClick={openPalette}
                 className="hidden items-center gap-2 rounded-lg border border-line bg-surface py-1.5 pl-2.5 pr-1.5 text-[12.5px] text-muted shadow-xs transition hover:border-line-strong hover:text-ink md:flex"
-                aria-label="Search decks and actions (Ctrl+K)"
+                // No aria-label: the visible "Search Ctrl K" IS the accessible name, and a
+                // shorter label would violate label-content-name-mismatch (WCAG 2.5.3).
               >
                 <Search className="size-3.5" strokeWidth={1.75} />
                 Search

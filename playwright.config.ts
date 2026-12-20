@@ -34,7 +34,11 @@ export default defineConfig({
         }
       : {}),
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /mobile\.spec\.ts/ },
+    // Phone-sized Chromium: iPhone metrics with the browser that's actually installed.
+    { name: 'mobile', testMatch: /mobile\.spec\.ts/, use: { ...devices['iPhone 13'], defaultBrowserType: 'chromium' } },
+  ],
   webServer: {
     command: 'npm start',
     url: `http://localhost:${PORT}`,

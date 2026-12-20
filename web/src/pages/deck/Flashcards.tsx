@@ -59,6 +59,12 @@ export default function Flashcards() {
             </a>
           )}
           {all && all.length > 0 && (
+            <a href={`/api/decks/${deck.id}/export/csv`} className={btn('ghost', 'sm')} title="Download these cards as a .csv file (front, back, scheduling)" download>
+              <Download className="size-3.5" strokeWidth={1.75} />
+              CSV
+            </a>
+          )}
+          {all && all.length > 0 && (
             <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1">
               {STAGES.map((s) => (
                 <span key={s} className="num flex items-center gap-1.5">

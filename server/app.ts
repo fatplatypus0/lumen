@@ -4,7 +4,7 @@ import multer from 'multer';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { db, FILE_DIR, getSetting, setSetting } from './db.ts';
+import { dailyGoals, db, FILE_DIR, getSetting, setDailyGoals, setSetting } from './db.ts';
 import { cutPdf, HttpError, safePdfPageCount } from './pdf.ts';
 import { repairAllAttribution, restoreMaterialFile } from './store.ts';
 import { enqueueMaterial, getPages, resumeStaleMaterials, type MaterialRow } from './ingest.ts';
@@ -97,6 +97,49 @@ import os from 'node:os';
 
 const app = express();
 app.disable('x-powered-by');
+
+// ---------------------------------------------------------------- security headers
+// Everything Lumen serves is same-origin by design (app shell + /api), so the policy can be tight.
+// blob: is needed for PDF previews and the OCR/tesseract workers; 'unsafe-inline' for styles only
+// (React style attributes and the runtime theme <style>). Scripts stay strict: bundled files only.
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "media-src 'self' blob:",
+  "connect-src 'self'",
+  "worker-src 'self' blob:",
+  "frame-src 'self' blob:",
+  "form-action 'self'",
+  "base-uri 'self'",
+  "object-src 'none'",
+].join('; ');
+app.use((_req, res, next) => {
+  res.setHeader('Content-Security-Policy', CSP);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  next();
+});
+
+// ---------------------------------------------------------------- request log line
+// One line per API call: method, path, status, milliseconds. Health checks and static assets stay
+// out of the log so the signal is real traffic only.
+const NO_LOG = new Set(['/api/health']);
+app.use((req, res, next) => {
+  if (!req.path.startsWith('/api/') || NO_LOG.has(req.path)) return next();
+  const start = process.hrtime.bigint();
+  res.on('finish', () => {
+    const ms = Number(process.hrtime.bigint() - start) / 1e6;
+    console.log(`[http] ${req.method} ${req.path} ${res.statusCode} ${ms.toFixed(1)}ms`);
+  });
+  next();
+});
+
 app.use(express.json({ limit: '5mb' }));
 // Vercel hands every request a short-lived OIDC token (header), which @vercel/blob uses to reach a Blob store
 // connected via BLOB_STORE_ID. Keep the freshest one in the environment so background work started by an
@@ -296,12 +339,23 @@ function settingsView() {
     activity: recentActivity(),
     backup: LOCAL_STORAGE ? backupStatus() : undefined,
     push: { publicKey: vapidPublicKey() },
+    goals: dailyGoals(),
   };
 }
 
 app.get(
   '/api/settings',
   h(() => settingsView()),
+);
+
+// Daily goals (Settings → Daily goals): numbers0..500, null = automatic exam-driven plan.
+app.put(
+  '/api/goals',
+  h((req) => {
+    const b = (req.body ?? {}) as { goals?: unknown };
+    if (typeof b.goals !== 'object' || b.goals === null || Array.isArray(b.goals)) throw new HttpError(400, 'The goals object is invalid.');
+    return { goals: setDailyGoals(b.goals as { newPerDay?: unknown; practicePerDay?: unknown }) };
+  }),
 );
 
 // ---------------------------------------------------------------- backup & restore (one .lumen file)
@@ -826,6 +880,37 @@ app.get(
   }),
 );
 
+// Plain-text export: every card as CSV (RFC 4180 quoting) for spreadsheets or other apps.
+app.get(
+  '/api/decks/:id/export/csv',
+  h((req, res) => {
+    const d = getDeck(idParam(req));
+    const rows = db.prepare('SELECT id, front, back, state, due, reps, enabled FROM cards WHERE deck_id = ? ORDER BY id').all(d.id) as {
+      id: number;
+      front: string;
+      back: string;
+      state: number;
+      due: string | null;
+      reps: number;
+      enabled: number;
+    }[];
+    const esc = (v: unknown) => {
+      const s = v == null ? '' : String(v);
+      return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+    };
+    const csv = ['id,front,back,state,due,reps,enabled', ...rows.map((r) => [r.id, r.front, r.back, r.state, r.due, r.reps, r.enabled].map(esc).join(','))].join('\r\n') + '\r\n';
+    const slug =
+      d.title
+        .replace(/[^a-z0-9]+/gi, '-')
+        .replace(/^-+|-+$/g, '')
+        .toLowerCase() || 'deck';
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`${slug}-cards.csv`)}`);
+    res.send(csv);
+    return undefined;
+  }),
+);
+
 // ------------------------------------------------------------------ Anki import
 // Upload a .apkg; cards land directly in the deck with their scheduling approximated
 // (see ankiImport.ts). The temp copy multer writes is removed either way.
@@ -894,7 +979,17 @@ app.get(
     const scheduled = db
       .prepare('SELECT substr(due, 1, 10) AS day, COUNT(*) AS n FROM cards WHERE deck_id = ? AND enabled = 1 AND state != 0 AND due > ? AND due IS NOT NULL GROUP BY day ORDER BY day')
       .all(d.id, nowIso) as { day: string; n: number }[];
-    const plan = d.exam_date ? sprintPlan({ examDate: d.exam_date, now: Date.now(), overdue: today.reviews_due, fresh: today.new_remaining, scheduled, practiceTotal: today.questions }) : null;
+    const plan = d.exam_date
+      ? sprintPlan({
+          examDate: d.exam_date,
+          now: Date.now(),
+          overdue: today.reviews_due,
+          fresh: today.new_remaining,
+          scheduled,
+          practiceTotal: today.questions,
+          goals: dailyGoals(),
+        })
+      : null;
     return { exam_date: d.exam_date, exam_past: today.exam_past, days_left: today.days_left, plan };
   }),
 );
@@ -1274,9 +1369,19 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
 
 const dist = path.resolve('web/dist');
 if (fs.existsSync(dist)) {
+  // The saved theme rides along as window.__LUMEN_THEME__ prepended to the external theme
+  // boot script — never an inline <script>, so the CSP can stay script-src 'self' with no
+  // hashes. Served before express.static so this dynamic copy wins over the public/ file.
+  app.get('/theme-boot.js', (_req, res) => {
+    const saved = readAppearance();
+    const vars = saved ? `window.__LUMEN_THEME__=${JSON.stringify(saved).replace(/</g, '\\u003c')};` : '';
+    const logic = fs.readFileSync(path.join(dist, 'theme-boot.js'), 'utf8');
+    res
+      .set('Cache-Control', 'no-store')
+      .type('application/javascript')
+      .send(vars + logic);
+  });
   app.use(express.static(dist, { index: false, maxAge: '1h' }));
-  // The page is served with the saved theme baked in, so the choice survives restarts and new preview URLs
-  // (browser storage is per-address and gets lost when the address changes).
   const indexFile = path.join(dist, 'index.html');
   let cached = { mtime: 0, html: '' };
   const indexHtml = () => {
@@ -1286,12 +1391,7 @@ if (fs.existsSync(dist)) {
     return cached.html;
   };
   app.get('/{*splat}', (_req, res) => {
-    const saved = readAppearance();
-    const inject = saved ? `<script>window.__LUMEN_THEME__=${JSON.stringify(saved).replace(/</g, '\\u003c')}</script>` : '';
-    res
-      .set('Cache-Control', 'no-cache')
-      .type('html')
-      .send(indexHtml().replace('<head>', `<head>${inject}`));
+    res.set('Cache-Control', 'no-cache').type('html').send(indexHtml());
   });
 }
 

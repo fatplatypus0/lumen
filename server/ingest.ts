@@ -3,8 +3,8 @@ import { db, FILE_DIR } from './db.ts';
 import { readFileBytes } from './files.ts';
 import { bg, jobClock, STALE_MS } from './bg.ts';
 import { extractPdfPages } from './pdf.ts';
-import { ocrPdfPages, pageNeedsOcr } from './ocr.ts';
-import { extractDocxPages, extractPptxPages } from './office.ts';
+import { OCR_PAGE_CHAR_THRESHOLD, ocrImageData, ocrPdfPages, pageNeedsOcr } from './ocr.ts';
+import { extractDocxPages, extractOfficeImages, extractPptxPages } from './office.ts';
 import { aiEnabled, AllProvidersFailedError, FatalLlmError } from './llm.ts';
 import { critiqueAI, generateFromChunkAI, generateMoreAI } from './ai.ts';
 import { chunkKey, getCachedGen, putCachedGen } from './gen-cache.ts';
@@ -161,14 +161,40 @@ async function processMaterial(id: number) {
     setStatus(id, 'extracting', { progress: 0.02 });
     if (m.file_name) {
       const raw = await readFileBytes(m.file_name);
-      const texts =
-        m.kind === 'pdf'
-          ? await extractPdfPages(new Uint8Array(raw))
-          : m.kind === 'docx'
-            ? extractDocxPages(new Uint8Array(raw))
-            : m.kind === 'pptx'
-              ? extractPptxPages(new Uint8Array(raw))
-              : textToPages(raw.toString('utf8'));
+      const bytes = new Uint8Array(raw);
+      const officeKind = m.kind === 'docx' || m.kind === 'pptx' ? m.kind : null;
+      // Pictures inside Office files often carry the content (scanned pages, diagrams):
+      // collect them up front — an image-only file has no text runs to extract at all.
+      const officeImages = officeKind && m.study ? extractOfficeImages(bytes, officeKind) : [];
+      let texts: string[];
+      if (m.kind === 'pdf') texts = await extractPdfPages(bytes);
+      else if (officeKind === 'docx') {
+        try {
+          texts = extractDocxPages(bytes);
+        } catch (e) {
+          if (!officeImages.length) throw e; // genuinely broken file, not just image-only
+          texts = [];
+        }
+      } else if (officeKind === 'pptx') {
+        try {
+          texts = extractPptxPages(bytes);
+        } catch (e) {
+          if (!officeImages.length) throw e;
+          texts = [];
+        }
+      } else texts = textToPages(raw.toString('utf8'));
+
+      // OCR the pictures that yield real text and append them as extra pages, so a
+      // scanned slide or a diagram-only document still becomes studyable.
+      if (officeImages.length) {
+        let done = 0;
+        for (const img of officeImages) {
+          const recognized = await ocrImageData(img.data);
+          done++;
+          setStatus(id, 'extracting', { progress: 0.02 + (done / officeImages.length) * 0.4 });
+          if (recognized.length >= OCR_PAGE_CHAR_THRESHOLD) texts.push(recognized);
+        }
+      }
 
       // Scanned pages have no text layer: render them at 150 dpi and OCR before we
       // conclude the document is unreadable. Only studied sources pay this cost, and a
