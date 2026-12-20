@@ -1,6 +1,6 @@
 # Lumen
 
-Turn PDFs and notes into an adaptive study set: adaptive practice, spaced-repetition flashcards, practice tests, and study guides. Every answer links back to the page it came from. There is also a built-in page cutter, **Katana**.
+Turn PDFs and notes into an adaptive study set: page-by-page walkthroughs, adaptive practice, spaced-repetition flashcards, practice tests, and study guides. Every answer links back to the page it came from. There is also a built-in page cutter, **Katana**.
 
 ## Run it
 
@@ -85,6 +85,12 @@ To check the fallback logic yourself: run `npx tsx scripts/mock-llm.ts 4010` (a 
   - **Hypercorrection**: miss a question you were *sure* about and that point is re-taught immediately and leads the next review session. A **teach-back** step on the finish screen grades a from-memory explanation of the whole chapter against every learning point.
   - **API only** when an AI provider is set up: if the AI fails (for example a used-up free daily quota), Savant shows the exact reason with Try again, instead of quietly using the offline generator. Each lesson says which model wrote it, and **Rewrite this lesson** rebuilds it from scratch.
   - Why it works this way: [`docs/savant-mode-research.md`](docs/savant-mode-research.md).
+- **Walkthrough.** Read a source page by page in a split view (the PDF or its extracted text), then prove each page with the book shut:
+  - Before you read, take an **ungraded guess** at the page's first question; while you prove it the page is not rendered at all — showing it ends the run, and only closed-book runs count. **70% correct passes the check**; reading alone leaves the page pale.
+  - Passed checks come due again on a widening **3/7/14/30-day ladder** (a failed check returns the next day), **warm-ups** pull three earlier pages back into mind before new reading, and **"say it back"** asks for a from-memory explanation of each page.
+  - **Synthesis runs** mix questions across your verified pages — bridge questions first (concepts asked on two or more pages) — and mark any page that doesn't hold together shaky, with its missed questions queued for a retry.
+  - Pages without questions can be **marked read, honestly labeled untested**; missing pages can be filled with generated questions (AI when configured, offline generator as fallback), and **alternate practice** never changes your check. The hub shows where you left off, which pages need questions, and which keep resisting generation.
+  - Why it works this way: [`docs/walkthrough-design.md`](docs/walkthrough-design.md).
 - **Practice.** An adaptive scheduler (Elo-style concept mastery × an FSRS-style forgetting curve, `server/memory.ts`) that:
   - Targets weak concepts, resurfaces concepts whose predicted retention has decayed, retries recent mistakes after a gap, and aims for about 75% success.
   - Auto-retires questions that students who know the concept keep failing (bad items, not hard material).
@@ -127,6 +133,8 @@ Themes are plain CSS: each `[data-theme="…"]` block in `web/src/index.css` set
 | `/settings` | AI provider settings |
 | `/deck/:id` | Overview: readiness, concepts, recent answers |
 | `/deck/:id/practice` | Adaptive practice (`?file=` to practice one source, `?concept=`) |
+| `/deck/:id/walk` | Walkthrough hub: every source with its page-by-page standing |
+| `/deck/:id/walk/:materialId` | Walkthrough split view: read, check, revisit one source |
 | `/deck/:id/cards` | Flashcards: review, browse, match game |
 | `/deck/:id/tests`, `/deck/:id/tests/:testId` | Practice tests and results |
 | `/deck/:id/guide` | Study guides and summaries |

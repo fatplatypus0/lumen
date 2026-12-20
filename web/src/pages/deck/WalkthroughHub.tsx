@@ -53,6 +53,7 @@ export default function WalkthroughHub() {
     return () => {
       active = false;
     };
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `attempt` is the retry nonce: bumping it re-fetches
   }, [deck.id, attempt]);
 
   if (error) return <HubLoadError message={error} onRetry={() => setAttempt((n) => n + 1)} />;
