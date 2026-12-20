@@ -11,6 +11,7 @@
     "start": "tsx server/index.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
+    "test:e2e": "npm run build && playwright test",
     "test:watch": "vitest",
     "lint": "oxlint server web/src scripts api",
     "format": "prettier --write .",
@@ -44,7 +45,9 @@
     "ts-fsrs": "^5.4.2"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.3.3",
+    "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.15",
     "@types/better-sqlite3": "^9.6.0",
