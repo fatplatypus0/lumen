@@ -19,6 +19,7 @@ import { resumeSavant } from './savant.ts';
 import { runReminderSweep } from './push.ts';
 import { seedDemoDeckIfEmpty } from './seedDemo.ts';
 import { repairAllAttribution } from './store.ts';
+import { autoBackupEnabled, runAutoBackup } from './backup.ts';
 import { CLOUD_DB } from './env.ts';
 
 // keep the main database file current, so a copy of the data folder is always complete
@@ -44,6 +45,18 @@ app.listen(port, '0.0.0.0', () => {
   }
   resumePending();
   resumeSavant();
+
+  // Daily auto-backup (LUMEN_AUTO_BACKUP_DIR): one file per day, newest N kept. The
+  // 20h skip inside runAutoBackup makes the 6h tick behave like a daily sweep that
+  // also catches hosts which restart often.
+  if (autoBackupEnabled()) {
+    const tick = () =>
+      runAutoBackup()
+        .then((f) => f && console.log(`[backup] auto → ${f}`))
+        .catch((e) => console.warn('[backup] auto failed', e instanceof Error ? e.message : e));
+    tick();
+    setInterval(tick, 6 * 3600_000).unref();
+  }
 });
 
 // Browser push reminders: one pass a minute, each pass only nudges browsers whose

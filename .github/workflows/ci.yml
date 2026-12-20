@@ -34,6 +34,11 @@ jobs:
       - name: Build web UI
         run: npm run build
 
+      - name: Load budget
+        run: |
+          LUMEN_DATA_DIR=/tmp/lumen-load PORT=4399 npx tsx server/index.ts > /tmp/lumen-load.log 2>&1 &
+          npx tsx scripts/load.ts --base http://127.0.0.1:4399 --n 50 --c 10 --budget-scale 3
+
   e2e:
     runs-on: ubuntu-latest
     steps:

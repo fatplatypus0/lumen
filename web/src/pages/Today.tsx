@@ -1,3 +1,4 @@
+import { useLocale } from '../i18n';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, BookOpenCheck, Check, ChevronRight, Crosshair, Layers, PencilLine, RotateCcw } from 'lucide-react';
@@ -10,22 +11,23 @@ import { useTitle } from '../title';
  * exam countdowns, and the daily quotas the server computed backwards from exam
  * dates — each line a single click into the right study session. */
 export default function Today() {
+  const { t } = useLocale();
   useTitle('Today');
   const [plan, setPlan] = useState<TodayPlan | null>(null);
 
   useEffect(() => {
-    let t: ReturnType<typeof setTimeout>;
+    let pollTimer: ReturnType<typeof setTimeout>;
     let alive = true;
     const load = () =>
       api<TodayPlan>('/today').then((p) => {
         if (!alive) return;
         setPlan(p);
-        if (p.decks.some((d) => d.processing)) t = setTimeout(load, 2500);
+        if (p.decks.some((d) => d.processing)) pollTimer = setTimeout(load, 2500);
       });
     load().catch(() => setPlan({ date: new Date().toISOString().slice(0, 10), decks: [] }));
     return () => {
       alive = false;
-      clearTimeout(t);
+      clearTimeout(pollTimer);
     };
   }, []);
 
@@ -51,9 +53,9 @@ export default function Today() {
 
   const totals = plan.decks.reduce(
     (a, d) => {
-      const t = deckTasks(d);
-      a.remaining += t.reduce((s, x) => s + x.count, 0);
-      a.minutes += t.reduce((s, x) => s + x.minutes, 0);
+      const pts = deckTasks(d);
+      a.remaining += pts.reduce((s, x) => s + x.count, 0);
+      a.minutes += pts.reduce((s, x) => s + x.minutes, 0);
       a.done += d.done_reviews + d.done_practice;
       return a;
     },
@@ -69,7 +71,7 @@ export default function Today() {
       {next ? (
         <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-xl border border-line bg-surface px-5 py-4 shadow-xs">
           <div className="min-w-0 flex-1">
-            <div className="eyebrow">The plan</div>
+            <div className="eyebrow">{t('today.plan')}</div>
             <p className="num mt-1 text-[13.5px] text-ink-2">
               <b className="text-ink">
                 {totals.remaining} item{totals.remaining === 1 ? '' : 's'}
@@ -113,11 +115,12 @@ export default function Today() {
 }
 
 function Header({ date }: { date: string }) {
-  const nice = new Date(date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  const { t, fmtDate } = useLocale();
+  const nice = fmtDate(new Date(date + 'T12:00:00'), { weekday: 'long', month: 'long', day: 'numeric' });
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="title">Today</h1>
+        <h1 className="title">{t('today.title')}</h1>
         <p className="mt-2 text-[14px] text-muted">{nice}</p>
       </div>
       <Link to={paths.library()} className={btn('secondary')}>
@@ -270,9 +273,10 @@ const examChip = (days: number) => (days === 0 ? 'exam today' : days === 1 ? 'ex
 
 /** Same shape as the loaded page, so nothing jumps when the data lands. */
 function TodaySkeleton() {
+  const { t } = useLocale();
   return (
     <div className="mx-auto max-w-5xl px-5 pb-20 pt-10 md:px-8">
-      <h1 className="title">Today</h1>
+      <h1 className="title">{t('today.title')}</h1>
       <Skeleton className="mt-3 h-4 w-56" />
       <Skeleton className="mt-6 h-16 w-full rounded-xl" />
       <div className="mt-8 space-y-4">

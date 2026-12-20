@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Check, Plus, Trash2, X } from 'lucide-react';
 import { api, session, type Attempt, type ProviderView, type Settings } from '../api';
-import { Button, Loading, Toggle, useToast } from '../components/ui';
+import { Button, Loading, Segmented, Toggle, useToast } from '../components/ui';
+import { LOCALES, useLocale } from '../i18n';
 import { AppearanceSettings } from '../components/ThemePicker';
 import { Reminders } from '../components/Reminders';
 import { DownloadBackup, RestoreBackup, backupAgo } from '../components/Backup';
@@ -51,6 +52,7 @@ const ago = (t: number) => {
 const isLocal = (u: string) => /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)/i.test(u);
 
 export default function SettingsPage() {
+  const { locale, setLocale, t } = useLocale();
   useTitle('Settings');
   const toast = useToast();
   const [s, setS] = useState<Settings | null>(null);
@@ -73,14 +75,14 @@ export default function SettingsPage() {
   }, [adopt]);
   // refresh health every 10 s while the page is open (without touching unsaved edits)
   useEffect(() => {
-    const t = setInterval(
+    const healthTimer = setInterval(
       () =>
         api<Settings>('/settings')
           .then((r) => setS(r))
           .catch(() => {}),
       10_000,
     );
-    return () => clearInterval(t);
+    return () => clearInterval(healthTimer);
   }, []);
 
   const dirty = useMemo(() => JSON.stringify(payload(drafts)) !== snapshot, [drafts, snapshot]);
@@ -118,12 +120,12 @@ export default function SettingsPage() {
   };
 
   const test = async (d: Draft) => {
-    setTests((t) => ({ ...t, [d.key]: { busy: true } }));
+    setTests((prev) => ({ ...prev, [d.key]: { busy: true } }));
     try {
       const r = await api<{ reply: string; ms: number }>('/settings/test', { body: { id: d.id, name: d.name, base_url: d.base_url, model: d.model, api_key: d.clear_key ? '' : d.api_key } });
-      setTests((t) => ({ ...t, [d.key]: { busy: false, ok: true, text: `Connected in ${(r.ms / 1000).toFixed(1)}s` } }));
+      setTests((prev) => ({ ...prev, [d.key]: { busy: false, ok: true, text: `Connected in ${(r.ms / 1000).toFixed(1)}s` } }));
     } catch (e) {
-      setTests((t) => ({ ...t, [d.key]: { busy: false, ok: false, text: (e as Error).message } }));
+      setTests((prev) => ({ ...prev, [d.key]: { busy: false, ok: false, text: (e as Error).message } }));
     }
   };
 
@@ -153,7 +155,7 @@ export default function SettingsPage() {
       {session.backups && (
         <section className="mt-10" id="backup">
           <div className="flex items-center justify-between border-b border-ink pb-2">
-            <h2 className="eyebrow">Backup</h2>
+            <h2 className="eyebrow">{t('settings.backup')}</h2>
             <span className="text-[12px] text-muted">Last backup: {backupAgo(s.backup?.lastBackupAt)}</span>
           </div>
           <div className="pt-6">
@@ -166,14 +168,29 @@ export default function SettingsPage() {
               <DownloadBackup variant="primary" />
               <RestoreBackup variant="secondary" />
             </div>
+            {s.backup?.autoBackup && (
+              <p className="mt-3 text-[12px] text-faint" data-testid="auto-backup-status">
+                Automatic backups: on — newest {s.backup.autoBackup.keep} kept in <span className="font-mono">{s.backup.autoBackup.dir}</span> (last: {backupAgo(s.backup.autoBackup.lastAt)}).
+              </p>
+            )}
             <p className="mt-3 text-[12px] text-faint">If the download doesn’t start, open Lumen in its own browser tab and try again.</p>
           </div>
         </section>
       )}
 
-      <section className={session.backups ? 'mt-14' : 'mt-10'} id="appearance">
+      <section className="mt-14" id="language">
         <div className="border-b border-ink pb-2">
-          <h2 className="eyebrow">Appearance</h2>
+          <h2 className="eyebrow">{t('settings.language')}</h2>
+        </div>
+        <div className="flex max-w-xl flex-wrap items-center justify-between gap-4 pt-6">
+          <p className="text-[13.5px] text-muted">Interface text, dates and numbers follow this language.</p>
+          <Segmented value={locale} onChange={setLocale} options={LOCALES.map((l) => ({ value: l.id, label: l.label }))} label={t('settings.language')} />
+        </div>
+      </section>
+
+      <section className="mt-14" id="appearance">
+        <div className="border-b border-ink pb-2">
+          <h2 className="eyebrow">{t('settings.appearance')}</h2>
         </div>
         <div className="pt-6">
           <AppearanceSettings />
@@ -216,7 +233,7 @@ export default function SettingsPage() {
           {drafts.map((d, i) => {
             const h = health(d.id);
             const expanded = open.has(d.key);
-            const t = tests[d.key];
+            const testState = tests[d.key];
             const hasKey = !!d.api_key || (!!d.key_hint && !d.clear_key) || isLocal(d.base_url);
             return (
               <li key={d.key} className={`rounded-xl border bg-surface transition ${d.enabled ? 'border-line' : 'border-dashed border-line-strong opacity-70'}`}>
@@ -312,15 +329,15 @@ export default function SettingsPage() {
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
                       <Toggle checked={d.enabled} onChange={(v) => update(d.key, { enabled: v })} label="Use this provider" />
                       <div className="ml-auto flex items-center gap-3">
-                        {t && !t.busy && (
-                          <span className={`flex max-w-[340px] items-center gap-1 text-[12px] ${t.ok ? 'text-good' : 'text-bad'}`}>
-                            {t.ok ? <Check className="size-3.5 shrink-0" /> : <X className="size-3.5 shrink-0" />}
-                            <span className="truncate" title={t.text}>
-                              {t.text}
+                        {testState && !testState.busy && (
+                          <span className={`flex max-w-[340px] items-center gap-1 text-[12px] ${testState.ok ? 'text-good' : 'text-bad'}`}>
+                            {testState.ok ? <Check className="size-3.5 shrink-0" /> : <X className="size-3.5 shrink-0" />}
+                            <span className="truncate" title={testState.text}>
+                              {testState.text}
                             </span>
                           </span>
                         )}
-                        <Button size="sm" loading={t?.busy} disabled={!d.base_url || !d.model || !hasKey} onClick={() => test(d)}>
+                        <Button size="sm" loading={testState?.busy} disabled={!d.base_url || !d.model || !hasKey} onClick={() => test(d)}>
                           Test
                         </Button>
                       </div>

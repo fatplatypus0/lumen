@@ -365,7 +365,7 @@ export interface Settings {
   providers: ProviderView[];
   env_provider: { name: string; base_url: string; model: string } | null;
   activity: { at: number; ok: boolean; servedBy: string | null; attempts: Attempt[] }[];
-  backup?: { dirtySince: string | null; lastBackupAt: string | null; decks: number };
+  backup?: { dirtySince: string | null; lastBackupAt: string | null; decks: number; autoBackup?: { dir: string; keep: number; lastAt: string | null } };
   push?: { publicKey: string | null };
   /** Settings → Daily goals; null fields follow the automatic exam-driven plan. */
   goals?: { newPerDay: number | null; practicePerDay: number | null };

@@ -1,3 +1,4 @@
+import { useLocale } from '../../i18n';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { FilePlus2, MoreHorizontal } from 'lucide-react';
@@ -28,6 +29,7 @@ export function pageInfo(m: Material) {
 }
 
 export default function Sources() {
+  const { fmtNumber } = useLocale();
   const { deck, reload } = useDeck();
   const toast = useToast();
   const [adding, setAdding] = useState(false);
@@ -85,7 +87,7 @@ export default function Sources() {
       const r = await api<{ name: string; chars: number }>(`/decks/${id}/import-link`, { body: { url } });
       setLink('');
       setAdding(false);
-      toast(`Importing “${r.name}” — ${r.chars.toLocaleString()} characters`);
+      toast(`Importing “${r.name}” — ${fmtNumber(r.chars)} characters`);
       void reload();
     } catch (e) {
       toast((e as Error).message, 'err');

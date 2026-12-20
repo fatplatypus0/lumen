@@ -1,3 +1,4 @@
+import { useLocale } from '../i18n';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
@@ -8,6 +9,7 @@ import { UploadList, appendUploads, useUploads } from '../components/UploadList'
 import { useTitle } from '../title';
 
 export default function NewDeck() {
+  const { fmtNumber } = useLocale();
   useTitle('New deck');
   const nav = useNavigate();
   const uploads = useUploads();
@@ -78,7 +80,7 @@ export default function NewDeck() {
             <div className="mb-2 flex items-baseline justify-between">
               <h2 className="text-[13px] font-semibold">Pasted notes</h2>
               <span className={`num text-[12px] ${textLen && textLen < 200 ? 'text-bad' : 'text-muted'}`}>
-                {textLen.toLocaleString()} characters{textLen && textLen < 200 ? ' (need 200+)' : ''}
+                {fmtNumber(textLen)} characters{textLen && textLen < 200 ? ' (need 200+)' : ''}
               </span>
             </div>
             <textarea className="input min-h-44 font-serif text-[15px]" placeholder="Paste lecture notes, an article, or a chapter…" value={text} onChange={(e) => setText(e.target.value)} autoFocus />

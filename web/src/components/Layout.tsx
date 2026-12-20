@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, session, type DeckSummary, type Settings } from '../api';
+import { useLocale } from '../i18n';
 import { paths } from '../paths';
 import { deckEmoji, groupDecks } from '../subjects';
 import { Loading, btn } from './ui';
@@ -249,6 +250,7 @@ function SidebarContent({
   onClose?: () => void;
 }) {
   const inDeck = deckId !== null;
+  const { t } = useLocale(); // re-renders the sidebar on language change
   const deckGroups = groupDecks(deckList);
   const [closedSubjects, setClosedSubjects] = useState<Set<string>>(() => {
     try {
@@ -272,15 +274,15 @@ function SidebarContent({
   const sections =
     deckId !== null
       ? [
-          { to: paths.deck(deckId), label: 'Overview', icon: LayoutDashboard, end: true },
-          { to: paths.savant(deckId), label: 'Savant', icon: BookOpenCheck, badge: deckSummary?.savantDue ?? 0 },
-          { to: paths.practice(deckId), label: 'Practice', icon: Crosshair, tour: 'practice' },
-          { to: paths.cards(deckId), label: 'Flashcards', icon: Layers, badge: deckSummary?.cardsDue ?? 0 },
-          { to: paths.walkHub(deckId), label: 'Walkthrough', icon: RouteIcon },
-          { to: paths.tests(deckId), label: 'Tests', icon: FileQuestion },
-          { to: paths.insights(deckId), label: 'Insights', icon: TrendingUp },
-          { to: paths.guide(deckId), label: 'Guide', icon: BookOpen },
-          { to: paths.sources(deckId), label: 'Sources', icon: Files, badge: deckSummary?.files ?? 0, tour: 'sources' },
+          { to: paths.deck(deckId), label: t('nav.overview'), icon: LayoutDashboard, end: true },
+          { to: paths.savant(deckId), label: t('nav.savant'), icon: BookOpenCheck, badge: deckSummary?.savantDue ?? 0 },
+          { to: paths.practice(deckId), label: t('nav.practice'), icon: Crosshair, tour: 'practice' },
+          { to: paths.cards(deckId), label: t('nav.flashcards'), icon: Layers, badge: deckSummary?.cardsDue ?? 0 },
+          { to: paths.walkHub(deckId), label: t('nav.walkthrough'), icon: RouteIcon },
+          { to: paths.tests(deckId), label: t('nav.tests'), icon: FileQuestion },
+          { to: paths.insights(deckId), label: t('nav.insights'), icon: TrendingUp },
+          { to: paths.guide(deckId), label: t('nav.guide'), icon: BookOpen },
+          { to: paths.sources(deckId), label: t('nav.sources'), icon: Files, badge: deckSummary?.files ?? 0, tour: 'sources' },
         ]
       : [];
   return (
@@ -298,19 +300,19 @@ function SidebarContent({
       </div>
 
       <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2.5 py-3" aria-label="Main">
-        <SideItem to={paths.today()} label="Today" icon={CalendarCheck} end collapsed={collapsed} onNavigate={onNavigate} tour="today" />
-        <SideItem to={paths.library()} label="Library" icon={LibraryIcon} forceActive={inDeck} collapsed={collapsed} onNavigate={onNavigate} tour="library" />
+        <SideItem to={paths.today()} label={t('nav.today')} icon={CalendarCheck} end collapsed={collapsed} onNavigate={onNavigate} tour="today" />
+        <SideItem to={paths.library()} label={t('nav.library')} icon={LibraryIcon} forceActive={inDeck} collapsed={collapsed} onNavigate={onNavigate} tour="library" />
         <div className={collapsed ? 'px-1 py-1.5' : 'px-0.5 py-1.5'}>
           <Link
             to={paths.newDeck()}
             onClick={onNavigate}
             data-tour="new-deck"
             className={btn('primary', 'md', collapsed ? 'w-full justify-center px-0' : 'w-full justify-center')}
-            aria-label="New deck"
-            title={collapsed ? 'New deck' : undefined}
+            aria-label={t('nav.newDeck')}
+            title={collapsed ? t('nav.newDeck') : undefined}
           >
             <Plus className="size-4" strokeWidth={2.5} aria-hidden />
-            {!collapsed && 'New deck'}
+            {!collapsed && t('nav.newDeck')}
           </Link>
         </div>
 
@@ -415,8 +417,8 @@ function SidebarContent({
             {!collapsed && <span className="truncate">{settings.ai && settings.llm_model ? `AI · ${modelFamily(settings.llm_model)}` : 'Offline mode'}</span>}
           </div>
         )}
-        <SideItem to={paths.cutter()} label="Katana" icon={Sword} collapsed={collapsed} onNavigate={onNavigate} />
-        <SideItem to={paths.settings()} label="Settings" icon={Gear} collapsed={collapsed} onNavigate={onNavigate} tour="settings" />
+        <SideItem to={paths.cutter()} label={t('nav.katana')} icon={Sword} collapsed={collapsed} onNavigate={onNavigate} />
+        <SideItem to={paths.settings()} label={t('nav.settings')} icon={Gear} collapsed={collapsed} onNavigate={onNavigate} tour="settings" />
         {onToggleCollapse && (
           <button
             type="button"
