@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import type { Components } from 'react-markdown';
 import { Md } from '../../components/Rich';
 import { api, type Doc } from '../../api';
 import { Button, Empty, Loading, Menu, Segmented, Select, useToast, ask } from '../../components/ui';
@@ -15,6 +16,14 @@ const slug = (s: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '');
 const text = (n: ReactNode): string => (typeof n === 'string' || typeof n === 'number' ? String(n) : Array.isArray(n) ? n.map(text).join('') : '');
+/** Headings keep their slug ids for the scrollspy — defined once, not per render. */
+const guideComponents: Components = {
+  h2: ({ children }) => (
+    <h2 id={slug(text(children))} className="scroll-mt-6">
+      {children}
+    </h2>
+  ),
+};
 const date = (s: string) => new Date(s.replace(' ', 'T') + 'Z').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
 /* Split a document into its `##` sections (fence-aware, so a "## " inside a
@@ -102,7 +111,7 @@ export default function Guide() {
     onScroll();
     main.addEventListener('scroll', onScroll, { passive: true });
     return () => main.removeEventListener('scroll', onScroll);
-  }, [toc, editing, activeId]);
+  }, [toc, editing]);
 
   const generate = async () => {
     setBusy(true);
@@ -325,17 +334,7 @@ export default function Guide() {
                               </span>
                             </div>
                           )}
-                          <Md
-                            components={{
-                              h2: ({ children }) => (
-                                <h2 id={slug(text(children))} className="scroll-mt-6">
-                                  {children}
-                                </h2>
-                              ),
-                            }}
-                          >
-                            {chunk}
-                          </Md>
+                          <Md components={guideComponents}>{chunk}</Md>
                         </div>
                       </td>
                     </tr>

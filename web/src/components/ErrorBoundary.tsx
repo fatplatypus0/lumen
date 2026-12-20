@@ -4,6 +4,7 @@
  * routed page (Layout), so a crash inside a page keeps the header and navigation alive.
  */
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { reportClientError } from '../client-errors';
 
 type Props = {
   children: ReactNode;
@@ -27,6 +28,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('[lumen] render error:', error, info.componentStack);
+    reportClientError('error', `Render error: ${error.message}`, `${error.stack ?? ''}\n${info.componentStack ?? ''}`);
   }
 
   render() {

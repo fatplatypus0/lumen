@@ -38,7 +38,7 @@ const media = typeof window !== 'undefined' ? window.matchMedia('(prefers-color-
 
 function read(): ThemePrefs {
   try {
-    const server = (window as { __LUMEN_THEME__?: Partial<ThemePrefs> }).__LUMEN_THEME__;
+    const server = (window as { __LUMEN_THEME__?: Partial<ThemePrefs> })['__LUMEN_THEME__'];
     const p = { ...DEFAULTS, ...(server ?? JSON.parse(localStorage.getItem(KEY) ?? '{}')) } as ThemePrefs;
     const ok = (id: string, mode: Mode) => THEMES.some((t) => t.id === id && t.mode === mode);
     if (!ok(p.light, 'light')) p.light = DEFAULTS.light;
@@ -74,7 +74,7 @@ export function syncTheme() {
     })
     .catch(() => {});
 }
-if (typeof window !== 'undefined' && !(window as { __LUMEN_THEME__?: Partial<ThemePrefs> }).__LUMEN_THEME__) syncTheme();
+if (typeof window !== 'undefined' && !(window as { __LUMEN_THEME__?: Partial<ThemePrefs> })['__LUMEN_THEME__']) syncTheme();
 const listeners = new Set<() => void>();
 
 export const resolvedMode = (p: ThemePrefs = prefs): Mode => (p.mode === 'system' ? (media?.matches ? 'dark' : 'light') : p.mode);

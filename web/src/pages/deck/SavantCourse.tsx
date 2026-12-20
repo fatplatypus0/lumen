@@ -38,18 +38,19 @@ export default function SavantCourse() {
     void load();
   }, [load]);
 
-  const kind = view?.step.kind;
   useEffect(() => {
+    const kind = view?.step.kind;
     if (kind === 'outlining' || kind === 'preparing') {
       const t = setTimeout(load, 1500);
       return () => clearTimeout(t);
     }
-  }, [kind, view, load]);
+  }, [view, load]);
 
   const stepKey = view ? keyOf(view.step) : '';
   useEffect(() => {
     setReview(null); // progress moved on: always show the live step
     top.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    // eslint-disable-next-line react/exhaustive-effect-dependencies -- stepKey is the intentional trigger: reset review + scroll to the live step
   }, [stepKey]);
   const reviewKey = review ? `${review.topicId}-${review.tab}` : '';
   useEffect(() => {

@@ -106,7 +106,7 @@ export function PdfViewer({
   const scroller = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(800);
   const [zoom, setZoom] = useState(1);
-  const [aspect, setAspect] = useState(1.414);
+  const [aspect, setAspect] = useState(Math.SQRT2);
   const [current, setCurrent] = useState(1);
   const [jump, setJump] = useState('');
   const refs = useRef<(HTMLDivElement | null)[]>([]);

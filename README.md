@@ -27,7 +27,7 @@ Data lives in `data/` (SQLite `lumen.db` plus uploaded files). Override it with 
 
 ## Put it online
 
-Lumen can run as a private, password-protected website on **Vercel**, with decks in **Turso** and PDFs in **Vercel Blob**. Step-by-step guide: [`DEPLOY.md`](DEPLOY.md).
+Lumen runs as a private, password-protected website with decks in **Turso** and PDFs in **Vercel Blob**. The maintainers host on **Render** — step-by-step guide: [`RENDER.md`](RENDER.md). Vercel works too: [`DEPLOY.md`](DEPLOY.md).
 
 | Variable | Where it's used |
 |---|---|
@@ -102,6 +102,11 @@ To check the fallback logic yourself: run `npx tsx scripts/mock-llm.ts 4010` (a 
 - **Study guide / summary.** Markdown with page citations. Edit, copy, download as .md, or print to PDF.
 - **Overview.** Mastery ring (retention-adjusted), per-concept progress, predicted recall now vs. exam day, confidence calibration ("do you know what you know?"), an **error log** ("clear your mistakes" one-click practice), streaks, 7-day accuracy, and an exam-date planner with a daily target.
 - **Library daily plan.** The home page totals what's due today across every deck — flashcards and Savant chapter reviews — with per-deck due counts and exam countdowns, so the day starts with retrieval, not re-reading.
+- **Anki interop.** Import `.apkg` decks from a source page and export any deck's flashcards back to Anki (Flashcards → Anki).
+- **Exam-Sprint.** On the Tests page, set the exam date and get a day-by-day plan to exam day built only from what is already scheduled — cards due each day, the new-card ramp, practice thresholds. Exam day itself adds nothing new.
+- **OCR for scans.** Text-poor pages of scanned PDFs are rendered and read with Tesseract, so old textbooks participate like any other source (including office files: docx/pptx).
+- **Reminders.** Optional browser push nudges between 06:00 and 23:30 in your own timezone (Settings → Reminders).
+- **Offline.** A service worker caches the app shell, so the study screens open without a connection (uploads and AI need the network).
 
 ## Stack
 
@@ -115,7 +120,9 @@ your score per point (right / partly / missing / wrong), every mistake quoted fr
 
 ## Tests
 
-`python3 scripts/ui_smoke.py` runs an end-to-end browser check. It starts from the first-run "sample" button, **clicks every reachable link on every main page** and fails on any "page not found", then checks practice, flashcards, cutting (asserting the exact page count of the result), the standalone cutter, tests, guides and a mobile viewport. `scripts/savant_api_test.py` and `scripts/savant_ui_test.py` cover Savant Mode end to end (run them against a throwaway server on :3100). It needs `pip install playwright && playwright install chromium`, and the server must be running.
+- `npm test` — unit and integration tests (Vitest, `server/__tests__/`).
+- `npm run test:e2e` — builds the UI, then runs the Playwright suite in `e2e/`: a full study walkthrough, theme and tour flows, the Katana cutter, backup/restore, Savant Mode, a mobile viewport, and an axe accessibility pass over six pages. Needs `npx playwright install chromium` once.
+- `python3 scripts/ui_smoke.py` — extra browser crawl that **clicks every reachable link on every main page** and fails on any "page not found", then checks practice, flashcards, cutting (asserting the exact page count of the result), the standalone cutter, tests, guides and a mobile viewport (`pip install playwright`, server running). `scripts/savant_api_test.py` and `scripts/savant_ui_test.py` cover Savant Mode end to end against a throwaway server on :3100.
 
 ## Appearance
 

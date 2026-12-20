@@ -9,6 +9,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
 import { AuthGate } from './components/AuthGate';
 import { useTitle } from './title';
+import { installClientErrorReporting } from './client-errors';
 
 /** A deploy swaps in new hashed chunks and deletes the old ones, so a tab left open
  *  across a deploy 404s on its next lazy load. Reload once (throttled) to pick up the
@@ -32,6 +33,10 @@ window.addEventListener(
     reloadForNewBuild();
   }) as EventListener,
 );
+
+// Report window crashes to the server (rate-limited, message + stack only) from the
+// earliest possible moment — before the router and any lazy page load.
+installClientErrorReporting();
 
 function lazyPage<P extends object>(load: () => Promise<{ default: ComponentType<P> }>) {
   return lazy(() =>

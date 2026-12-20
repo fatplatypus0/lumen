@@ -206,7 +206,7 @@ async function runOutline(courseId: number) {
         outline = await AI.withRetry('outline', () => AI.outlineAI(c.title, pages));
         generator = 'ai';
       } catch (e) {
-        throw new Error(`AI_FAIL: ${AI.aiFailMessage(e)}`);
+        throw new Error(`AI_FAIL: ${AI.aiFailMessage(e)}`, { cause: e });
       }
     }
     let topics = buildTopics(pages, (outline ?? outlineOffline(c.title, pages)).topics);
@@ -422,7 +422,7 @@ async function doPrepare(topicId: number) {
         ),
       );
     } catch (e) {
-      throw new Error(`AI_FAIL: ${AI.aiFailMessage(e)}`);
+      throw new Error(`AI_FAIL: ${AI.aiFailMessage(e)}`, { cause: e });
     }
     const numbered = L.points.map((p, i) => ({ n: i + 1, text: p.text }));
     const ask = async (pts: typeof numbered) => {

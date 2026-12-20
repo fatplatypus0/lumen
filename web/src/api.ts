@@ -70,7 +70,7 @@ async function prepareForm(form: FormData, onProgress?: (fraction: number) => vo
         },
       });
     } catch (e) {
-      throw new Error(`Couldn’t upload “${name}”: ${(e as Error).message}`);
+      throw new Error(`Couldn’t upload “${name}”: ${(e as Error).message}`, { cause: e });
     }
     loaded[i] = f.size;
     report();
