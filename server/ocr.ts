@@ -33,6 +33,16 @@ const pdfjsRequire = createRequire(path.join(PDFJS_ROOT, 'legacy', 'build', 'pdf
 const napi = pdfjsRequire('@napi-rs/canvas') as typeof import('@napi-rs/canvas');
 const { createCanvas, DOMMatrix, ImageData, Path2D } = napi;
 
+// pdf.js paints with fillText('"Helvetica",…,sans-serif'). On a box with no matching
+// system fonts (CI runners, minimal containers) that silently draws nothing and OCR
+// reads a blank page — so register Inter (already a dependency) under the names pdf.js
+// asks for, giving every environment the same deterministic rendering.
+const FONT_TTF = path.join(HERE, '..', 'node_modules', '@expo-google-fonts', 'inter', '400Regular', 'Inter_400Regular.ttf');
+if (require('node:fs').existsSync(FONT_TTF)) {
+  napi.GlobalFonts.registerFromPath(FONT_TTF, 'sans-serif');
+  napi.GlobalFonts.registerFromPath(FONT_TTF, 'Helvetica');
+}
+
 globalThis.DOMMatrix = DOMMatrix as unknown as typeof globalThis.DOMMatrix;
 globalThis.ImageData = ImageData as unknown as typeof globalThis.ImageData;
 globalThis.Path2D = Path2D as unknown as typeof globalThis.Path2D;

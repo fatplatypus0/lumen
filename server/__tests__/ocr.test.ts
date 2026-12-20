@@ -32,7 +32,9 @@ describe('ocrPdfPages', () => {
     const progress: [number, number][] = [];
     const out = await ocrPdfPages(bytes, [3], (done, total) => progress.push([done, total]));
     const text = out.get(3) ?? '';
-    expect(text.length).toBeGreaterThan(200);
+    // The diagnostic matters: length≈0 with a non-zero page means the render came out
+    // blank (fonts) rather than Tesseract failing to read visible text.
+    expect(text.length, `OCR returned ${text.length} chars — blank render or recognition failure`).toBeGreaterThan(200);
     expect(text).toMatch(/organelle/i);
     expect(text).toMatch(/mitochondria/i);
     expect(progress).toEqual([[1, 1]]);
