@@ -9,6 +9,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
 import { AuthGate } from './components/AuthGate';
 import { useTitle } from './title';
+import { useLocale } from './i18n';
 import { installClientErrorReporting } from './client-errors';
 
 /** A deploy swaps in new hashed chunks and deletes the old ones, so a tab left open
@@ -128,14 +129,21 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => void navigator.serviceWorker.register('/sw.js'));
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <ErrorBoundary>
-      <ToastProvider>
-        <AuthGate>
-          <RouterProvider router={router} />
-        </AuthGate>
-      </ToastProvider>
-    </ErrorBoundary>
-  </StrictMode>,
-);
+/** Subscribe to the language so a switch re-renders the whole tree — every t() call
+ *  (hooked or plain import) re-reads the current locale on that pass. */
+function Root() {
+  useLocale();
+  return (
+    <StrictMode>
+      <ErrorBoundary>
+        <ToastProvider>
+          <AuthGate>
+            <RouterProvider router={router} />
+          </AuthGate>
+        </ToastProvider>
+      </ErrorBoundary>
+    </StrictMode>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(<Root />);

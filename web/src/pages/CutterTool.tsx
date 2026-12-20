@@ -8,6 +8,7 @@ import { PdfCutter } from '../components/PdfCutter';
 import { PdfViewer } from '../components/PdfViewer';
 import { cutPdfBytes, downloadBytes, usePdf } from '../pdf';
 import { useTitle } from '../title';
+import { t, tf } from '../i18n';
 
 type Result = { bytes: Uint8Array; from: number; to: number; name: string };
 
@@ -28,7 +29,7 @@ export default function CutterTool() {
 
   const open = async (f: File | undefined) => {
     if (!f) return;
-    if (!(f.type === 'application/pdf' || /\.pdf$/i.test(f.name))) return toast('That isn’t a PDF.', 'err');
+    if (!(f.type === 'application/pdf' || /\.pdf$/i.test(f.name))) return toast(t('toast.that.isnt.a.pdf'), 'err');
     setResult(null);
     setLast(null);
     setFile({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
@@ -42,7 +43,7 @@ export default function CutterTool() {
       setLast({ from, to });
       setResult({ bytes, from, to, name: `${file.name.replace(/\.pdf$/i, '')} (pp. ${from}–${to}).pdf` });
     } catch (e) {
-      toast(`Couldn’t cut this PDF: ${(e as Error).message}`, 'err');
+      toast(tf('toast.cant.cut', { msg: (e as Error).message }), 'err');
     } finally {
       setBusy(false);
     }
@@ -89,7 +90,7 @@ export default function CutterTool() {
     return (
       <div className="flex h-full flex-col">
         <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-surface px-5 py-2.5">
-          <button onClick={() => setResult(null)} className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink" aria-label="Back to page selection">
+          <button onClick={() => setResult(null)} className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink" aria-label={t('aria.back.to.page.selection')}>
             <ArrowLeft className="size-4" />
           </button>
           <div className="min-w-0 flex-1">
@@ -116,7 +117,7 @@ export default function CutterTool() {
   return (
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 items-center gap-3 border-b border-line bg-surface px-5 py-2.5">
-        <button onClick={() => setFile(null)} className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink" aria-label="Choose another file">
+        <button onClick={() => setFile(null)} className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink" aria-label={t('aria.choose.another.file')}>
           <ArrowLeft className="size-4" />
         </button>
         <div className="min-w-0 flex-1 truncate text-[14px] font-medium">{file.name}</div>
@@ -158,7 +159,7 @@ function SaveToDeck({ result }: { result: Result }) {
       form.append('study', study ? '1' : '0');
       if (deckId) {
         const r = await api<{ ids: number[] }>(`/decks/${deckId}/materials`, { form });
-        toast('Saved to deck');
+        toast(t('toast.saved.to.deck'));
         nav(paths.file(deckId, r.ids[0]));
       } else {
         form.append('title', title || 'Untitled deck');
@@ -176,7 +177,7 @@ function SaveToDeck({ result }: { result: Result }) {
       <Button size="sm" onClick={() => setOpen(true)}>
         Save to deck
       </Button>
-      <Modal open={open} onClose={() => setOpen(false)} title="Save to a deck">
+      <Modal open={open} onClose={() => setOpen(false)} title={t('title.save.to.a.deck')}>
         <div className="space-y-5 p-5">
           <Select label="Deck" value={deckId} onChange={setDeckId} options={[{ value: 0, label: 'New deck…' }, ...decks.map((d) => ({ value: d.id, label: d.title }))]} />
           {!deckId && (

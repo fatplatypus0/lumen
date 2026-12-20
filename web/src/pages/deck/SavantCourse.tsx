@@ -13,6 +13,7 @@ import { RecallStep } from './savant/RecallStep';
 import { FinaleQuestion, FinaleResults, PretestStep, QuestionStep, ReteachStep, RoundReview } from './savant/QuestionSteps';
 import { Done, Mastered } from './savant/Finish';
 import { TopicReview } from './savant/TopicReview';
+import { t as lt } from '../../i18n';
 
 export default function SavantCourse() {
   const { deck, reload: reloadDeck } = useDeck();
@@ -132,7 +133,7 @@ function StepView({ step, ctx, view }: { step: SavantStep; ctx: Ctx; view: Savan
   switch (step.kind) {
     case 'outlining':
       return (
-        <Center title="Reading the chapter…">
+        <Center title={lt('title.reading.the.chapter')}>
           Finding its natural subtopics so you can learn them one at a time.
           <Indeterminate className="mx-auto mt-6 max-w-48" />
         </Center>

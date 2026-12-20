@@ -4,6 +4,7 @@ import { setSession, type Session } from '../api';
 import { syncTheme } from '../theme';
 import { Button, Loading } from './ui';
 import { LogoMark } from './Layout';
+import { getLocale, t } from '../i18n';
 
 /**
  * Checks /api/session before showing the app. On the cloud version Lumen is private: it shows a sign-in
@@ -100,8 +101,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (state === 'loading') return <Loading />;
   if (state === 'down')
     return (
-      <Screen title="Can’t reach Lumen">
-        <p className="text-[14px] leading-relaxed text-ink-2">The server didn’t answer. If you just deployed, wait a few seconds.</p>
+      <Screen title={t('title.can.t.reach.lumen')}>
+        <p className="text-[14px] leading-relaxed text-ink-2">{t('error.server.down')}</p>
         <Button variant="primary" className="mt-6 w-full justify-center" onClick={() => void load()}>
           Try again
         </Button>
@@ -109,10 +110,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
     );
   if (state.locked)
     return (
-      <Screen title="Lumen is locked">
-        <p className="text-[14px] leading-relaxed text-ink-2">
-          This copy of Lumen is online but has no password yet, so it won’t open for anyone. Whoever set it up needs to add a password in the hosting settings (see RENDER.md), then restart it.
-        </p>
+      <Screen title={t('auth.locked.title')}>
+        <p className="text-[14px] leading-relaxed text-ink-2">{t('auth.locked.body')}</p>
       </Screen>
     );
   if (state.authRequired && !state.authed)
@@ -154,18 +153,18 @@ function SignIn({ onDone }: { onDone: () => void }) {
     setBusy(true);
     setError('');
     try {
-      const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) });
+      const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-lumen-lang': getLocale() }, body: JSON.stringify({ password }) });
       const data = (await r.json().catch(() => null)) as { error?: string } | null;
       if (!r.ok) throw new Error(data?.error ?? `Sign-in failed (${r.status})`);
       onDone();
     } catch (err) {
-      setError(err instanceof TypeError ? 'Can’t reach Lumen. Check your connection and try again.' : (err as Error).message);
+      setError(err instanceof TypeError ? t('auth.signin.unreachable') : (err as Error).message);
       setBusy(false);
     }
   };
   return (
-    <Screen title="Sign in">
-      <p className="text-[13.5px] text-muted">This Lumen is private. Enter your password to continue.</p>
+    <Screen title={t('auth.signin.title')}>
+      <p className="text-[13.5px] text-muted">{t('auth.signin.blurb')}</p>
       <form onSubmit={submit} className="mt-5 space-y-3">
         <label className="block">
           <span className="sr-only">Password</span>
@@ -177,7 +176,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
               autoFocus
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Password"
+              placeholder={t('ph.password')}
               aria-invalid={!!error}
               className="input h-11 w-full text-[15px]"
               style={{ paddingLeft: '2.25rem' }}
@@ -190,7 +189,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
           </p>
         )}
         <Button type="submit" variant="primary" loading={busy} disabled={!password} className="h-11 w-full justify-center text-[14px]">
-          Sign in
+          {t('auth.signin.title')}
         </Button>
       </form>
     </Screen>

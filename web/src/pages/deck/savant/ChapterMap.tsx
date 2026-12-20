@@ -3,6 +3,7 @@ import { Check, Lock, Sparkles } from 'lucide-react';
 import { type SavantTopic, type SavantView } from '../../../api';
 import { Meter } from '../../../components/ui';
 import { PHASES, cleanTitle, phaseIndex, type Ctx } from './shared';
+import { t as lt } from '../../../i18n';
 
 export function ChapterMap({ view, ctx }: { view: SavantView; ctx: Ctx }) {
   const { course, topics } = view;
@@ -26,7 +27,7 @@ export function ChapterMap({ view, ctx }: { view: SavantView; ctx: Ctx }) {
         </div>
       </div>
 
-      <nav className="hidden lg:block" aria-label="Chapter map">
+      <nav className="hidden lg:block" aria-label={lt('aria.chapter.map')}>
         <div className="sticky top-6">
           <div className="eyebrow">Chapter map</div>
           <div className="mt-2 flex items-baseline justify-between text-[12.5px]">
@@ -124,7 +125,7 @@ export function TopicHeader({ ctx, topic, right }: { ctx: Ctx; topic?: SavantTop
         <div className="ml-auto">{right}</div>
       </div>
       <h1 className="mt-1.5 font-serif text-[30px] font-[450] leading-[1.15] tracking-[-0.015em]">{cleanTitle(t.title)}</h1>
-      <nav aria-label="Subtopic steps">
+      <nav aria-label={lt('aria.subtopic.steps')}>
         <ol className="mt-4 flex flex-wrap items-center gap-1.5 text-[12px]">
           {PHASES.map((p, i) => {
             const isLive = !mastered && i === liveTab;
@@ -156,7 +157,7 @@ export function TopicHeader({ ctx, topic, right }: { ctx: Ctx; topic?: SavantTop
                   {done && !isLive && <Check className="size-3" strokeWidth={2.5} />}
                   {ahead && <Lock className="size-2.5" />}
                   {p.label}
-                  {isLive && viewing !== null && <span className="ml-0.5 size-1.5 rounded-full bg-mark-strong" aria-label="you are here" />}
+                  {isLive && viewing !== null && <span className="ml-0.5 size-1.5 rounded-full bg-mark-strong" aria-label={lt('aria.you.are.here')} />}
                 </button>
                 {i < PHASES.length - 1 && <span className="h-px w-3 bg-line-strong" />}
               </li>

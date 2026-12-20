@@ -5,6 +5,7 @@ import type { Question, Response, Reveal } from '../api';
 import { pct } from '../api';
 import { paths } from '../paths';
 import { Status } from './ui';
+import { t } from '../i18n';
 
 const TYPE = { mc: 'Multiple choice', tf: 'True or false', multi: 'Select all that apply', short: 'Short answer' } as const;
 const LETTERS = 'ABCDEFGH';
@@ -112,7 +113,7 @@ export function QuestionView({
             </>
           )}
           <span className="text-faint">·</span>
-          <span title="Difficulty">Level {q.level}</span>
+          <span title={t('title.difficulty')}>Level {q.level}</span>
           {onReport && (
             <button onClick={onReport} className="ml-auto text-faint transition hover:text-ink">
               Report
@@ -130,8 +131,8 @@ export function QuestionView({
         <div className="mt-5">
           <textarea
             className={`input min-h-28 font-serif text-[17px] ${reveal ? (reveal.correct ? '!border-good/50 !bg-good-bg' : '!border-bad/40 !bg-bad-bg') : ''}`}
-            aria-label="Your answer"
-            placeholder="Type your answer"
+            aria-label={t('aria.your.answer')}
+            placeholder={t('ph.type.your.answer')}
             disabled={locked}
             value={typeof response?.answer === 'string' ? response.answer : ''}
             onChange={(e) => onChange({ answer: e.target.value })}

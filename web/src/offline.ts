@@ -1,4 +1,5 @@
-import { api, SERVER_DOWN } from './api';
+import { api } from './api';
+import { t } from './i18n';
 
 /**
  * Offline review support. Ratings made without a connection are queued here with their
@@ -19,7 +20,7 @@ const CACHE_PREFIX = 'lumen-card-cache-';
 /** Fired on window whenever the pending queue changes or a flush completes. */
 export const SYNC_EVENT = 'lumen-offline-sync';
 
-export const isOffline = (e: unknown): boolean => e instanceof Error && e.message === SERVER_DOWN;
+export const isOffline = (e: unknown): boolean => e instanceof Error && e.message === t('error.server.unreachable');
 
 const read = (): PendingReview[] => {
   try {

@@ -4,6 +4,7 @@ import { Check, Monitor, Moon, Sun } from 'lucide-react';
 import { THEMES, chooseTheme, setPrefs, useTheme, type Mode, type PdfLook, type TextSize, type ThemeId } from '../theme';
 import { paths } from '../paths';
 import { Segmented } from './ui';
+import { t as lt } from '../i18n';
 
 /** A miniature Lumen screen rendered in the given theme (via data attributes, so it's always accurate). */
 export function ThemePreview({ id, mode, className = '' }: { id: ThemeId; mode: Mode; className?: string }) {
@@ -183,7 +184,7 @@ export function ThemeMenu() {
 
   return (
     <div ref={ref} className="relative">
-      <button onClick={() => setOpen((o) => !o)} aria-label="Theme" aria-expanded={open} className={`rounded-md p-2 transition ${open ? 'bg-sunk text-ink' : 'text-muted hover:text-ink'}`}>
+      <button onClick={() => setOpen((o) => !o)} aria-label={lt('aria.theme')} aria-expanded={open} className={`rounded-md p-2 transition ${open ? 'bg-sunk text-ink' : 'text-muted hover:text-ink'}`}>
         {mode === 'dark' ? <Moon className="size-4" strokeWidth={1.75} /> : <Sun className="size-4" strokeWidth={1.75} />}
       </button>
       {open && (

@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, Check, ChevronLeft, ChevronRight, ChevronsUp, RotateCcw, Shuffle, SkipForward } from 'lucide-react';
 import { paths } from '../../paths';
 import { pageComplete, pageStateLabel, type WalkPage } from './walkTypes';
+import { t } from '../../i18n';
 
 /** The top bar and per-page progress segments of the split view; counts are derived from the pages themselves. */
 export function WalkthroughHeader({
@@ -49,7 +50,7 @@ export function WalkthroughHeader({
       <>
         {/* header */}
         <div className="flex h-12 shrink-0 items-center gap-3 px-4 md:px-5">
-          <Link to={paths.sources(deckId)} className="rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink" aria-label="Back to sources">
+          <Link to={paths.sources(deckId)} className="rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink" aria-label={t('aria.back.to.sources.2')}>
             <ArrowLeft className="size-4" strokeWidth={1.75} aria-hidden />
           </Link>
           <div className="min-w-0 flex-1">
@@ -72,8 +73,8 @@ export function WalkthroughHeader({
                   }
                 }}
                 inputMode="numeric"
-                aria-label="Go to page"
-                title="Type a page number and press Enter"
+                aria-label={t('aria.go.to.page.2')}
+                title={t('title.type.a.page.number.and.press.enter')}
                 className="w-10 rounded-md bg-sunk px-1 py-0.5 text-center text-[12.5px] text-ink outline-none ring-line transition focus:ring-1 disabled:opacity-40"
               />
               of {pages.length}
@@ -93,7 +94,7 @@ export function WalkthroughHeader({
               type="button"
               disabled={current <= 0 || navLocked}
               onClick={() => onGoToPage(current - 1)}
-              aria-label="Previous page"
+              aria-label={t('aria.previous.page.2')}
               className="rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-30"
             >
               <ChevronLeft className="size-4" strokeWidth={2} aria-hidden />
@@ -102,7 +103,7 @@ export function WalkthroughHeader({
               type="button"
               disabled={current >= pages.length - 1 || navLocked}
               onClick={() => onGoToPage(current + 1)}
-              aria-label="Next page"
+              aria-label={t('aria.next.page.2')}
               className="rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-30"
             >
               <ChevronRight className="size-4" strokeWidth={2} aria-hidden />
@@ -112,8 +113,8 @@ export function WalkthroughHeader({
             type="button"
             disabled={navLocked}
             onClick={onAttention}
-            aria-label="Next page that needs attention (N)"
-            title="Next page that needs attention (N)"
+            aria-label={t('aria.next.page.that.needs.attention.n')}
+            title={t('title.next.page.that.needs.attention.n')}
             className="rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-30"
           >
             <SkipForward className="size-4" strokeWidth={2} aria-hidden />
@@ -121,8 +122,8 @@ export function WalkthroughHeader({
           <button
             type="button"
             onClick={onToggleChrome}
-            aria-label="Hide controls for more reading space (H)"
-            title="Hide controls — more room for the page (H)"
+            aria-label={t('aria.hide.controls.for.more.reading.space.h')}
+            title={t('title.hide.controls.more.room.for.the.page.h')}
             className="hidden rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink md:block"
           >
             <ChevronsUp className="size-4" strokeWidth={2} aria-hidden />
@@ -131,8 +132,8 @@ export function WalkthroughHeader({
             type="button"
             disabled={runLocked || progressBusy}
             onClick={() => void onReset()}
-            aria-label="Reset this walk"
-            title="Reset this walk"
+            aria-label={t('aria.reset.this.walk')}
+            title={t('title.reset.this.walk')}
             className="hidden rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-30 md:block"
           >
             <RotateCcw className="size-4" strokeWidth={2} aria-hidden />
@@ -141,7 +142,7 @@ export function WalkthroughHeader({
             type="button"
             disabled={!synthEligible || navLocked}
             onClick={() => void onSynthesis()}
-            aria-label="Start synthesis"
+            aria-label={t('aria.start.synthesis')}
             title={synthEligible ? 'Mixed questions from pages with a passed check — weak pages get marked for another look' : 'Pass a few page checks first'}
             className="flex h-8 items-center gap-1.5 rounded-full px-1 text-[12.5px] font-medium text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-40 md:px-3"
           >
@@ -150,7 +151,7 @@ export function WalkthroughHeader({
         </div>
 
         {/* page progress: one slim, state-colored segment per page */}
-        <div role="group" aria-label="Pages" className="hidden shrink-0 items-center gap-[3px] border-b border-line px-4 pb-2.5 pt-0.5 md:px-5 md:flex">
+        <div role="group" aria-label={t('aria.pages')} className="hidden shrink-0 items-center gap-[3px] border-b border-line px-4 pb-2.5 pt-0.5 md:px-5 md:flex">
           {pages.map((p, i) => (
             <button
               key={p.page}

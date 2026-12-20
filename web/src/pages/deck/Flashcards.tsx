@@ -7,6 +7,7 @@ import { paths } from '../../paths';
 import { Button, Empty, Loading, STATUS, Segmented, Select, Status, btn, useToast } from '../../components/ui';
 import { useDeck, useScopeOptions } from './DeckLayout';
 import { SYNC_EVENT, cacheQueue, cachedQueue, flushPending, isOffline, pendingCount, queueReview } from '../../offline';
+import { t as lt, tn, tf } from '../../i18n';
 
 type Tab = 'review' | 'browse' | 'match';
 const STAGES = ['New', 'Learning', 'Reviewing', 'Known', 'Mastered'] as const;
@@ -51,15 +52,15 @@ export default function Flashcards() {
               { value: 'match', label: 'Match' },
             ]}
           />
-          <Select aria-label="Source" className="w-48 [&_select]:h-8 [&_select]:text-[12.5px]" value={materialId} onChange={setMaterialId} options={scope} />
+          <Select aria-label={lt('aria.source')} className="w-48 [&_select]:h-8 [&_select]:text-[12.5px]" value={materialId} onChange={setMaterialId} options={scope} />
           {all && all.length > 0 && (
-            <a href={`/api/decks/${deck.id}/export/anki`} className={btn('ghost', 'sm')} title="Download these cards as a .apkg file for Anki" download>
+            <a href={`/api/decks/${deck.id}/export/anki`} className={btn('ghost', 'sm')} title={lt('title.download.these.cards.as.a.apkg.file.for.anki')} download>
               <Download className="size-3.5" strokeWidth={1.75} />
               Anki
             </a>
           )}
           {all && all.length > 0 && (
-            <a href={`/api/decks/${deck.id}/export/csv`} className={btn('ghost', 'sm')} title="Download these cards as a .csv file (front, back, scheduling)" download>
+            <a href={`/api/decks/${deck.id}/export/csv`} className={btn('ghost', 'sm')} title={lt('title.download.these.cards.as.a.csv.file.front.back.scheduling')} download>
               <Download className="size-3.5" strokeWidth={1.75} />
               CSV
             </a>
@@ -150,7 +151,7 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
       const d = (e as CustomEvent).detail as { pending: number; synced: number };
       setPending(d.pending);
       if (d.synced > 0) {
-        toast(`${d.synced} offline review${d.synced === 1 ? '' : 's'} synced`);
+        toast(tn('toast.synced', d.synced));
         if (d.pending === 0) setOffline(false);
         onReviewed();
       }
@@ -175,14 +176,13 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
           const soon = new Date(updated.due).getTime() - Date.now() < 15 * 60 * 1000;
           return soon ? [...rest, updated] : rest;
         });
-        if (updated.suspendedAsLeech)
-          toast(`Suspended as a leech: this card failed ${updated.lapses} reviews. Repetition won’t fix it — rewrite the card (Browse → Edit) or relearn the idea, then resume it.`);
+        if (updated.suspendedAsLeech) toast(tf('toast.leech', { n: updated.lapses }));
         onReviewed();
       } catch (e) {
         if (isOffline(e)) {
           // No connection: keep going. The rating is queued with its timestamp and replayed later.
           queueReview(card.id, rating);
-          if (!offline) toast('You’re offline — ratings are saved and will sync automatically.');
+          if (!offline) toast(lt('toast.youre.offline.ratings.are.saved.and.will.sync.automatically'));
           setOffline(true);
           setPending(pendingCount());
           setFlipped(false);
@@ -266,7 +266,7 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
 
   if (empty)
     return (
-      <Empty icon={<Layers />} title="No flashcards yet">
+      <Empty icon={<Layers />} title={lt('title.no.flashcards.yet')}>
         Cards are made automatically from your sources. You can also write your own under “All cards”.
       </Empty>
     );
@@ -303,7 +303,7 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
         </div>
       );
     return (
-      <Empty icon={<CalendarCheck />} title="Nothing due right now." action={actions}>
+      <Empty icon={<CalendarCheck />} title={lt('title.nothing.due.right.now')} action={actions}>
         Each card comes back right before you would forget it.
       </Empty>
     );
@@ -326,7 +326,7 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
           {undoId && (
             <>
               {' · '}
-              <button type="button" onClick={() => void undo()} className="font-medium text-muted underline decoration-line underline-offset-2 hover:text-ink" title="Undo last rating (U)">
+              <button type="button" onClick={() => void undo()} className="font-medium text-muted underline decoration-line underline-offset-2 hover:text-ink" title={lt('title.undo.last.rating.u')}>
                 Undo
               </button>
             </>
@@ -336,7 +336,7 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
           {(offline || pending > 0) && (
             <span
               className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] font-medium text-ink-2"
-              title="Ratings are saved on this device and sync when you're back online."
+              title={lt('title.ratings.are.saved.on.this.device.and.sync.when.you.re.back.online')}
             >
               <CloudOff className="size-3 text-muted" />
               {pending > 0 ? `${pending} to sync` : 'Offline'}
@@ -471,7 +471,7 @@ function Browse({ deckId, cards, onChange }: { deckId: number; cards: Flashcard[
       setFront('');
       setBack('');
       await onChange();
-      toast('Card added');
+      toast(lt('toast.card.added'));
     } catch (e) {
       toast((e as Error).message, 'err');
     }
@@ -484,8 +484,14 @@ function Browse({ deckId, cards, onChange }: { deckId: number; cards: Flashcard[
   return (
     <div className="mx-auto max-w-4xl">
       <div className="grid gap-2 sm:grid-cols-[1fr_1.6fr_auto]">
-        <input className="input" placeholder="Term" value={front} onChange={(e) => setFront(e.target.value)} />
-        <input className="input" placeholder="Definition" value={back} onChange={(e) => setBack(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && front.trim() && back.trim() && add()} />
+        <input className="input" placeholder={lt('ph.term')} value={front} onChange={(e) => setFront(e.target.value)} />
+        <input
+          className="input"
+          placeholder={lt('ph.definition')}
+          value={back}
+          onChange={(e) => setBack(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && front.trim() && back.trim() && add()}
+        />
         <Button variant="primary" onClick={add} disabled={!front.trim() || !back.trim()}>
           Add card
         </Button>
@@ -622,7 +628,7 @@ function Match({ deckId, materialId, enough }: { deckId: number; materialId: num
 
   if (!enough)
     return (
-      <Empty icon={<Layers />} title="Match needs at least 3 cards">
+      <Empty icon={<Layers />} title={lt('title.match.needs.at.least.3.cards')}>
         Pair each term with its definition, against the clock.
       </Empty>
     );

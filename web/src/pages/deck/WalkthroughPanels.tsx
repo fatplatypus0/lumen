@@ -4,6 +4,7 @@ import type { Response } from '../../api';
 import { Button } from '../../components/ui';
 import { QuestionView } from '../../components/QuestionView';
 import type { ClosedKind, WalkQ } from './walkTypes';
+import { t } from '../../i18n';
 
 /**
  * The left half while the book is shut (predict, prove, warm-up, recap, say-it-back):
@@ -80,7 +81,7 @@ export function ExplainBack({ page, explained, onExplained, onNotYet }: { page: 
         value={text}
         onChange={(e) => setText(e.target.value)}
         rows={3}
-        placeholder="No peeking — write what the page was really about…"
+        placeholder={t('ph.no.peeking.write.what.the.page.was.really.about')}
         className="input mt-2.5 resize-y text-[14px] leading-relaxed"
       />
       <div className="mt-2.5 flex flex-wrap items-center gap-2">

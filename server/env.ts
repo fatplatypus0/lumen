@@ -7,6 +7,18 @@ export const CLOUD_DB = !!process.env.TURSO_DATABASE_URL;
  */
 export const CLOUD_FILES = !!(process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN);
 export const PASSWORD = process.env.LUMEN_PASSWORD ?? '';
+/**
+ * A token-lock is only as strong as the password behind it: refuse to boot with a
+ * trivially guessable LUMEN_PASSWORD instead of silently running weak. Empty = the
+ * local no-password mode (a different, loudly-warned state — see index.ts).
+ */
+export function passwordIssue(pw: string): string | null {
+  if (!pw) return null; // no password set: local mode, not weak-password mode
+  if (pw.length < 8) return 'LUMEN_PASSWORD must be at least 8 characters. Pick a longer password or passphrase and restart.';
+  return null;
+}
+const passwordProblem = passwordIssue(PASSWORD);
+if (passwordProblem) throw new Error(passwordProblem);
 /** Local disk is the source of truth (the sandbox / your own computer): backups make sense there. */
 export const LOCAL_STORAGE = !CLOUD_DB && !ON_VERCEL;
 

@@ -7,6 +7,7 @@ import { paths } from '../../paths';
 import { Info, Meter, Status, btn, stageTone } from '../../components/ui';
 import { useCountUp } from '../../motion';
 import { useDeck } from './DeckLayout';
+import { t } from '../../i18n';
 
 interface HistoryItem {
   id: number;
@@ -156,7 +157,7 @@ export default function Overview() {
               </button>
             )}
           </div>
-          <input type="date" className="input mt-2.5" value={deck.exam_date ?? ''} onChange={(e) => setExam(e.target.value)} aria-label="Exam date" />
+          <input type="date" className="input mt-2.5" value={deck.exam_date ?? ''} onChange={(e) => setExam(e.target.value)} aria-label={t('aria.exam.date')} />
           {daysLeft === null ? (
             <p className="mt-3 text-[12.5px] leading-relaxed text-muted">Set a date and Lumen will suggest how much to practice each day.</p>
           ) : daysLeft < 0 ? (
@@ -220,7 +221,7 @@ export default function Overview() {
               value={conceptQuery}
               onChange={(e) => setConceptQuery(e.target.value)}
               placeholder={`Search ${concepts.length} concepts…`}
-              aria-label="Search concepts"
+              aria-label={t('aria.search.concepts')}
               className="input mt-3 h-9 max-w-xs text-[13px]"
             />
           )}
@@ -393,7 +394,7 @@ function OnboardCard({ show, deckId }: { show: boolean; deckId: number }) {
   };
   return (
     <div className="relative mb-8 rounded-xl border border-line bg-surface p-5 shadow-xs md:p-6">
-      <button type="button" onClick={dismiss} aria-label="Dismiss" className="absolute right-3 top-3 rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink">
+      <button type="button" onClick={dismiss} aria-label={t('aria.dismiss.3')} className="absolute right-3 top-3 rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink">
         <X className="size-4" />
       </button>
       <div className="eyebrow">How Lumen works</div>
@@ -402,9 +403,9 @@ function OnboardCard({ show, deckId }: { show: boolean; deckId: number }) {
           ['1 · Learn', 'Savant teaches the material chapter by chapter and checks you understood each piece.'],
           ['2 · Practice', 'Questions adapt to your mistakes. Getting it wrong here is the fastest way to learn it.'],
           ['3 · Remember', 'Flashcards come back right before you’d forget — a few minutes daily beats cramming.'],
-        ].map(([t, d]) => (
-          <div key={t}>
-            <div className="text-[13.5px] font-semibold">{t}</div>
+        ].map(([head, d]) => (
+          <div key={head}>
+            <div className="text-[13.5px] font-semibold">{head}</div>
             <p className="mt-1 text-[12.5px] leading-relaxed text-muted">{d}</p>
           </div>
         ))}

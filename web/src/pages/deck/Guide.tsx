@@ -9,6 +9,7 @@ import { loadDocFonts } from '../../docFonts';
 import { useDeck, useScopeOptions } from './DeckLayout';
 import { MoreHorizontal, BookOpen, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { LogoMark } from '../../components/Layout';
+import { t } from '../../i18n';
 
 const slug = (s: string) =>
   s
@@ -132,7 +133,7 @@ export default function Guide() {
     await api(`/docs/${active.id}`, { method: 'PUT', body: { content: editing } });
     setDocs((all) => all?.map((d) => (d.id === active.id ? { ...d, content: editing } : d)) ?? null);
     setEditing(null);
-    toast('Saved');
+    toast(t('toast.saved'));
   };
 
   const label = (d: Doc) => `${d.kind === 'guide' ? 'Study guide' : 'Summary'}${d.material_id ? ` — ${deck.materials.find((m) => m.id === d.material_id)?.name ?? 'source'}` : ''}`;
@@ -155,7 +156,7 @@ export default function Guide() {
                 { value: 'summary', label: 'Summary' },
               ]}
             />
-            <Select aria-label="Source" value={materialId} onChange={setMaterialId} options={scope} />
+            <Select aria-label={t('aria.source.2')} value={materialId} onChange={setMaterialId} options={scope} />
             {deck.ai && (
               <textarea
                 className="input min-h-20 text-[13px]"
@@ -217,7 +218,7 @@ export default function Guide() {
           <Loading />
         ) : !active ? (
           <div className="rounded-xl border border-line bg-surface shadow-xs">
-            <Empty icon={<BookOpen />} title="No study guide yet">
+            <Empty icon={<BookOpen />} title={t('title.no.study.guide.yet')}>
               {canGenerate ? 'Generate a guide with key terms, the main concepts and self-test questions — every point cited to its page.' : 'Your sources are still being processed.'}
             </Empty>
           </div>
@@ -263,7 +264,7 @@ export default function Guide() {
                     </Button>
                     <Menu
                       trigger={
-                        <button className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink" aria-label="More">
+                        <button className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink" aria-label={t('aria.more')}>
                           <MoreHorizontal className="size-4" />
                         </button>
                       }
@@ -272,7 +273,7 @@ export default function Guide() {
                           label: 'Copy as Markdown',
                           onClick: async () => {
                             await navigator.clipboard.writeText(active.content);
-                            toast('Copied');
+                            toast(t('toast.copied'));
                           },
                         },
                         { label: 'Download .md', onClick: () => downloadBytes(new Blob([active.content], { type: 'text/markdown' }), fileName(active)) },

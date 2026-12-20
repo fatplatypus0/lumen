@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Request, Response } from 'express';
-import { isAuthed, login } from '../auth.ts';
+import { isAuthed, login, logout } from '../auth.ts';
 import { db } from '../db.ts';
 
 const PASSWORD = process.env.LUMEN_PASSWORD!; // set in vitest.config.ts
@@ -75,5 +75,44 @@ describe('login', () => {
     const { res, out } = fakeRes();
     await login(fakeReq({ password: PASSWORD }, ip), res);
     expect(out.statusCode).toBe(200);
+  });
+});
+
+describe('server-side sessions (revocation)', () => {
+  const signIn = async (ip: string): Promise<string> => {
+    const { res, out } = fakeRes();
+    await login(fakeReq({ password: PASSWORD }, ip), res);
+    expect(out.statusCode).toBe(200);
+    return out.cookies[0].split(';')[0]; // "lumen_session=<id>.<token>"
+  };
+  const sid = (cookie: string) => decodeURIComponent(cookie.split('=')[1]).split('.')[0];
+
+  it('logout revokes that session row — the cookie twin dies with it', async () => {
+    const cookie = await signIn('203.0.113.61');
+    expect(isAuthed(fakeReq({}, '203.0.113.61', cookie))).toBe(true);
+    await logout(fakeReq({}, '203.0.113.61', cookie), fakeRes().res);
+    expect(isAuthed(fakeReq({}, '203.0.113.61', cookie))).toBe(false); // copy of the cookie is dead server-side
+    expect((db.prepare('SELECT COUNT(*) n FROM sessions WHERE id = ?').get(sid(cookie)) as { n: number }).n).toBe(0);
+  });
+
+  it('logs out one device without touching the others', async () => {
+    const a = await signIn('203.0.113.62');
+    const b = await signIn('203.0.113.63');
+    await logout(fakeReq({}, '203.0.113.62', a), fakeRes().res);
+    expect(isAuthed(fakeReq({}, '203.0.113.62', a))).toBe(false);
+    expect(isAuthed(fakeReq({}, '203.0.113.63', b))).toBe(true);
+  });
+
+  it('rejects sessions issued under a different password (epoch mismatch)', async () => {
+    const cookie = await signIn('203.0.113.64');
+    expect(isAuthed(fakeReq({}, '203.0.113.64', cookie))).toBe(true);
+    db.prepare('UPDATE sessions SET epoch = ? WHERE id = ?').run('some-other-password', sid(cookie));
+    expect(isAuthed(fakeReq({}, '203.0.113.64', cookie))).toBe(false);
+  });
+
+  it('rejects expired session rows', async () => {
+    const cookie = await signIn('203.0.113.65');
+    db.prepare('UPDATE sessions SET expires_at = ? WHERE id = ?').run(Date.now() - 1, sid(cookie));
+    expect(isAuthed(fakeReq({}, '203.0.113.65', cookie))).toBe(false);
   });
 });

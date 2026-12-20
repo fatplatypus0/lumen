@@ -5,6 +5,7 @@ import { api, pct, type RecallFeedback, type RecallStatus } from '../../../api';
 import { Button, Loading } from '../../../components/ui';
 import { SummaryList, type Ctx, type StepOf } from './shared';
 import { TopicHeader } from './ChapterMap';
+import { t } from '../../../i18n';
 
 export function RecallStep({ step, ctx }: { step: StepOf<'recall'>; ctx: Ctx }) {
   // A brain dump is minutes of typing — keep a local draft so a refresh doesn't eat it.
@@ -61,7 +62,7 @@ export function RecallStep({ step, ctx }: { step: StepOf<'recall'>; ctx: Ctx }) 
       </p>
       <textarea
         className={`input mt-5 font-serif text-[16px] leading-relaxed ${mode === 'write' ? 'min-h-40' : 'min-h-24 opacity-80'}`}
-        placeholder="Brain dump…"
+        placeholder={t('ph.brain.dump')}
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {

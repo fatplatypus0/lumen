@@ -7,6 +7,7 @@ import { Button, Loading, Segmented, btn, useToast, ask } from '../../components
 import { QuestionView, isAnswered } from '../../components/QuestionView';
 import { useDeck } from './DeckLayout';
 import { useCountUp, useMainScrolled } from '../../motion';
+import { t as lt } from '../../i18n';
 
 export default function TestTake() {
   const { testId } = useParams();
@@ -70,7 +71,7 @@ export default function TestTake() {
   }, [test, deadline]);
   useEffect(() => {
     if (deadline && test && !test.submitted_at && now >= deadline) {
-      toast('Time’s up — submitting your test.');
+      toast(lt('toast.times.up.submitting.your.test'));
       void submit();
     }
   }, [now, deadline, test, submit, toast]);
@@ -207,7 +208,7 @@ export default function TestTake() {
               type="button"
               onClick={() => setNavOpen((o) => !o)}
               aria-expanded={navOpen}
-              aria-label="Question navigator"
+              aria-label={lt('aria.question.navigator')}
               className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[12.5px] font-medium transition ${navOpen ? 'bg-sunk text-ink' : 'text-muted hover:text-ink'}`}
             >
               <LayoutGrid className="size-3.5" /> <span className="hidden sm:inline">Questions</span>

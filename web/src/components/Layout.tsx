@@ -24,7 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, session, type DeckSummary, type Settings } from '../api';
-import { useLocale } from '../i18n';
+import { tf, useLocale } from '../i18n';
 import { paths } from '../paths';
 import { deckEmoji, groupDecks } from '../subjects';
 import { Loading, btn } from './ui';
@@ -288,18 +288,18 @@ function SidebarContent({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className={`flex h-12 shrink-0 items-center border-b border-line ${collapsed ? 'justify-center px-2' : 'px-4'}`}>
-        <Link to={paths.today()} aria-label="Lumen home" onClick={onNavigate} className={`flex min-w-0 items-center gap-2 text-ink ${collapsed ? '' : 'flex-1'}`}>
+        <Link to={paths.today()} aria-label={t('aria.lumen.home')} onClick={onNavigate} className={`flex min-w-0 items-center gap-2 text-ink ${collapsed ? '' : 'flex-1'}`}>
           <LogoMark className="h-[22px] w-auto shrink-0" />
           {!collapsed && <span className="truncate font-serif text-[20px] font-medium tracking-[-0.01em]">Lumen</span>}
         </Link>
         {onClose && (
-          <button type="button" onClick={onClose} aria-label="Close menu" className="shrink-0 rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink">
+          <button type="button" onClick={onClose} aria-label={t('aria.close.menu')} className="shrink-0 rounded-md p-1.5 text-muted transition hover:bg-sunk hover:text-ink">
             <X className="size-4" strokeWidth={1.75} />
           </button>
         )}
       </div>
 
-      <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2.5 py-3" aria-label="Main">
+      <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2.5 py-3" aria-label={t('aria.main')}>
         <SideItem to={paths.today()} label={t('nav.today')} icon={CalendarCheck} end collapsed={collapsed} onNavigate={onNavigate} tour="today" />
         <SideItem to={paths.library()} label={t('nav.library')} icon={LibraryIcon} forceActive={inDeck} collapsed={collapsed} onNavigate={onNavigate} tour="library" />
         <div className={collapsed ? 'px-1 py-1.5' : 'px-0.5 py-1.5'}>
@@ -414,7 +414,7 @@ function SidebarContent({
             }
           >
             <span className={`size-1.5 shrink-0 rounded-full ${settings.ai ? 'bg-good' : 'bg-faint'}`} />
-            {!collapsed && <span className="truncate">{settings.ai && settings.llm_model ? `AI · ${modelFamily(settings.llm_model)}` : 'Offline mode'}</span>}
+            {!collapsed && <span className="truncate">{settings.ai && settings.llm_model ? tf('status.ai.model', { model: modelFamily(settings.llm_model) }) : t('status.offline.mode')}</span>}
           </div>
         )}
         <SideItem to={paths.cutter()} label={t('nav.katana')} icon={Sword} collapsed={collapsed} onNavigate={onNavigate} />
@@ -423,12 +423,12 @@ function SidebarContent({
           <button
             type="button"
             onClick={onToggleCollapse}
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-label={collapsed ? t('nav.expand.sidebar') : t('nav.collapse.sidebar')}
+            title={collapsed ? t('nav.expand.sidebar') : t('nav.collapse.sidebar')}
             className={`flex w-full items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] font-medium text-muted transition hover:bg-sunk/70 hover:text-ink ${collapsed ? 'justify-center px-0' : ''}`}
           >
             {collapsed ? <PanelLeftOpen className="size-4 shrink-0" strokeWidth={1.75} aria-hidden /> : <PanelLeftClose className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />}
-            {!collapsed && 'Collapse'}
+            {!collapsed && t('nav.collapse')}
           </button>
         )}
       </div>
@@ -439,6 +439,7 @@ function SidebarContent({
 // ---------------------------------------------------------------- layout
 
 export function Layout() {
+  const { t } = useLocale();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [deckList, setDeckList] = useState<DeckSummary[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -465,11 +466,11 @@ export function Layout() {
     load();
     window.addEventListener('lumen-settings', load);
     window.addEventListener('focus', load);
-    const t = setInterval(load, 60_000);
+    const poll = setInterval(load, 60_000);
     return () => {
       window.removeEventListener('lumen-settings', load);
       window.removeEventListener('focus', load);
-      clearInterval(t);
+      clearInterval(poll);
     };
     // eslint-disable-next-line react/exhaustive-effect-dependencies -- pathname is the intentional trigger: refresh sidebar decks on navigation
   }, [loc.pathname]);
@@ -533,7 +534,7 @@ export function Layout() {
       </aside>
       {drawerOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
-          <button type="button" aria-label="Close menu" className="absolute inset-0 bg-ink/30 backdrop-blur-[2px]" onClick={() => setDrawerOpen(false)} />
+          <button type="button" aria-label={t('aria.close.menu')} className="absolute inset-0 bg-ink/30 backdrop-blur-[2px]" onClick={() => setDrawerOpen(false)} />
           <div className="rise absolute inset-y-0 left-0 w-[280px] max-w-[85vw] border-r border-line bg-surface shadow-lg">
             <SidebarContent
               collapsed={false}
@@ -551,10 +552,10 @@ export function Layout() {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className={`no-print shrink-0 border-b border-line bg-paper/90 backdrop-blur transition-shadow duration-300 ${scrolled ? 'shadow-sm' : ''}`}>
           <div className="flex h-12 items-center gap-2 px-3 sm:px-4">
-            <button type="button" onClick={() => setDrawerOpen(true)} className="rounded-md p-2 text-muted transition hover:bg-sunk hover:text-ink lg:hidden" aria-label="Open menu">
+            <button type="button" onClick={() => setDrawerOpen(true)} className="rounded-md p-2 text-muted transition hover:bg-sunk hover:text-ink lg:hidden" aria-label={t('aria.open.menu')}>
               <Menu className="size-4" strokeWidth={1.75} />
             </button>
-            <Link to={paths.today()} aria-label="Lumen home" className="lg:hidden">
+            <Link to={paths.today()} aria-label={t('aria.lumen.home')} className="lg:hidden">
               <Logo />
             </Link>
             <span className="hidden text-[13px] font-medium text-muted lg:block">{contextLabel}</span>
@@ -568,20 +569,20 @@ export function Layout() {
                 // shorter label would violate label-content-name-mismatch (WCAG 2.5.3).
               >
                 <Search className="size-3.5" strokeWidth={1.75} />
-                Search
+                {t('palette.search')}
                 <kbd className="kbd">{IS_MAC ? '⌘K' : 'Ctrl K'}</kbd>
               </button>
               <button
                 type="button"
                 onClick={openPalette}
                 className="rounded-md p-2 text-muted transition hover:text-ink md:hidden"
-                aria-label="Search decks and actions (Ctrl+K)"
-                title="Jump anywhere · Ctrl+K"
+                aria-label={t('aria.search.decks.and.actions.ctrl.k')}
+                title={t('title.jump.anywhere.ctrl.k')}
               >
                 <Search className="size-4" strokeWidth={1.75} />
               </button>
               <ThemeMenu />
-              <Link to={paths.newDeck()} className={`${btn('primary', 'sm')} lg:hidden`} aria-label="New deck">
+              <Link to={paths.newDeck()} className={`${btn('primary', 'sm')} lg:hidden`} aria-label={t('aria.new.deck')}>
                 <Plus className="size-3.5" strokeWidth={2.5} />
                 <span className="hidden sm:inline">New deck</span>
               </Link>
@@ -590,7 +591,7 @@ export function Layout() {
           {dirty && hiddenFor !== dirty && <UnsavedBar dirtySince={dirty} onHide={() => setHiddenFor(dirty)} />}
           {session.problems.length > 0 && (
             <div className="no-print border-b border-bad/30 bg-bad-bg px-4 py-2 text-[13px] text-bad md:px-8" role="alert">
-              <b>Setup problem:</b> {session.problems.join(' ')}
+              <b>{t('banner.setup.problem')}</b> {session.problems.join(' ')}
             </div>
           )}
         </header>

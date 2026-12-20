@@ -7,6 +7,7 @@ import { paths } from '../../../paths';
 import { Button, Loading, Modal, ask as confirmDialog } from '../../../components/ui';
 import { Kbd, OfflineNote, REVIEWING, md, type Ctx, type StepOf } from './shared';
 import { TopicHeader } from './ChapterMap';
+import { t } from '../../../i18n';
 
 export type Lesson = StepOf<'lesson'>['lesson'];
 export function lessonSegments(L: Lesson, ctx: Ctx): { key: string; node: ReactNode }[] {
@@ -230,7 +231,7 @@ export function Section({ s, n, ctx }: { s: StepOf<'lesson'>['lesson']['sections
               </button>
             )}
           </div>
-          {writing && <textarea autoFocus className="input mt-3 min-h-20 text-[14px]" placeholder="In your own words… (just for you)" />}
+          {writing && <textarea autoFocus className="input mt-3 min-h-20 text-[14px]" placeholder={t('ph.in.your.own.words.just.for.you')} />}
         </div>
       )}
     </section>

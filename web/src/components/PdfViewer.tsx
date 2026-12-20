@@ -3,6 +3,7 @@ import { Minus, Plus, ChevronUp, ChevronDown } from 'lucide-react';
 import { TextLayer } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { renderPage, usePdf, type PdfDoc, type PdfSource } from '../pdf';
 import { Spinner } from './ui';
+import { t as lt } from '../i18n';
 
 /** Lazily rendered page canvas (renders only near the viewport). With textLayer, a pdf.js
  *  text layer sits over the canvas so page text is selectable and readable by screen
@@ -165,10 +166,10 @@ export function PdfViewer({
     <div className={`flex min-h-0 flex-col ${className}`}>
       <div className="no-print flex h-11 shrink-0 items-center gap-3 border-b border-line bg-surface px-3">
         <div className="flex items-center gap-0.5">
-          <button className={iconBtn} onClick={() => goTo(current - 1)} disabled={current <= 1} aria-label="Previous page">
+          <button className={iconBtn} onClick={() => goTo(current - 1)} disabled={current <= 1} aria-label={lt('aria.previous.page')}>
             <ChevronUp className="size-4" />
           </button>
-          <button className={iconBtn} onClick={() => goTo(current + 1)} disabled={!doc || current >= doc.numPages} aria-label="Next page">
+          <button className={iconBtn} onClick={() => goTo(current + 1)} disabled={!doc || current >= doc.numPages} aria-label={lt('aria.next.page')}>
             <ChevronDown className="size-4" />
           </button>
         </div>
@@ -186,19 +187,19 @@ export function PdfViewer({
             value={jump}
             placeholder={String(current)}
             onChange={(e) => setJump(e.target.value.replace(/\D/g, ''))}
-            aria-label="Go to page"
+            aria-label={lt('aria.go.to.page')}
           />
           <span className="num">of {doc?.numPages ?? '–'}</span>
           {pageLabel && doc && <span className="hidden text-faint sm:inline">· {pageLabel(current)}</span>}
         </form>
         <div className="flex items-center gap-0.5 border-l border-line pl-3">
-          <button className={iconBtn} onClick={() => setZoom((z) => Math.max(0.4, +(z - 0.15).toFixed(2)))} aria-label="Zoom out">
+          <button className={iconBtn} onClick={() => setZoom((z) => Math.max(0.4, +(z - 0.15).toFixed(2)))} aria-label={lt('aria.zoom.out')}>
             <Minus className="size-3.5" />
           </button>
-          <button className="num w-12 rounded-md py-1 text-center font-mono text-[11.5px] text-muted hover:bg-sunk" onClick={() => setZoom(1)} title="Fit width">
+          <button className="num w-12 rounded-md py-1 text-center font-mono text-[11.5px] text-muted hover:bg-sunk" onClick={() => setZoom(1)} title={lt('title.fit.width')}>
             {Math.round(zoom * 100)}%
           </button>
-          <button className={iconBtn} onClick={() => setZoom((z) => Math.min(2.5, +(z + 0.15).toFixed(2)))} aria-label="Zoom in">
+          <button className={iconBtn} onClick={() => setZoom((z) => Math.min(2.5, +(z + 0.15).toFixed(2)))} aria-label={lt('aria.zoom.in')}>
             <Plus className="size-3.5" />
           </button>
         </div>

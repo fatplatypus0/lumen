@@ -1,6 +1,7 @@
 import type * as React from 'react';
 import { cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { X, Loader2, Check, CircleAlert } from 'lucide-react';
+import { t as lt } from '../i18n';
 
 // ---------------------------------------------------------------- Button
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'mark';
@@ -186,7 +187,7 @@ export function Modal({ open, onClose, title, children, size = 'md' }: { open: b
           <div id={titleId} className="text-[14px] font-semibold">
             {title}
           </div>
-          <button type="button" className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink" onClick={onClose} aria-label="Close">
+          <button type="button" className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink" onClick={onClose} aria-label={lt('aria.close')}>
             <X className="size-4" />
           </button>
         </div>
@@ -294,7 +295,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 {t.action.label}
               </button>
             )}
-            <button type="button" className="shrink-0 rounded-md p-1 text-on-ink/60 hover:bg-on-ink/10 hover:text-on-ink" onClick={() => dismiss(t.id)} aria-label="Dismiss">
+            <button type="button" className="shrink-0 rounded-md p-1 text-on-ink/60 hover:bg-on-ink/10 hover:text-on-ink" onClick={() => dismiss(t.id)} aria-label={lt('aria.dismiss')}>
               <X className="size-3.5" />
             </button>
           </div>

@@ -6,6 +6,7 @@ import { QuestionView, isAnswered } from '../../components/QuestionView';
 import { Rich } from '../../components/Rich';
 import { RecallScoringNotice } from './WalkthroughSummary';
 import type { WalkQ, WalkRunState } from './walkTypes';
+import { t } from '../../i18n';
 
 /** The closed-book question runner: recall gate, grading, keyboard flow and resumable run snapshots. */
 
@@ -243,7 +244,7 @@ export function QuizRunner({
         <span className="num text-[12px] text-muted">
           {idx + 1} of {questions.length}
         </span>
-        <span className="h-1.5 w-24 overflow-hidden rounded-full bg-line" role="progressbar" aria-label="Questions answered" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pctDone}>
+        <span className="h-1.5 w-24 overflow-hidden rounded-full bg-line" role="progressbar" aria-label={t('aria.questions.answered')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pctDone}>
           <span className="block h-full rounded-full bg-mark-strong transition-[width] duration-500" style={{ width: `${pctDone}%` }} />
         </span>
         <button type="button" onClick={exit} className="ml-auto text-[12.5px] font-medium text-muted underline decoration-line underline-offset-2 transition hover:text-ink">
@@ -266,8 +267,8 @@ export function QuizRunner({
               value={recall}
               onChange={(e) => changeRecall(e.target.value)}
               rows={3}
-              placeholder="Write what you remember…"
-              aria-label="Your answer from memory"
+              placeholder={t('ph.write.what.you.remember')}
+              aria-label={t('aria.your.answer.from.memory')}
               className="input mt-4 resize-y text-[15px] leading-relaxed"
             />
             <div className="mt-3 flex flex-wrap items-center gap-3">

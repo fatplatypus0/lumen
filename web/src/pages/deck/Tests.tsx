@@ -6,6 +6,7 @@ import { api, type QType, type Test } from '../../api';
 import { paths } from '../../paths';
 import { Button, Select, useToast } from '../../components/ui';
 import { useDeck, useScopeOptions } from './DeckLayout';
+import { t as lt } from '../../i18n';
 
 interface TestListItem {
   id: number;
@@ -106,10 +107,10 @@ function SprintPanel() {
           <table className="w-full text-[13.5px]">
             <thead>
               <tr className="border-b border-line text-left text-[11.5px] tracking-[0.06em] text-faint uppercase">
-                <th className="py-2 pr-4 font-medium">Day</th>
-                <th className="py-2 pr-4 text-right font-medium">New</th>
-                <th className="py-2 pr-4 text-right font-medium">Reviews</th>
-                <th className="py-2 text-right font-medium">Practice</th>
+                <th className="py-2 pr-4 font-medium">{lt('tests.col.day')}</th>
+                <th className="py-2 pr-4 text-right font-medium">{lt('tests.col.new')}</th>
+                <th className="py-2 pr-4 text-right font-medium">{lt('tests.col.reviews')}</th>
+                <th className="py-2 text-right font-medium">{lt('tests.col.practice')}</th>
               </tr>
             </thead>
             <tbody>
@@ -231,7 +232,7 @@ export default function Tests() {
               className="range mt-3 w-full"
               style={{ '--range-fill': `${(Math.max(0, count - 1) / Math.max(1, Math.max(1, Math.min(60, available)) - 1)) * 100}%` } as CSSProperties}
               disabled={!available}
-              aria-label="Number of questions"
+              aria-label={lt('aria.number.of.questions')}
             />
             <div className="num text-[12px] text-faint">{available} available</div>
           </div>

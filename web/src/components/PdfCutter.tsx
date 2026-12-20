@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { PdfDoc } from '../pdf';
 import { PdfPage } from './PdfViewer';
 import { Button } from './ui';
+import { t as lt } from '../i18n';
 
 /** Two-handle slider over 1..total. */
 function RangeSlider({ total, from, to, onChange }: { total: number; from: number; to: number; onChange: (a: number, b: number) => void }) {
@@ -180,7 +181,7 @@ export function PdfCutter({
                 value={fromText}
                 onChange={(e) => setFromText(e.target.value.replace(/\D/g, ''))}
                 onBlur={() => !error && scrollTo(from)}
-                aria-label="From page"
+                aria-label={lt('aria.from.page')}
               />
             </label>
             <span className="pb-3.5 text-[13px] text-faint">to</span>
@@ -192,7 +193,7 @@ export function PdfCutter({
                 value={toText}
                 onChange={(e) => setToText(e.target.value.replace(/\D/g, ''))}
                 onBlur={() => !error && scrollTo(to)}
-                aria-label="To page"
+                aria-label={lt('aria.to.page')}
               />
             </label>
           </div>

@@ -6,7 +6,7 @@
  */
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { LOCALES, fmtDate, fmtNumber, getLocale, setLocale, subscribeLocale, t, useLocale } from '../../web/src/i18n';
+import { LOCALES, fmtDate, fmtNumber, getLocale, setLocale, subscribeLocale, t, tf, tn, useLocale } from '../../web/src/i18n';
 
 afterEach(() => {
   cleanup();
@@ -89,5 +89,25 @@ describe('useLocale (React)', () => {
   it('exposes every locale in the picker list', () => {
     expect(LOCALES.map((l) => l.id)).toEqual(['en', 'es']);
     expect(LOCALES[1].label).toBe('Español');
+  });
+});
+
+describe('tf / tn (interpolation and plurals)', () => {
+  it('substitutes {vars} into the translated string', () => {
+    expect(tf('settings.ai.intro1', { max: 4 })).toContain('Add up to 4 OpenAI-compatible providers');
+    setLocale('es');
+    expect(tf('settings.ai.intro1', { max: 4 })).toContain('4 proveedores');
+  });
+
+  it('picks .one / .other by count, in both languages', () => {
+    expect(tn('toast.restored', 1)).toBe('Restored 1 deck');
+    expect(tn('toast.restored', 3)).toBe('Restored 3 decks');
+    setLocale('es');
+    expect(tn('toast.restored', 1)).toBe('Se restauró 1 mazo');
+    expect(tn('toast.restored', 3)).toBe('Se restauraron 3 mazos');
+  });
+
+  it('falls back to the key (never crashes) for unknown keys', () => {
+    expect(tf('no.such.key', { x: 1 })).toBe('no.such.key');
   });
 });

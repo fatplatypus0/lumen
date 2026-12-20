@@ -5,6 +5,7 @@ import { api, type SavantCourseSummary } from '../../api';
 import { paths } from '../../paths';
 import { Button, Loading, Menu, Meter, Select, useToast, ask } from '../../components/ui';
 import { useDeck } from './DeckLayout';
+import { t as lt } from '../../i18n';
 
 export const LOOP = [
   { k: 'Guess', d: 'Two or three questions before the lesson. Guessing first, even wrongly, makes the lesson stick.' },
@@ -159,12 +160,12 @@ export default function Savant() {
                       </div>
                       {c.topics > 0 && c.status !== 'done' && <Meter value={c.mastered / c.topics} className="mt-2 max-w-64" tone="mark" />}
                     </Link>
-                    <Link to={paths.savantCourse(deck.id, c.id)} className="hidden text-muted transition group-hover:text-ink sm:block" aria-label="Open">
+                    <Link to={paths.savantCourse(deck.id, c.id)} className="hidden text-muted transition group-hover:text-ink sm:block" aria-label={lt('aria.open')}>
                       <ArrowRight className="size-4" />
                     </Link>
                     <Menu
                       trigger={
-                        <button className="rounded-md p-1.5 text-faint hover:bg-sunk hover:text-ink" aria-label="Chapter options">
+                        <button className="rounded-md p-1.5 text-faint hover:bg-sunk hover:text-ink" aria-label={lt('aria.chapter.options')}>
                           <MoreHorizontal className="size-4" />
                         </button>
                       }
@@ -195,9 +196,15 @@ export default function Savant() {
                   <div>
                     <span className="eyebrow mb-1.5 block">Pages</span>
                     <div className="flex items-center gap-2">
-                      <input className="input num !w-[72px] text-center" inputMode="numeric" value={from} onChange={(e) => setFrom(e.target.value.replace(/\D/g, ''))} aria-label="From page" />
+                      <input
+                        className="input num !w-[72px] text-center"
+                        inputMode="numeric"
+                        value={from}
+                        onChange={(e) => setFrom(e.target.value.replace(/\D/g, ''))}
+                        aria-label={lt('aria.from.page.3')}
+                      />
                       <span className="text-muted">to</span>
-                      <input className="input num !w-[72px] text-center" inputMode="numeric" value={to} onChange={(e) => setTo(e.target.value.replace(/\D/g, ''))} aria-label="To page" />
+                      <input className="input num !w-[72px] text-center" inputMode="numeric" value={to} onChange={(e) => setTo(e.target.value.replace(/\D/g, ''))} aria-label={lt('aria.to.page.3')} />
                       <span className="whitespace-nowrap text-[12px] text-muted">of {pc}</span>
                     </div>
                     <p className={`mt-1.5 text-[12px] ${rangeOk ? 'text-faint' : 'text-bad'}`}>

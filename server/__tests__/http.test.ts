@@ -289,12 +289,26 @@ describe('CSV export', () => {
 describe('security headers and request logging', () => {
   it('sets the security headers on responses', async () => {
     const r = await get('/api/health');
-    expect(r.headers.get('content-security-policy')).toContain("default-src 'self'");
+    const csp = r.headers.get('content-security-policy') ?? '';
+    expect(csp).toContain("default-src 'self'");
+    expect(csp).toContain("frame-ancestors 'self'"); // spec-declared mirror of XFO
+    expect(csp).toContain('report-uri /api/csp-reports');
+    expect(r.headers.get('reporting-endpoints')).toContain('csp-endpoint="/api/csp-reports"');
     expect(r.headers.get('x-content-type-options')).toBe('nosniff');
     expect(r.headers.get('x-frame-options')).toBe('SAMEORIGIN');
     expect(r.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
     expect(r.headers.get('permissions-policy')).toContain('camera=()');
+    expect(r.headers.get('permissions-policy')).toContain('interest-cohort=()');
+    expect(r.headers.get('permissions-policy')).toContain('browsing-topics=()');
+    expect(r.headers.get('cross-origin-opener-policy')).toBe('same-origin');
+    expect(r.headers.get('cross-origin-resource-policy')).toBe('same-origin');
+    expect(r.headers.get('strict-transport-security')).toBeNull(); // plain HTTP: nothing to promise
     expect(r.headers.get('x-powered-by')).toBeNull();
+  });
+
+  it('earns HSTS on TLS responses (platform proxy says https)', async () => {
+    const r = await fetch(`${base}/api/health`, { headers: { 'x-forwarded-proto': 'https' } });
+    expect(r.headers.get('strict-transport-security')).toBe('max-age=31536000');
   });
 
   it('logs one line per API call, but not health checks', async () => {
@@ -309,4 +323,114 @@ describe('security headers and request logging', () => {
       spy.mockRestore();
     }
   });
+});
+
+// ---------------------------------------------------------------- session revocation over HTTP
+describe('logout revokes the session server-side', () => {
+  const loginFresh = async (): Promise<string> => {
+    const r = await fetch(`${base}/api/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ password: 'http-test-password' }),
+    });
+    expect(r.status).toBe(200);
+    return (r.headers.get('set-cookie') ?? '').split(';')[0];
+  };
+  const decks = (c: string) => fetch(`${base}/api/decks`, { headers: { cookie: c } });
+
+  it('the cookie stops working the moment that session logs out', async () => {
+    const victim = await loginFresh();
+    expect((await decks(victim)).status).toBe(200);
+    expect((await fetch(`${base}/api/logout`, { method: 'POST', headers: { cookie: victim } })).status).toBe(200);
+    expect((await decks(victim)).status).toBe(401); // a stolen copy of the same cookie is dead too
+  });
+
+  it('other signed-in sessions survive one device logging out', async () => {
+    const other = await loginFresh();
+    const victim = await loginFresh();
+    await fetch(`${base}/api/logout`, { method: 'POST', headers: { cookie: victim } });
+    expect((await decks(other)).status).toBe(200);
+    expect((await decks(victim)).status).toBe(401);
+  });
+});
+
+// ---------------------------------------------------------------- CSRF defense-in-depth
+describe('cross-origin write guard', () => {
+  const goalsPut = (extra: Record<string, string>, body = '{"goals":{"newPerDay":3}}') =>
+    fetch(`${base}/api/goals`, { method: 'PUT', headers: { 'content-type': 'application/json', cookie, ...extra }, body });
+
+  it('403s an unsafe API call carrying a foreign Origin', async () => {
+    const r = await goalsPut({ origin: 'https://evil.example' });
+    expect(r.status).toBe(403);
+    expect(((await r.json()) as { code?: string }).code).toBe('ORIGIN');
+  });
+
+  it('403s an unparseable Origin', async () => {
+    const r = await goalsPut({ origin: 'not a url' });
+    expect(r.status).toBe(403);
+  });
+
+  it("allows the app's own origin, and origin-less non-browser clients", async () => {
+    const own = await goalsPut({ origin: `http://${new URL(base).host}` });
+    expect(own.status).not.toBe(403);
+    const curlish = await goalsPut({});
+    expect(curlish.status).not.toBe(403);
+    // GETs are exempt by construction (they must be safe anyway)
+    const read = await fetch(`${base}/api/decks`, { headers: { origin: 'https://evil.example', cookie } });
+    expect(read.status).not.toBe(403);
+    expect(read.status).toBe(200);
+  });
+});
+
+// ---------------------------------------------------------------- CSP violation reports
+describe('CSP reports endpoint', () => {
+  it('accepts an authenticated violation report and logs it', async () => {
+    const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const r = await fetch(`${base}/api/csp-reports`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie },
+        body: JSON.stringify([{ type: 'csp', url: `${base}/`, body: { effectiveDirective: 'script-src-elem', blockedURL: 'https://evil.example/x.js' } }]),
+      });
+      expect(r.status).toBe(200);
+      expect(spy.mock.calls.some((c) => String(c[0]).includes('[csp] script-src-elem'))).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('is not an open endpoint (401 without a session)', async () => {
+    const r = await fetch(`${base}/api/csp-reports`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '[]' });
+    expect(r.status).toBe(401);
+  });
+});
+
+// ---------------------------------------------------------------- push test-notification
+describe('push test-notification route', () => {
+  it('refuses a test to an endpoint this server never stored', async () => {
+    const r = await fetch(`${base}/api/push/test`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie },
+      body: JSON.stringify({ endpoint: 'https://push.example/not-a-real-subscription' }),
+    });
+    expect(r.status).toBe(400);
+    expect(((await r.json()) as { error?: string }).error).toContain('subscribed');
+  });
+});
+
+// ---------------------------------------------------------------- write flood guard
+// Last in the file on purpose: the ceiling is per process, so the flood runs after every
+// other test has finished writing.
+describe('write flood guard (integration)', () => {
+  it('429s with code RATE once unsafe calls exceed the ceiling', async () => {
+    let rateCode: string | null = null;
+    for (let i = 0; i < 400; i++) {
+      // logout is open (no session needed) but still an unsafe method — perfect flood fodder.
+      const r = await fetch(`${base}/api/logout`, { method: 'POST' });
+      if (r.status !== 429) continue;
+      rateCode = (((await r.json()) as { code?: string }).code ?? null) as string | null;
+      if (rateCode === 'RATE') break;
+    }
+    expect(rateCode).toBe('RATE');
+  }, 60_000);
 });

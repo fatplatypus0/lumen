@@ -38,7 +38,7 @@ export default function Today() {
         <Header date={plan.date} />
         <div className="mt-8">
           <Empty
-            title="Nothing planned yet"
+            title={t('title.nothing.planned.yet')}
             action={
               <Link to={paths.newDeck()} className={btn('primary')}>
                 Create a deck

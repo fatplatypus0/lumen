@@ -10,6 +10,8 @@ import { repairAllAttribution, restoreMaterialFile } from './store.ts';
 import { enqueueMaterial, getPages, resumeStaleMaterials, type MaterialRow } from './ingest.ts';
 import { blobAccess, CLOUD_KEY, deleteFile, newFileKey, readFileBytes, saveFile, sendStoredFile } from './files.ts';
 import { authMissing, authRequired, isAuthed, login, logout, requireAuth } from './auth.ts';
+import { writeGuard } from './rate-guard.ts';
+import { pick } from './i18n.ts';
 import { CLOUD_DB, CLOUD_FILES, LOCAL_STORAGE, ON_VERCEL, setupProblems } from './env.ts';
 import { handleUploadPresigned, type HandleUploadPresignedBody } from '@vercel/blob/client';
 import { issueSignedToken } from '@vercel/blob';
@@ -88,7 +90,7 @@ import { extractArticle } from './article.ts';
 import { fetchLinkText } from './linkFetch.ts';
 import { fetchYoutubeTranscript, isYouTubeUrl } from './youtube.ts';
 import { sprintPlan } from './sprint.ts';
-import { runReminderSweep, subscribePush, unsubscribePush, vapidPublicKey } from './push.ts';
+import { listPushSubs, runReminderSweep, sendPush, subscribePush, unsubscribePush, vapidPublicKey } from './push.ts';
 import { deckInsights } from './insights.ts';
 import { createEmptyCard } from 'ts-fsrs';
 import type { PageText } from './types.ts';
@@ -123,16 +125,43 @@ const CSP = [
   "form-action 'self'",
   "base-uri 'self'",
   "object-src 'none'",
+  "frame-ancestors 'self'", // mirrors X-Frame-Options: no cross-origin embedding, spec-declared
+  'report-uri /api/csp-reports', // legacy reporters (Chrome/Safari/Firefox)
+  'report-to csp-endpoint', // modern reporters read Reporting-Endpoints
 ].join('; ');
-app.use((_req, res, next) => {
+app.use((req, res, next) => {
   res.setHeader('Content-Security-Policy', CSP);
+  res.setHeader('Reporting-Endpoints', 'csp-endpoint="/api/csp-reports"');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), interest-cohort=(), browsing-topics=()');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  // Browsers ignore HSTS over plain HTTP anyway; only spend the header on TLS responses.
+  if (req.secure || req.headers['x-forwarded-proto'] === 'https') res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   next();
 });
+
+// CSRF defense-in-depth: browsers attach Origin to every cross-origin state-changing call,
+// so a foreign origin never drives the API — even if a cookie would have been sent.
+// Non-browser clients (curl, deploy hooks) send no Origin and pass through untouched.
+const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+app.use((req, res, next) => {
+  if (!req.path.startsWith('/api/') || !UNSAFE_METHODS.has(req.method) || !req.headers.origin) return next();
+  let originHost = '';
+  try {
+    originHost = new URL(req.headers.origin).host;
+  } catch {
+    return res.status(403).json({ error: pick(req, 'Blocked a cross-origin request.'), code: 'ORIGIN' });
+  }
+  if (originHost !== (req.headers.host ?? '')) return res.status(403).json({ error: pick(req, 'Blocked a cross-origin request.'), code: 'ORIGIN' });
+  next();
+});
+
+// General write flood guard (per address, per minute). Reads stay unlimited; login keeps
+// its stricter DB-backed brake.
+app.use(writeGuard);
 
 // ---------------------------------------------------------------- request log line
 // One line per API call: method, path, status, milliseconds. Health checks and static assets stay
@@ -391,6 +420,28 @@ app.post(
   }),
 );
 
+// CSP violation reports the browser sends for the Reporting-Endpoints above. Same policy
+// as client-errors: authenticated, capped per IP, logged — visibility, never telemetry.
+const cspHits = new Map<string, number[]>();
+app.post(
+  '/api/csp-reports',
+  h((req) => {
+    const now = Date.now();
+    const ip = req.ip ?? '?';
+    const hits = (cspHits.get(ip) ?? []).filter((t) => now - t < 600_000);
+    if (hits.length >= 30) throw new HttpError(429, 'Too many reports.');
+    hits.push(now);
+    cspHits.set(ip, hits);
+    const body = Array.isArray(req.body) ? req.body : [req.body];
+    for (const report of body.slice(0, 10)) {
+      const r = (report ?? {}) as { type?: unknown; url?: unknown; body?: Record<string, unknown> };
+      const detail = r.body ?? {};
+      console.warn(`[csp] ${String(detail.effectiveDirective ?? r.type ?? 'policy')} blocked ${String(detail.blockedURL ?? r.url ?? '?')}`.slice(0, 500));
+    }
+    return { ok: true };
+  }),
+);
+
 // ---------------------------------------------------------------- backup & restore (one .lumen file)
 // Only where the data lives on a resettable local disk; the cloud database keeps everything itself.
 app.use('/api/backup', (_req, _res, next) => (LOCAL_STORAGE ? next() : next(new HttpError(404, 'Backups aren’t needed here — your data is already saved online.'))));
@@ -444,14 +495,14 @@ app.put(
   '/api/appearance',
   h((req) => {
     const b = req.body ?? {};
-    const pick = (v: unknown, ok: string[], d: string) => (typeof v === 'string' && ok.includes(v) ? v : d);
+    const choose = (v: unknown, ok: string[], d: string) => (typeof v === 'string' && ok.includes(v) ? v : d);
     const cur = readAppearance() ?? {};
     const next = {
-      mode: pick(b.mode, MODES, cur.mode ?? 'system'),
-      light: pick(b.light, LIGHT, cur.light ?? 'paper'),
-      dark: pick(b.dark, DARK, cur.dark ?? 'graphite'),
-      pdf: pick(b.pdf, PDF_LOOKS, cur.pdf ?? 'original'),
-      textSize: pick(b.textSize, TEXT_SIZES, cur.textSize ?? 'standard'),
+      mode: choose(b.mode, MODES, cur.mode ?? 'system'),
+      light: choose(b.light, LIGHT, cur.light ?? 'paper'),
+      dark: choose(b.dark, DARK, cur.dark ?? 'graphite'),
+      pdf: choose(b.pdf, PDF_LOOKS, cur.pdf ?? 'original'),
+      textSize: choose(b.textSize, TEXT_SIZES, cur.textSize ?? 'standard'),
     };
     setSetting('appearance', JSON.stringify(next));
     return next;
@@ -468,6 +519,18 @@ app.post(
 app.post(
   '/api/push/unsubscribe',
   h((req) => ({ ok: unsubscribePush((req.body ?? {}).endpoint) })),
+);
+// One-click proof the channel works: a test nudge to THIS browser's subscription only.
+app.post(
+  '/api/push/test',
+  h(async (req) => {
+    const endpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint : '';
+    const sub = listPushSubs().find((s) => s.endpoint === endpoint);
+    if (!sub) throw new HttpError(400, 'This browser isn’t subscribed for reminders yet.');
+    const ok = await sendPush(sub, { title: 'Lumen', body: 'Reminders are working — this was a test.', url: '/' });
+    if (!ok) throw new HttpError(502, 'The push service rejected the test — re-check the subscription.');
+    return { ok: true };
+  }),
 );
 app.put(
   '/api/settings',
@@ -1393,11 +1456,12 @@ app.post(
 );
 
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
-app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
   const status = err instanceof HttpError ? err.status : ((err as { status?: number })?.status ?? 500);
   const message = err instanceof Error ? err.message : 'Server error';
   if (status >= 500) console.error(err);
-  res.status(status).json({ error: status === 413 ? 'File too large (max 200 MB).' : message });
+  // The one place every thrown message is serialized: translate what we know, pass the rest through.
+  res.status(status).json({ error: status === 413 ? pick(req, 'File too large (max 200 MB).') : pick(req, message) });
 });
 
 const dist = path.resolve('web/dist');
