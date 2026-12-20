@@ -119,7 +119,7 @@ your score per point (right / partly / missing / wrong), every mistake quoted fr
 
 ## Appearance
 
-Light, Dark or System (follows the device — also the first-visit default), with three light themes (Paper, Snow, Sepia) and five dark themes (Gray, Graphite, Midnight, Espresso, Forest). Pick from the sun/moon button in the header or **Settings → Appearance**, where text size (Standard / Large / Extra large) can be scaled too. In dark mode, PDF pages can be shown as-is, dimmed, or inverted for night reading. The choice is saved in the browser and synced to the server.
+Light, Dark or System (follows the device — also the first-visit default), with three light themes (Paper, Snow, Sepia) and six dark themes (Gray, Graphite, Midnight, Espresso, Forest, AMOLED Black — pure #000 page pixels). Pick from the sun/moon button in the header or **Settings → Appearance**, where text size (Standard / Large / Extra large) can be scaled too. In dark mode, PDF pages can be shown as-is, dimmed, or inverted for night reading. The choice is saved in the browser and synced to the server.
 
 Themes are plain CSS: each `[data-theme="…"]` block in `web/src/index.css` sets the same colour tokens. To add a theme, copy a block, change the colours and add an entry to `THEMES` in `web/src/theme.ts`.
 

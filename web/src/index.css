@@ -184,6 +184,26 @@
   --color-faint: #7b8b81;
   --color-mark: #545020;
 }
+/* AMOLED: the page background is true #000 so idle pixels stay off. Cards lift a
+   hair (#0a0a0a) so panels still read as raised; borders carry the structure.
+   Contrast contract: muted/faint reach ≥4.5:1 against paper, surface AND sunk. */
+[data-theme='amoled'] {
+  --color-paper: #000000;
+  --color-surface: #0a0a0a;
+  --color-sunk: #050505;
+  --color-canvas: #000000;
+  --color-line: #232323;
+  --color-line-strong: #3a3a3a;
+  --color-ink: #f2f2f2;
+  --color-ink-2: #cfcfcf;
+  --color-muted: #9a9a9a;
+  --color-faint: #8a8a8a;
+}
+/* The paper grain is a ~4%-alpha noise layer — on true black it lights pixels
+   across the whole page, which is exactly what AMOLED mode exists to avoid. */
+[data-theme='amoled'] body {
+  background-image: none;
+}
 
 /* PDF pages are white by design; offer gentler looks in dark mode */
 [data-mode='dark'][data-pdf='dim'] .pdf-page canvas {
