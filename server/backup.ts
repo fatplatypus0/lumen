@@ -15,7 +15,7 @@ import zlib from 'node:zlib';
 import { pipeline } from 'node:stream/promises';
 import { PassThrough } from 'node:stream';
 import type { Request, Response, NextFunction } from 'express';
-import { db, FILE_DIR, getSetting, rebuildSearchIndex, setSetting } from './db.ts';
+import { DATA_DIR, db, FILE_DIR, getSetting, rebuildSearchIndex, setSetting } from './db.ts';
 import { LOCAL_STORAGE } from './env.ts';
 
 const MAGIC = 'LUMEN-BACKUP 1\n';
@@ -33,12 +33,12 @@ export function trackChanges(req: Request, _res: Response, next: NextFunction) {
 
 export function backupStatus() {
   const decks = (db.prepare('SELECT COUNT(*) AS n FROM decks').get() as { n: number }).n;
-  const dir = autoBackupDir();
+  const dir = backupHome();
   return {
     dirtySince: getSetting('backup_dirty_since') ?? null,
     lastBackupAt: getSetting('backup_last_at') ?? null,
     decks,
-    autoBackup: dir ? { dir, keep: autoBackupKeep(), lastAt: getSetting('auto_backup_last_at') ?? null } : undefined,
+    autoBackup: LOCAL_STORAGE && dir ? { dir, keep: autoBackupKeep(), lastAt: getSetting('auto_backup_last_at') ?? null } : undefined,
   };
 }
 
@@ -80,10 +80,18 @@ export async function sendBackup(res: Response) {
 }
 
 // ---------------------------------------------------------------- daily auto-backup (rotation)
-/** Where automatic backups go; unset = off (the manual download is the only backup). */
+/** Where automatic backups go; unset = a "backups" folder beside the database. */
 function autoBackupDir(): string | null {
   const dir = process.env.LUMEN_AUTO_BACKUP_DIR?.trim();
   return dir || null;
+}
+
+/**
+ * The folder backup files live in: LUMEN_AUTO_BACKUP_DIR when set, otherwise
+ * `<data dir>/backups` — so daily rotation and pre-restore snapshots work with zero config.
+ */
+function backupHome(): string {
+  return autoBackupDir() ?? path.join(DATA_DIR, 'backups');
 }
 
 /** How many auto-backups to keep (default 7). */
@@ -93,7 +101,7 @@ function autoBackupKeep(): number {
 }
 
 export function autoBackupEnabled(): boolean {
-  return LOCAL_STORAGE && autoBackupDir() !== null;
+  return LOCAL_STORAGE; // cloud databases keep themselves; local disks rotate into backupHome()
 }
 
 /**
@@ -103,28 +111,21 @@ export function autoBackupEnabled(): boolean {
  * path, or null when disabled or skipped.
  */
 export async function runAutoBackup(): Promise<string | null> {
-  const dir = autoBackupDir();
-  if (!LOCAL_STORAGE || !dir) return null;
+  if (!LOCAL_STORAGE) return null;
+  const dir = backupHome();
   const last = getSetting('auto_backup_last_at');
   if (last && Date.now() - Date.parse(last) < 20 * 3600_000) return null;
 
-  fs.mkdirSync(dir, { recursive: true });
   const stamp = new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', '-');
-  const tmp = path.join(dir, `.partial-${process.pid}-${stamp}.lumen`);
   const final = path.join(dir, `lumen-backup-${stamp}.lumen`);
+  await writeBackupFile(final);
 
-  const raw = new PassThrough();
-  const done = pipeline(raw, zlib.createGzip({ level: 6 }), fs.createWriteStream(tmp));
-  await writeArchive(raw);
-  raw.end();
-  await done;
-  fs.renameSync(tmp, final);
-
-  // Prune: newest N by mtime win; never touch the file we just wrote.
+  // Prune: newest N by mtime win; never touch the file we just wrote or the
+  // pre-restore safety snapshots (those rotate on their own schedule).
   const keep = autoBackupKeep();
   const old = fs
     .readdirSync(dir)
-    .filter((f) => f.endsWith('.lumen') && !f.startsWith('.'))
+    .filter((f) => f.endsWith('.lumen') && !f.startsWith('.') && !f.startsWith('lumen-pre-restore-'))
     .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs }))
     .sort((a, b) => b.t - a.t)
     .slice(keep)
@@ -135,6 +136,51 @@ export async function runAutoBackup(): Promise<string | null> {
   setSetting('backup_last_at', new Date().toISOString());
   setSetting('backup_dirty_since', null);
   return final;
+}
+
+/** Write a complete .lumen archive to `dest` atomically (temp file, fsync-free rename). */
+export async function writeBackupFile(dest: string): Promise<void> {
+  const dir = path.dirname(dest);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmp = path.join(dir, `.partial-${process.pid}-${path.basename(dest)}`);
+  const raw = new PassThrough();
+  const done = pipeline(raw, zlib.createGzip({ level: 6 }), fs.createWriteStream(tmp));
+  try {
+    await writeArchive(raw);
+    raw.end();
+    await done;
+    fs.renameSync(tmp, dest);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
+// ---------------------------------------------------------------- pre-restore safety snapshot
+/** How many `lumen-pre-restore-*` snapshots to keep (newest win). */
+const SAFETY_KEEP = 3;
+
+/**
+ * Snapshot the data exactly as it is now, just before a restore replaces it. Restoring a
+ * wrong or outdated file is the one operation that could otherwise destroy everything
+ * newer with no undo, so restore always writes this first and refuses to proceed if it
+ * can't. Lives in the same folder as the auto-backups (and rotates independently).
+ */
+export async function writeSafetyBackup(): Promise<string> {
+  const dir = backupHome();
+  const stamp = new Date().toISOString().slice(0, 23).replace(/[:T]/g, '-');
+  let dest = path.join(dir, `lumen-pre-restore-${stamp}.lumen`);
+  for (let n = 2; fs.existsSync(dest); n++) dest = path.join(dir, `lumen-pre-restore-${stamp}-${n}.lumen`); // same-millisecond collisions
+  await writeBackupFile(dest);
+  const old = fs
+    .readdirSync(dir)
+    .filter((f) => f.startsWith('lumen-pre-restore-') && f.endsWith('.lumen'))
+    .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs }))
+    .sort((a, b) => b.t - a.t)
+    .slice(SAFETY_KEEP)
+    .map((x) => path.join(dir, x.f));
+  for (const f of old) fs.rmSync(f, { force: true });
+  return dest;
 }
 
 // ---------------------------------------------------------------- restore
@@ -222,6 +268,7 @@ export async function restoreBackup(uploaded: string) {
     }
     if (!dbFile) throw new BackupError('This backup file has no data in it.');
 
+    let safety = ''; // pre-restore snapshot path, reported back to the caller
     db.exec(`ATTACH DATABASE '${dbFile.replace(/'/g, "''")}' AS bk`);
     try {
       const has = (schema: string, t: string) => !!db.prepare(`SELECT 1 FROM ${schema}.sqlite_master WHERE type = 'table' AND name = ?`).get(t);
@@ -233,6 +280,20 @@ export async function restoreBackup(uploaded: string) {
         .map((r) => r.name)
         .filter((t) => t !== 'search' && !t.startsWith('search_'));
       const cols = (schema: string, t: string) => (db.prepare(`PRAGMA ${schema}.table_info("${t}")`).all() as { name: string }[]).map((c) => c.name);
+
+      // Safety net: snapshot the data we are about to replace BEFORE touching anything.
+      // If the snapshot can't be written the restore refuses to run (nothing changed yet).
+      try {
+        safety = await writeSafetyBackup();
+      } catch (e) {
+        throw new BackupError(`Could not snapshot the current data before restoring, so nothing was changed (${e instanceof Error ? e.message : String(e)}).`);
+      }
+
+      // Uploads first: the database switch below is the point of no return. Old files are
+      // never deleted, so staged copies landing early are harmless orphans if the swap fails.
+      fs.mkdirSync(FILE_DIR, { recursive: true });
+      for (const f of fileNames) fs.copyFileSync(path.join(staged, f), path.join(FILE_DIR, f));
+
       db.pragma('foreign_keys = OFF');
       try {
         db.transaction(() => {
@@ -252,13 +313,11 @@ export async function restoreBackup(uploaded: string) {
       db.exec('DETACH DATABASE bk');
     }
     rebuildSearchIndex(); // the copy loop skips FTS tables; rebuild so search matches the restored data
-    fs.mkdirSync(FILE_DIR, { recursive: true });
-    for (const f of fileNames) fs.copyFileSync(path.join(staged, f), path.join(FILE_DIR, f));
     db.pragma('wal_checkpoint(TRUNCATE)');
     setSetting('backup_dirty_since', null);
     setSetting('backup_last_at', new Date().toISOString());
     const decks = (db.prepare('SELECT COUNT(*) AS n FROM decks').get() as { n: number }).n;
-    return { decks, files: fileNames.length, titles: manifest.decks ?? [] };
+    return { decks, files: fileNames.length, titles: manifest.decks ?? [], safetyBackup: path.basename(safety) };
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
     fs.rmSync(uploaded, { force: true });

@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DATA_DIR } from '../db.ts';
 
 describe('auto-backup rotation', () => {
   let dir: string;
@@ -27,12 +28,24 @@ describe('auto-backup rotation', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it('is off without the env var', async () => {
+  it('falls back to a backups folder beside the database when no env dir is set', async () => {
     delete process.env.LUMEN_AUTO_BACKUP_DIR;
-    expect(backup.autoBackupEnabled()).toBe(false);
-    expect(await backup.runAutoBackup()).toBeNull();
-    process.env.LUMEN_AUTO_BACKUP_DIR = dir; // back on for the rest
-    expect(backup.autoBackupEnabled()).toBe(true);
+    expect(backup.autoBackupEnabled()).toBe(true); // on by default on local disks
+    expect(backup.backupStatus().autoBackup?.dir).toBe(path.join(DATA_DIR, 'backups'));
+    process.env.LUMEN_AUTO_BACKUP_DIR = dir; // explicit dir for the rest of the suite
+    expect(backup.backupStatus().autoBackup?.dir).toBe(dir);
+  });
+
+  it('rotates into the default folder when the env var is off', async () => {
+    delete process.env.LUMEN_AUTO_BACKUP_DIR;
+    const { setSetting } = await import('../db.ts');
+    setSetting('auto_backup_last_at', new Date(Date.now() - 21 * 3600_000).toISOString()); // outside the 20h skip
+    const file = await backup.runAutoBackup();
+    expect(String(file)).toContain(path.join(DATA_DIR, 'backups'));
+    fs.rmSync(path.join(DATA_DIR, 'backups'), { recursive: true, force: true });
+    // Reset the skip window and env dir so the following tests behave as before.
+    setSetting('auto_backup_last_at', new Date(Date.now() - 21 * 3600_000).toISOString());
+    process.env.LUMEN_AUTO_BACKUP_DIR = dir;
   });
 
   it('writes a valid archive and records the time', async () => {

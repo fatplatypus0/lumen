@@ -2,11 +2,15 @@
 import app from './app.ts';
 import { authRequired } from './auth.ts';
 
-// Crash safety net: nothing in production should die silently. An unhandled rejection is
-// logged and the app keeps serving; an uncaught exception is logged and the process exits
-// so the platform restarts it instead of limping on in an unknown state.
+// Crash safety net: nothing in production should die silently. An uncaught exception is
+// logged and the process exits so the platform restarts it instead of limping on in an
+// unknown state. Unhandled rejections are logged and served around — but if they pile up
+// past the guard's threshold, the process exits for the same clean restart.
+import { createRejectionGuard } from './fatal.ts';
+const rejectionGuard = createRejectionGuard();
 process.on('unhandledRejection', (reason) => {
   console.error('[fatal] unhandled rejection:', reason instanceof Error ? (reason.stack ?? reason.message) : reason);
+  rejectionGuard(reason);
 });
 process.on('uncaughtException', (err) => {
   console.error('[fatal] uncaught exception:', err.stack ?? err.message);

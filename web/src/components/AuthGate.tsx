@@ -8,28 +8,94 @@ import { LogoMark } from './Layout';
 /**
  * Checks /api/session before showing the app. On the cloud version Lumen is private: it shows a sign-in
  * screen until the right password (LUMEN_PASSWORD) is entered. Locally there is no password unless one is set.
+ *
+ * The last successful session is cached in localStorage: when the network is gone (offline
+ * reload, server restarting) the app reopens on that snapshot instead of an error screen —
+ * APIs stay unavailable until the connection returns, which the `online` listener and a
+ * slow retry loop revalidate as soon as possible.
  */
+const SESSION_CACHE_KEY = 'lumen-session';
+
+function cacheSession(s: Session): void {
+  try {
+    localStorage.setItem(SESSION_CACHE_KEY, JSON.stringify(s));
+  } catch {
+    /* private mode / storage full — offline just won't have a fallback */
+  }
+}
+
+function cachedSession(): Session | null {
+  try {
+    const raw = localStorage.getItem(SESSION_CACHE_KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw) as Session;
+    if (s && typeof s === 'object' && typeof s.authRequired === 'boolean' && typeof s.authed === 'boolean' && typeof s.locked === 'boolean') return s;
+  } catch {
+    /* corrupt cache — treat as absent */
+  }
+  return null;
+}
+
 export function AuthGate({ children }: { children: ReactNode }) {
   const [state, setState] = useState<Session | 'loading' | 'down'>('loading');
+  const [fromCache, setFromCache] = useState(false);
 
   const load = useCallback(async () => {
+    let r: Response;
     try {
-      const r = await fetch('/api/session', { cache: 'no-store' });
+      r = await fetch('/api/session', { cache: 'no-store' });
+    } catch {
+      // Transport-level failure (offline / server restarting): the last known session
+      // beats a blank error screen. HTTP errors below deliberately do NOT fall back —
+      // a server that answers has a real verdict to show.
+      const cached = cachedSession();
+      if (cached) {
+        setSession(cached);
+        setState(cached);
+        setFromCache(true);
+      } else {
+        setState('down');
+      }
+      return;
+    }
+    try {
       if (!r.ok) throw new Error(String(r.status));
       const s = (await r.json()) as Session;
       setSession(s);
+      cacheSession(s);
       setState(s);
+      setFromCache(false);
     } catch {
       setState('down');
+      setFromCache(false);
     }
   }, []);
 
   useEffect(() => {
     void load();
-    const expired = () => setState((s) => (typeof s === 'object' ? { ...s, authed: false } : s));
+    const expired = () =>
+      setState((s) => {
+        if (typeof s !== 'object') return s;
+        const next = { ...s, authed: false };
+        cacheSession(next); // keep the offline snapshot honest about the session ending
+        return next;
+      });
     window.addEventListener('lumen-auth', expired);
     return () => window.removeEventListener('lumen-auth', expired);
   }, [load]);
+
+  // Running on the cached session: revalidate the moment the network returns (plus a slow
+  // poll — some browsers never fire `online` after a server outage).
+  useEffect(() => {
+    if (!fromCache) return;
+    const retry = () => void load();
+    const iv = setInterval(retry, 15_000);
+    window.addEventListener('online', retry);
+    return () => {
+      clearInterval(iv);
+      window.removeEventListener('online', retry);
+    };
+  }, [fromCache, load]);
 
   if (state === 'loading') return <Loading />;
   if (state === 'down')

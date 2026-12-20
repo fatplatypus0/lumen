@@ -106,7 +106,7 @@ To check the fallback logic yourself: run `npx tsx scripts/mock-llm.ts 4010` (a 
 - **Exam-Sprint.** On the Tests page, set the exam date and get a day-by-day plan to exam day built only from what is already scheduled — cards due each day, the new-card ramp, practice thresholds. Exam day itself adds nothing new.
 - **OCR for scans.** Text-poor pages of scanned PDFs are rendered and read with Tesseract, so old textbooks participate like any other source (including office files: docx/pptx).
 - **Reminders.** Optional browser push nudges between 06:00 and 23:30 in your own timezone (Settings → Reminders).
-- **Offline.** A service worker caches the app shell, so the study screens open without a connection (uploads and AI need the network).
+- **Offline.** A service worker caches the app shell, and your last session is cached in the browser, so once you've opened Lumen online the study screens reopen without a connection (queued reviews sync later; uploads and AI need the network).
 
 ## Stack
 

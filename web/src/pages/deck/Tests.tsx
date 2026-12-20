@@ -117,8 +117,10 @@ function SprintPanel() {
                 <tr key={d.date} className={`border-b border-line ${d.exam ? 'bg-mark/10 font-medium' : ''}`}>
                   <td className="py-2 pr-4">
                     {new Date(`${d.date}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })}
-                    {d.date === todayStr && <span className="ml-2 rounded bg-mark px-1.5 py-0.5 text-[10.5px]">Today</span>}
-                    {d.exam && <span className="ml-2 rounded bg-mark-strong px-1.5 py-0.5 text-[10.5px]">Exam day</span>}
+                    {/* Contrast: bg-mark takes the theme ink (dark on light themes, light on dark olive);
+                        bg-mark-strong is bright gold in every theme, so it always needs dark text. */}
+                    {d.date === todayStr && <span className="ml-2 rounded bg-mark px-1.5 py-0.5 text-[10.5px] text-ink">Today</span>}
+                    {d.exam && <span className="ml-2 rounded bg-mark-strong px-1.5 py-0.5 text-[10.5px] text-[#161514]">Exam day</span>}
                   </td>
                   <td className="num py-2 pr-4 text-right">{d.newCards || '—'}</td>
                   <td className="num py-2 pr-4 text-right">{d.reviews || '—'}</td>
