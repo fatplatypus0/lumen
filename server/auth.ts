@@ -79,9 +79,10 @@ const timingSafeEqualStr = (a: string, b: string) => {
 export async function login(req: Request, res: Response) {
   if (authMissing) return res.status(503).json({ error: 'No password is set yet. Add LUMEN_PASSWORD in Vercel, then redeploy.', code: 'NO_PASSWORD' });
   if (!authRequired) return res.json({ ok: true });
-  const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '?')
-    .split(',')[0]
-    .trim();
+  // req.ip honours `trust proxy` (see app.ts): behind the platform proxy it is the address
+  // the proxy appends to X-Forwarded-For, so a client rotating its own entries can't reset
+  // this counter. Without a proxy it is the socket address.
+  const ip = req.ip ?? req.socket.remoteAddress ?? '?';
   let cur = getTries(ip);
   if (cur && Date.now() - cur.since > WINDOW_MS) {
     db.prepare('DELETE FROM login_attempts WHERE ip = ?').run(ip);

@@ -97,6 +97,14 @@ import os from 'node:os';
 
 const app = express();
 app.disable('x-powered-by');
+// Exactly one platform proxy (Render, Vercel) sits in front of us. Trusting that one hop
+// makes req.ip the real client — taken from the X-Forwarded-For entry the proxy appends —
+// instead of the proxy's own address, so the login brake can't be reset by rotating
+// client-supplied header entries. TRUST_PROXY=false opts out; a number extends the chain.
+const rawTrust = process.env.TRUST_PROXY;
+const trustProxy: boolean | number =
+  rawTrust === undefined || rawTrust === '' ? 1 : rawTrust === 'true' ? true : rawTrust === 'false' ? false : Number.isFinite(Number(rawTrust)) ? Number(rawTrust) : 1;
+app.set('trust proxy', trustProxy);
 
 // ---------------------------------------------------------------- security headers
 // Everything Lumen serves is same-origin by design (app shell + /api), so the policy can be tight.
@@ -248,6 +256,9 @@ app.get(
   h(async (req) => {
     const authed = isAuthed(req);
     const problems = [...setupProblems];
+    // Deployed without a password (any host other than Vercel, which refuses to run): say so
+    // loudly instead of quietly serving an open app. The banner shows on every page.
+    if (!authRequired) problems.push('No password is set — anyone with this URL can read and change everything. Set LUMEN_PASSWORD and restart to lock it.');
     let storage: string | null = null;
     if (CLOUD_FILES && authed) {
       try {

@@ -1,5 +1,17 @@
 /** Local server (sandbox / your own computer). On Vercel, api/index.ts serves the same app instead. */
 import app from './app.ts';
+import { authRequired } from './auth.ts';
+
+// Crash safety net: nothing in production should die silently. An unhandled rejection is
+// logged and the app keeps serving; an uncaught exception is logged and the process exits
+// so the platform restarts it instead of limping on in an unknown state.
+process.on('unhandledRejection', (reason) => {
+  console.error('[fatal] unhandled rejection:', reason instanceof Error ? (reason.stack ?? reason.message) : reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[fatal] uncaught exception:', err.stack ?? err.message);
+  process.exit(1);
+});
 import { db } from './db.ts';
 import { aiEnabled } from './llm.ts';
 import { resumePending } from './ingest.ts';
@@ -23,6 +35,7 @@ if (!CLOUD_DB) {
 const port = Number(process.env.PORT || 3000);
 app.listen(port, '0.0.0.0', () => {
   console.log(`Lumen running on http://0.0.0.0:${port}  (AI: ${aiEnabled() ? 'on' : 'offline generator'}${CLOUD_DB ? ', cloud database' : ''})`);
+  if (!authRequired) console.warn('[auth] NO PASSWORD SET — anyone who can reach this URL has full access. Set LUMEN_PASSWORD to lock it.');
   seedDemoDeckIfEmpty(); // first run on an empty database: drop in the demo deck so there's something to practice with
   try {
     repairAllAttribution(); // heal question/card/concept page attribution from their quotes/evidence
