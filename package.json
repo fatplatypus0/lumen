@@ -14,6 +14,7 @@
     "test:e2e": "npm run build && playwright test",
     "test:watch": "vitest",
     "lint": "oxlint server web/src scripts api",
+    "load": "tsx scripts/load.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

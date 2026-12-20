@@ -16,6 +16,7 @@ import { pipeline } from 'node:stream/promises';
 import { PassThrough } from 'node:stream';
 import type { Request, Response, NextFunction } from 'express';
 import { db, FILE_DIR, getSetting, rebuildSearchIndex, setSetting } from './db.ts';
+import { LOCAL_STORAGE } from './env.ts';
 
 const MAGIC = 'LUMEN-BACKUP 1\n';
 
@@ -32,22 +33,22 @@ export function trackChanges(req: Request, _res: Response, next: NextFunction) {
 
 export function backupStatus() {
   const decks = (db.prepare('SELECT COUNT(*) AS n FROM decks').get() as { n: number }).n;
-  return { dirtySince: getSetting('backup_dirty_since') ?? null, lastBackupAt: getSetting('backup_last_at') ?? null, decks };
+  const dir = autoBackupDir();
+  return {
+    dirtySince: getSetting('backup_dirty_since') ?? null,
+    lastBackupAt: getSetting('backup_last_at') ?? null,
+    decks,
+    autoBackup: dir ? { dir, keep: autoBackupKeep(), lastAt: getSetting('auto_backup_last_at') ?? null } : undefined,
+  };
 }
 
 // ---------------------------------------------------------------- create
-export async function sendBackup(res: Response) {
+/** Write the uncompressed archive into `out`; the caller owns the stream (end + compress). */
+async function writeArchive(out: NodeJS.WritableStream) {
   const snapshot = db.serialize(); // consistent copy of the whole database, including WAL contents
   const files = fs.existsSync(FILE_DIR) ? fs.readdirSync(FILE_DIR).filter((f) => fs.statSync(path.join(FILE_DIR, f)).isFile()) : [];
   const decks = db.prepare('SELECT title FROM decks ORDER BY id').all() as { title: string }[];
   const manifest = Buffer.from(JSON.stringify({ app: 'lumen', version: 1, created_at: new Date().toISOString(), decks: decks.map((d) => d.title), files: files.length }));
-  const stamp = new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', '-');
-  res.setHeader('Content-Type', 'application/octet-stream');
-  res.setHeader('Content-Disposition', `attachment; filename="lumen-backup-${stamp}.lumen"`);
-  res.setHeader('Cache-Control', 'no-store');
-
-  const out = new PassThrough();
-  const done = pipeline(out, zlib.createGzip({ level: 6 }), res);
   const write = (b: Buffer | string) => (out.write(b) ? Promise.resolve() : new Promise<void>((r) => out.once('drain', () => r())));
   const header = (name: string, size: number) => write(JSON.stringify({ name, size }) + '\n');
 
@@ -61,10 +62,79 @@ export async function sendBackup(res: Response) {
     await header(`files/${f}`, fs.statSync(p).size);
     for await (const chunk of fs.createReadStream(p)) await write(chunk as Buffer);
   }
+}
+
+export async function sendBackup(res: Response) {
+  const stamp = new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', '-');
+  res.setHeader('Content-Type', 'application/octet-stream');
+  res.setHeader('Content-Disposition', `attachment; filename="lumen-backup-${stamp}.lumen"`);
+  res.setHeader('Cache-Control', 'no-store');
+
+  const out = new PassThrough();
+  const done = pipeline(out, zlib.createGzip({ level: 6 }), res);
+  await writeArchive(out);
   out.end();
   await done;
   setSetting('backup_last_at', new Date().toISOString());
   setSetting('backup_dirty_since', null);
+}
+
+// ---------------------------------------------------------------- daily auto-backup (rotation)
+/** Where automatic backups go; unset = off (the manual download is the only backup). */
+function autoBackupDir(): string | null {
+  const dir = process.env.LUMEN_AUTO_BACKUP_DIR?.trim();
+  return dir || null;
+}
+
+/** How many auto-backups to keep (default 7). */
+function autoBackupKeep(): number {
+  const n = Number(process.env.LUMEN_AUTO_BACKUP_KEEP);
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 7;
+}
+
+export function autoBackupEnabled(): boolean {
+  return LOCAL_STORAGE && autoBackupDir() !== null;
+}
+
+/**
+ * Write one .lumen file into LUMEN_AUTO_BACKUP_DIR and prune to the newest
+ * LUMEN_AUTO_BACKUP_KEEP (default 7). Skips when already run in the last 20 hours so a
+ * frequently-restarting host still produces roughly one backup a day. Returns the file
+ * path, or null when disabled or skipped.
+ */
+export async function runAutoBackup(): Promise<string | null> {
+  const dir = autoBackupDir();
+  if (!LOCAL_STORAGE || !dir) return null;
+  const last = getSetting('auto_backup_last_at');
+  if (last && Date.now() - Date.parse(last) < 20 * 3600_000) return null;
+
+  fs.mkdirSync(dir, { recursive: true });
+  const stamp = new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', '-');
+  const tmp = path.join(dir, `.partial-${process.pid}-${stamp}.lumen`);
+  const final = path.join(dir, `lumen-backup-${stamp}.lumen`);
+
+  const raw = new PassThrough();
+  const done = pipeline(raw, zlib.createGzip({ level: 6 }), fs.createWriteStream(tmp));
+  await writeArchive(raw);
+  raw.end();
+  await done;
+  fs.renameSync(tmp, final);
+
+  // Prune: newest N by mtime win; never touch the file we just wrote.
+  const keep = autoBackupKeep();
+  const old = fs
+    .readdirSync(dir)
+    .filter((f) => f.endsWith('.lumen') && !f.startsWith('.'))
+    .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs }))
+    .sort((a, b) => b.t - a.t)
+    .slice(keep)
+    .map((x) => path.join(dir, x.f));
+  for (const f of old) fs.rmSync(f, { force: true });
+
+  setSetting('auto_backup_last_at', new Date().toISOString());
+  setSetting('backup_last_at', new Date().toISOString());
+  setSetting('backup_dirty_since', null);
+  return final;
 }
 
 // ---------------------------------------------------------------- restore
