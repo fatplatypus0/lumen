@@ -31,6 +31,7 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { ThemeMenu } from './ThemePicker';
 import { UnsavedBar } from './Backup';
 import { CommandPalette, ShortcutHelp } from './Palette';
+import Tour from './Tour';
 import { useMainScrolled } from '../motion';
 
 /**
@@ -132,6 +133,7 @@ function SideItem({
   forceActive = false,
   collapsed,
   onNavigate,
+  tour,
 }: {
   to: string;
   label: string;
@@ -141,6 +143,7 @@ function SideItem({
   forceActive?: boolean;
   collapsed: boolean;
   onNavigate?: () => void;
+  tour?: string;
 }) {
   const showBadge = !!badge;
   return (
@@ -148,6 +151,7 @@ function SideItem({
       to={to}
       end={end}
       onClick={onNavigate}
+      data-tour={tour}
       aria-label={collapsed ? `${label}${showBadge ? ` (${badge} waiting)` : ''}` : undefined}
       title={collapsed ? label : undefined}
       className={({ isActive }) => {
@@ -270,13 +274,13 @@ function SidebarContent({
       ? [
           { to: paths.deck(deckId), label: 'Overview', icon: LayoutDashboard, end: true },
           { to: paths.savant(deckId), label: 'Savant', icon: BookOpenCheck, badge: deckSummary?.savantDue ?? 0 },
-          { to: paths.practice(deckId), label: 'Practice', icon: Crosshair },
+          { to: paths.practice(deckId), label: 'Practice', icon: Crosshair, tour: 'practice' },
           { to: paths.cards(deckId), label: 'Flashcards', icon: Layers, badge: deckSummary?.cardsDue ?? 0 },
           { to: paths.walkHub(deckId), label: 'Walkthrough', icon: RouteIcon },
           { to: paths.tests(deckId), label: 'Tests', icon: FileQuestion },
           { to: paths.insights(deckId), label: 'Insights', icon: TrendingUp },
           { to: paths.guide(deckId), label: 'Guide', icon: BookOpen },
-          { to: paths.sources(deckId), label: 'Sources', icon: Files, badge: deckSummary?.files ?? 0 },
+          { to: paths.sources(deckId), label: 'Sources', icon: Files, badge: deckSummary?.files ?? 0, tour: 'sources' },
         ]
       : [];
   return (
@@ -294,12 +298,13 @@ function SidebarContent({
       </div>
 
       <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2.5 py-3" aria-label="Main">
-        <SideItem to={paths.today()} label="Today" icon={CalendarCheck} end collapsed={collapsed} onNavigate={onNavigate} />
-        <SideItem to={paths.library()} label="Library" icon={LibraryIcon} forceActive={inDeck} collapsed={collapsed} onNavigate={onNavigate} />
+        <SideItem to={paths.today()} label="Today" icon={CalendarCheck} end collapsed={collapsed} onNavigate={onNavigate} tour="today" />
+        <SideItem to={paths.library()} label="Library" icon={LibraryIcon} forceActive={inDeck} collapsed={collapsed} onNavigate={onNavigate} tour="library" />
         <div className={collapsed ? 'px-1 py-1.5' : 'px-0.5 py-1.5'}>
           <Link
             to={paths.newDeck()}
             onClick={onNavigate}
+            data-tour="new-deck"
             className={btn('primary', 'md', collapsed ? 'w-full justify-center px-0' : 'w-full justify-center')}
             aria-label="New deck"
             title={collapsed ? 'New deck' : undefined}
@@ -380,7 +385,17 @@ function SidebarContent({
               </div>
             )}
             {sections.map((s) => (
-              <SideItem key={s.label} to={s.to} label={s.label} icon={s.icon} badge={'badge' in s ? s.badge : undefined} end={'end' in s} collapsed={collapsed} onNavigate={onNavigate} />
+              <SideItem
+                key={s.label}
+                to={s.to}
+                label={s.label}
+                icon={s.icon}
+                badge={'badge' in s ? s.badge : undefined}
+                end={'end' in s}
+                collapsed={collapsed}
+                onNavigate={onNavigate}
+                tour={'tour' in s ? s.tour : undefined}
+              />
             ))}
           </>
         )}
@@ -401,7 +416,7 @@ function SidebarContent({
           </div>
         )}
         <SideItem to={paths.cutter()} label="Katana" icon={Sword} collapsed={collapsed} onNavigate={onNavigate} />
-        <SideItem to={paths.settings()} label="Settings" icon={Gear} collapsed={collapsed} onNavigate={onNavigate} />
+        <SideItem to={paths.settings()} label="Settings" icon={Gear} collapsed={collapsed} onNavigate={onNavigate} tour="settings" />
         {onToggleCollapse && (
           <button
             type="button"
@@ -577,6 +592,7 @@ export function Layout() {
         </header>
         <CommandPalette />
         <ShortcutHelp />
+        <Tour />
         <main id="main" ref={mainRef} tabIndex={-1} className="min-h-0 min-w-0 flex-1 overflow-auto outline-none">
           <ErrorBoundary resetKey={loc.pathname}>
             <Suspense fallback={<Loading />}>

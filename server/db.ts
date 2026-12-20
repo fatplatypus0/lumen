@@ -185,6 +185,17 @@ CREATE TABLE IF NOT EXISTS walk_progress (
   PRIMARY KEY (material_id, page_no)
 );
 
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  endpoint TEXT PRIMARY KEY,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  tz TEXT NOT NULL DEFAULT 'UTC',
+  remind_time TEXT NOT NULL DEFAULT '19:00',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  last_sent TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS gen_cache (
   key TEXT PRIMARY KEY,
   result TEXT NOT NULL,

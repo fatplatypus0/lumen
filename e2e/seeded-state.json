@@ -1,0 +1,9 @@
+{
+  "cookies": [],
+  "origins": [
+    {
+      "origin": "http://localhost:4311",
+      "localStorage": [{ "name": "lumen-tour-seen", "value": "1" }]
+    }
+  ]
+}

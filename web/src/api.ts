@@ -366,6 +366,7 @@ export interface Settings {
   env_provider: { name: string; base_url: string; model: string } | null;
   activity: { at: number; ok: boolean; servedBy: string | null; attempts: Attempt[] }[];
   backup?: { dirtySince: string | null; lastBackupAt: string | null; decks: number };
+  push?: { publicKey: string | null };
 }
 
 export const pct = (x: number | null | undefined) => `${Math.round((x ?? 0) * 100)}%`;
