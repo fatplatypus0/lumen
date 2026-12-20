@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    include: ['server/__tests__/**/*.test.ts'],
+    include: ['server/__tests__/**/*.test.{ts,tsx}'],
     // Setup assigns each test file its own throwaway database directory.
     setupFiles: ['server/__tests__/setup.ts'],
     env: {

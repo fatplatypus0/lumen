@@ -158,24 +158,34 @@ async function processMaterial(id: number) {
 
   if (!resuming) {
     setStatus(id, 'extracting', { progress: 0.02 });
-    const raw = await readFileBytes(m.file_name!);
-    const texts =
-      m.kind === 'pdf'
-        ? await extractPdfPages(new Uint8Array(raw))
-        : m.kind === 'docx'
-          ? extractDocxPages(new Uint8Array(raw))
-          : m.kind === 'pptx'
-            ? extractPptxPages(new Uint8Array(raw))
-            : textToPages(raw.toString('utf8'));
+    if (m.file_name) {
+      const raw = await readFileBytes(m.file_name);
+      const texts =
+        m.kind === 'pdf'
+          ? await extractPdfPages(new Uint8Array(raw))
+          : m.kind === 'docx'
+            ? extractDocxPages(new Uint8Array(raw))
+            : m.kind === 'pptx'
+              ? extractPptxPages(new Uint8Array(raw))
+              : textToPages(raw.toString('utf8'));
 
-    db.transaction(() => {
-      db.prepare('DELETE FROM pages WHERE material_id = ?').run(id);
-      db.prepare('DELETE FROM walk_progress WHERE material_id = ?').run(id);
-      const ins = db.prepare('INSERT INTO pages(material_id, page_no, text) VALUES (?,?,?)');
-      texts.forEach((t, i) => ins.run(id, i + 1, t));
-      // Text files always; PDFs too when upload-time counting failed (damaged file).
-      if (m.kind === 'text' || m.page_count == null) db.prepare('UPDATE materials SET page_count = ? WHERE id = ?').run(texts.length, id);
-    })();
+      db.transaction(() => {
+        db.prepare('DELETE FROM pages WHERE material_id = ?').run(id);
+        db.prepare('DELETE FROM walk_progress WHERE material_id = ?').run(id);
+        const ins = db.prepare('INSERT INTO pages(material_id, page_no, text) VALUES (?,?,?)');
+        texts.forEach((t, i) => ins.run(id, i + 1, t));
+        // Text files always; PDFs too when upload-time counting failed (damaged file).
+        if (m.kind === 'text' || m.page_count == null) db.prepare('UPDATE materials SET page_count = ? WHERE id = ?').run(texts.length, id);
+      })();
+    } else {
+      // Text seeded straight into the database (the demo deck) has no file on disk —
+      // the pages table is the source of truth, so there is nothing to re-extract.
+      const stored = db.prepare('SELECT COUNT(*) AS n FROM pages WHERE material_id = ?').get(id) as { n: number };
+      if (!stored.n) {
+        setStatus(id, 'error', { progress: 1, error: 'This source has no stored text left to read from. Delete it and add the file again.' });
+        return;
+      }
+    }
   }
 
   if (!m.study) {
