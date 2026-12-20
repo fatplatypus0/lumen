@@ -549,4 +549,34 @@ export function setSetting(key: string, value: string | null) {
   else db.prepare('INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
 }
 
+// ---------------------------------------------------------------- daily goals
+/** User overrides for the daily study plan. null = follow the automatic exam-driven ramp. */
+export interface DailyGoals {
+  newPerDay: number | null;
+  practicePerDay: number | null;
+}
+export const DEFAULT_GOALS: DailyGoals = { newPerDay: null, practicePerDay: null };
+/** Whole numbers 0..500; anything else (or absent) means "auto". 0 = deliberately none. */
+function clampGoal(v: unknown): number | null {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return null;
+  const n = Math.round(v);
+  if (n < 0 || n > 500) return null;
+  return n;
+}
+export function dailyGoals(): DailyGoals {
+  try {
+    const raw = getSetting('goals');
+    if (!raw) return { ...DEFAULT_GOALS };
+    const g = JSON.parse(raw) as Record<string, unknown>;
+    return { newPerDay: clampGoal(g.newPerDay), practicePerDay: clampGoal(g.practicePerDay) };
+  } catch {
+    return { ...DEFAULT_GOALS };
+  }
+}
+export function setDailyGoals(g: { newPerDay?: unknown; practicePerDay?: unknown }): DailyGoals {
+  const next: DailyGoals = { newPerDay: clampGoal(g.newPerDay), practicePerDay: clampGoal(g.practicePerDay) };
+  setSetting('goals', JSON.stringify(next));
+  return next;
+}
+
 export const nowIso = () => new Date().toISOString();

@@ -30,6 +30,8 @@ export interface SprintInput {
   scheduled: { day: string; n: number }[];
   /** Active questions (deckToday.questions). */
   practiceTotal: number;
+  /** Settings → Daily goals (deckToday reads the same store); null fields = automatic ramp. */
+  goals?: { newPerDay: number | null; practicePerDay: number | null };
 }
 
 export interface SprintDay {
@@ -50,9 +52,10 @@ export interface SprintPlan {
 
 const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-/** Practice per day — deckToday's thresholds, verbatim. */
-function practiceFor(daysLeft: number, total: number): number {
+/** Practice per day — deckToday's thresholds, verbatim; an explicit goal replaces them. */
+function practiceFor(daysLeft: number, total: number, override: number | null | undefined): number {
   if (total === 0) return 0;
+  if (override != null) return override;
   if (daysLeft <= 2) return 20;
   if (daysLeft <= 7) return 15;
   return 10;
@@ -80,10 +83,10 @@ export function sprintPlan(input: SprintInput): SprintPlan | null {
     const reviews = (date === todayStr ? input.overdue : 0) + (byDay.get(date) ?? 0);
     let newCards = 0;
     if (!isExam && remaining > 0 && daysLeft >= 1) {
-      newCards = Math.min(remaining, Math.max(5, Math.ceil(remaining / Math.max(1, daysLeft - 1))), 40);
+      newCards = input.goals?.newPerDay != null ? Math.min(remaining, input.goals.newPerDay) : Math.min(remaining, Math.max(5, Math.ceil(remaining / Math.max(1, daysLeft - 1))), 40);
       remaining -= newCards;
     }
-    days.push({ date, daysLeft, newCards, reviews, practice: practiceFor(daysLeft, input.practiceTotal), exam: isExam });
+    days.push({ date, daysLeft, newCards, reviews, practice: practiceFor(daysLeft, input.practiceTotal, input.goals?.practicePerDay), exam: isExam });
     if (days.length > 400) break; // safety valve: never walk more than a year
   }
   if (!days.length) return null;

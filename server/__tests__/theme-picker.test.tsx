@@ -49,10 +49,14 @@ describe('ThemePreview', () => {
 });
 
 describe('AppearanceSettings', () => {
+  /** Theme cards carry no aria-label (WCAG 2.5.3: the visible name IS the accessible
+   *  name), so match the card whose name starts with the theme's title. */
+  const card = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&')}`) });
+
   it('lists every theme with an accessible name, AMOLED included', () => {
     render(<AppearanceSettings />);
     for (const t of THEMES) {
-      expect(screen.getByLabelText(`${t.name} theme`), t.name).toBeTruthy();
+      expect(card(t.name), t.name).toBeTruthy();
     }
     expect(THEMES).toHaveLength(9);
     expect(THEMES.some((t) => t.id === 'amoled')).toBe(true);
@@ -61,21 +65,21 @@ describe('AppearanceSettings', () => {
   it('marks the current light/dark picks as selected', () => {
     render(<AppearanceSettings />);
     // Defaults: light=paper, dark=graphite; system resolves to light in jsdom.
-    expect(screen.getByLabelText('Paper theme')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByLabelText('Graphite theme')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByLabelText('AMOLED Black theme')).toHaveAttribute('aria-pressed', 'false');
+    expect(card('Paper')).toHaveAttribute('aria-pressed', 'true');
+    expect(card('Graphite')).toHaveAttribute('aria-pressed', 'true');
+    expect(card('AMOLED Black')).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('switches the dark theme when a dark card is picked', async () => {
     const user = userEvent.setup();
     render(<AppearanceSettings />);
-    await user.click(screen.getByLabelText('AMOLED Black theme'));
+    await user.click(card('AMOLED Black'));
     expect(document.documentElement.getAttribute('data-theme')).toBe('amoled');
     expect(document.documentElement.getAttribute('data-mode')).toBe('dark');
     const saved = JSON.parse(localStorage.getItem('lumen-theme') ?? '{}');
     expect(saved.dark).toBe('amoled');
-    expect(screen.getByLabelText('AMOLED Black theme')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByLabelText('Graphite theme')).toHaveAttribute('aria-pressed', 'false');
+    expect(card('AMOLED Black')).toHaveAttribute('aria-pressed', 'true');
+    expect(card('Graphite')).toHaveAttribute('aria-pressed', 'false');
   });
 });
 

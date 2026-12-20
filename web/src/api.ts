@@ -367,6 +367,8 @@ export interface Settings {
   activity: { at: number; ok: boolean; servedBy: string | null; attempts: Attempt[] }[];
   backup?: { dirtySince: string | null; lastBackupAt: string | null; decks: number };
   push?: { publicKey: string | null };
+  /** Settings → Daily goals; null fields follow the automatic exam-driven plan. */
+  goals?: { newPerDay: number | null; practicePerDay: number | null };
 }
 
 export const pct = (x: number | null | undefined) => `${Math.round((x ?? 0) * 100)}%`;

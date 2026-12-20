@@ -189,6 +189,8 @@ export default function SettingsPage() {
         </div>
       </section>
 
+      <DailyGoalsSection goals={s.goals ?? { newPerDay: null, practicePerDay: null }} onSaved={(g) => setS({ ...s, goals: g })} />
+
       <section className="mt-14" id="ai">
         <div className="flex items-center justify-between border-b border-ink pb-2">
           <h2 className="eyebrow">AI providers</h2>
@@ -460,6 +462,69 @@ function AttemptList({ attempts }: { attempts: Attempt[] }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+// ---------------------------------------------------------------- daily goals
+type Goals = { newPerDay: number | null; practicePerDay: number | null };
+
+function DailyGoalsSection({ goals, onSaved }: { goals: Goals; onSaved: (g: Goals) => void }) {
+  const toast = useToast();
+  const [newPerDay, setNewPerDay] = useState(goals.newPerDay == null ? '' : String(goals.newPerDay));
+  const [practicePerDay, setPracticePerDay] = useState(goals.practicePerDay == null ? '' : String(goals.practicePerDay));
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setNewPerDay(goals.newPerDay == null ? '' : String(goals.newPerDay));
+    setPracticePerDay(goals.practicePerDay == null ? '' : String(goals.practicePerDay));
+  }, [goals.newPerDay, goals.practicePerDay]);
+  const num = (v: string): number | null => {
+    if (v.trim() === '') return null;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return null;
+    return Math.min(500, Math.max(0, Math.round(n)));
+  };
+  const save = async () => {
+    setBusy(true);
+    try {
+      const r = await api<{ goals: Goals }>('/goals', { method: 'PUT', body: { goals: { newPerDay: num(newPerDay), practicePerDay: num(practicePerDay) } } });
+      onSaved(r.goals);
+      toast('Daily goals saved', 'ok');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not save your goals.', 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="mt-14" id="goals">
+      <div className="flex items-center justify-between border-b border-ink pb-2">
+        <h2 className="eyebrow">Daily goals</h2>
+        <Button size="sm" variant="primary" loading={busy} onClick={save}>
+          Save
+        </Button>
+      </div>
+      <p className="mt-3 text-[13px] text-faint">
+        Leave a box empty to keep the automatic plan — Lumen ramps new cards toward your exam and leans practice in as the exam approaches. A number here replaces that plan for every deck. Exam day
+        still gets no new cards.
+      </p>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <Field label="New cards per day" hint="0 = don’t introduce any new cards">
+          <input className="input" type="number" min={0} max={500} value={newPerDay} placeholder="Auto" onChange={(e) => setNewPerDay(e.target.value)} aria-label="New cards per day" />
+        </Field>
+        <Field label="Practice questions per day" hint="0 = no practice sessions">
+          <input
+            className="input"
+            type="number"
+            min={0}
+            max={500}
+            value={practicePerDay}
+            placeholder="Auto"
+            onChange={(e) => setPracticePerDay(e.target.value)}
+            aria-label="Practice questions per day"
+          />
+        </Field>
+      </div>
+    </section>
   );
 }
 
