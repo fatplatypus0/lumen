@@ -143,6 +143,36 @@ describe('walkthrough mobile workflow', () => {
   });
 });
 
+describe('keyboard answering', () => {
+  it('accepts letter keys after the recall gate opens the choices', async () => {
+    // Regression: the keydown effect omitted recallDone from its deps, so after
+    // "Show the choices" the listener still saw recallActive=true and swallowed
+    // every key until the next mouse click.
+    mockedApi.mockImplementation(async (url: string, options?: { body?: unknown }) => {
+      if (url === '/decks/1/walk/2' && !options) return { material, pages: [basePage], questions: [question] } as never;
+      if (url === '/materials/2/pages') return { pages: [{ page_no: 1, text: 'The source text is here.' }] } as never;
+      if (url === '/questions/11/submit') return { correct: true, score: 1, answer: true, source: {} } as never;
+      if (url === '/decks/1/walk/2/progress') return { ok: true, page: basePage } as never;
+      throw new Error(`Unexpected ${url}`);
+    });
+    const user = userEvent.setup();
+    const { container } = renderWalk();
+    await screen.findByText('The source text is here.');
+    await user.click(screen.getByRole('button', { name: 'Questions & progress' }));
+    await user.click(screen.getByRole('button', { name: 'Start questions' }));
+    const recallBox = container.querySelector('[data-recall]') as HTMLTextAreaElement;
+    await user.type(recallBox, 'typed recall answer');
+    await user.click(screen.getByRole('button', { name: /Show the choices/ }));
+    const checkBefore = screen.getByRole('button', { name: /Check answer/ }) as HTMLButtonElement;
+    expect(checkBefore.disabled).toBe(true);
+    await user.keyboard('t'); // tf question: T selects True — must work with no mouse click since the gate
+    await waitFor(() => expect((screen.getByRole('button', { name: /Check answer/ }) as HTMLButtonElement).disabled).toBe(false));
+    await user.keyboard('{Enter}'); // check via keyboard too
+    await screen.findByRole('button', { name: /Finish/ });
+    expect(mockedApi.mock.calls.some(([u]) => String(u).endsWith('/questions/11/submit'))).toBe(true);
+  });
+});
+
 describe('alternate practice', () => {
   it('keeps the source closed and finishes without changing page progress', async () => {
     const checked = { ...basePage, state: 'verified', correct: 1, complete: true, explained: 1 };
