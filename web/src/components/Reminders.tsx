@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Bell, BellOff } from 'lucide-react';
 import { api } from '../api';
 import { Button, useToast } from './ui';
+import { t as lt } from '../i18n';
 
 /** Every 30 minutes from 06:00 to 23:30 — the day people actually study. */
 const TIMES: string[] = [];
@@ -60,7 +61,7 @@ export function Reminders({ publicKey }: { publicKey: string | null }) {
       await api('/push/subscribe', { body: { endpoint: s.endpoint, keys: s.toJSON().keys, tz: ZONE, time } });
       localStorage.setItem('lumen-remind-time', time);
       setSub(s);
-      toast('Reminders on — we’ll nudge you when work is waiting.', 'ok');
+      toast(lt('toast.reminders.on.well.nudge.you.when.work.is.waiting'), 'ok');
     } catch (e) {
       toast((e as Error).message, 'err');
     } finally {
@@ -74,7 +75,20 @@ export function Reminders({ publicKey }: { publicKey: string | null }) {
       if (sub) await sub.unsubscribe().catch(() => {});
       await api('/push/unsubscribe', { body: { endpoint: sub?.endpoint } });
       setSub(null);
-      toast('Reminders off.', 'ok');
+      toast(lt('toast.reminders.off'), 'ok');
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const test = async () => {
+    if (!sub) return;
+    setBusy(true);
+    try {
+      await api('/push/test', { body: { endpoint: sub.endpoint } });
+      toast(lt('toast.reminders.test.sent'), 'ok');
     } catch (e) {
       toast((e as Error).message, 'err');
     } finally {
@@ -115,9 +129,14 @@ export function Reminders({ publicKey }: { publicKey: string | null }) {
       )}
       <div className="flex flex-wrap items-center gap-3">
         {on ? (
-          <Button variant="secondary" onClick={() => void disable()} disabled={busy}>
-            <BellOff className="size-3.5" /> Reminders on — turn off
-          </Button>
+          <>
+            <Button variant="secondary" onClick={() => void disable()} disabled={busy}>
+              <BellOff className="size-3.5" /> Reminders on — turn off
+            </Button>
+            <Button variant="ghost" onClick={() => void test()} disabled={busy}>
+              {lt('reminders.send.test')}
+            </Button>
+          </>
         ) : (
           <Button variant="primary" onClick={() => void enable()} disabled={busy}>
             <Bell className="size-3.5" /> Turn on reminders
@@ -125,7 +144,7 @@ export function Reminders({ publicKey }: { publicKey: string | null }) {
         )}
         <label className="flex items-center gap-2 text-[13px] text-ink-2">
           At
-          <select className="input h-9 w-28" aria-label="Reminder time" value={time} onChange={(e) => void changeTime(e.target.value)} disabled={!on}>
+          <select className="input h-9 w-28" aria-label={lt('aria.reminder.time')} value={time} onChange={(e) => void changeTime(e.target.value)} disabled={!on}>
             {TIMES.map((t) => (
               <option key={t} value={t}>
                 {t}

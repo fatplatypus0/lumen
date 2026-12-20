@@ -14,6 +14,7 @@ import { PredictCard } from './WalkthroughPanels';
 import { DoneScreen, FillProgressScreen, ReadScreen, RecapResultScreen, WarmupIntroScreen } from './WalkthroughScreens';
 import { nextWeakPageIndex } from './walkPlanning';
 import { TEXT_SIZES, modeState, pageComplete, pageNeedsQuestions, shuffle, type ClosedKind, type Phase, type WalkData, type WalkPage, type WalkQ, type WalkRunState } from './walkTypes';
+import { t, tn, tf } from '../../i18n';
 
 /**
  * Walkthrough: guided page-by-page reading, with a desktop split view and
@@ -249,7 +250,7 @@ export default function Walkthrough() {
       } catch {
         if (!partialFailedRef.current) {
           partialFailedRef.current = true;
-          toast('Couldn’t save where you stopped. Stay on this page and try Exit again.', 'err');
+          toast(t('toast.couldnt.save.where.you.stopped.stay.on.this.page.and.try.exit.again'), 'err');
         }
         return false;
       }
@@ -337,9 +338,9 @@ export default function Walkthrough() {
     }
     setFillProgress(null);
     await refreshWalk().catch(() => undefined);
-    if (fillCancelRef.current) toast('Stopped — run it again any time to fill the rest.', 'err');
-    else if (made > 0) toast(`Questions made for ${made} page${made === 1 ? '' : 's'}${failed ? ` · ${failed} could not be filled` : ''}`);
-    else toast('No new questions could be made. Try again in a bit.', 'err');
+    if (fillCancelRef.current) toast(t('toast.stopped.run.it.again.any.time.to.fill.the.rest'), 'err');
+    else if (made > 0) toast(tn('toast.made', made) + (failed ? tf('toast.made.failed', { m: failed }) : ''));
+    else toast(t('toast.no.new.questions.could.be.made.try.again.in.a.bit'), 'err');
   }, [deckId, materialId, pages, refreshWalk, toast]);
 
   useEffect(
@@ -392,7 +393,7 @@ export default function Walkthrough() {
         if (d?.pages[0]) setPhase(initialPhase({ ...d.pages[0], state: null, run_state: null, complete: false }));
         return d;
       });
-      toast('Walk reset');
+      toast(t('toast.walk.reset'));
     } catch (e) {
       toast((e as Error).message, 'err');
     } finally {
@@ -436,11 +437,11 @@ export default function Walkthrough() {
     let next = pages.findIndex((pg, i) => i > current && needs(pg));
     if (next < 0) next = pages.findIndex(needs);
     if (next < 0) {
-      toast('Nothing waiting — page checks are current and pages without questions are marked read.');
+      toast(t('toast.nothing.waiting.page.checks.are.current.and.pages.without.questions.are.marked.read'));
       return;
     }
     if (next === current) {
-      toast('This page is the one waiting.');
+      toast(t('toast.this.page.is.the.one.waiting'));
       return;
     }
     goToPage(next);
@@ -450,7 +451,7 @@ export default function Walkthrough() {
     const next = nextWeakPageIndex(pages, current);
     if (next < 0) return;
     if (next === current) {
-      toast('This page is the one to revisit.');
+      toast(t('toast.this.page.is.the.one.to.revisit'));
       return;
     }
     goToPage(next);
@@ -557,7 +558,7 @@ export default function Walkthrough() {
 
   const finishPage = async (r: { correct: number; total: number; wrongIds: number[]; runId?: string }) => {
     if (!r.runId) {
-      toast('This run could not be saved. Please answer the page again.', 'err');
+      toast(t('toast.this.run.could.not.be.saved.please.answer.the.page.again'), 'err');
       return;
     }
     setProgressBusy(true);
@@ -600,12 +601,12 @@ export default function Walkthrough() {
     if (runId && cur) {
       try {
         await postWalkProgress({ action: 'abandon', page: cur.page, runId });
-        toast('That run doesn’t count — you showed the page. Read it again, then answer from memory.');
+        toast(t('toast.that.run.doesnt.count.you.showed.the.page.read.it.again.then.answer.from.memory'));
       } catch (e) {
         toast((e as Error).message, 'err');
       }
     } else {
-      toast('Run ended — read the page, then answer from memory.');
+      toast(t('toast.run.ended.read.the.page.then.answer.from.memory'));
     }
   };
 
@@ -631,7 +632,7 @@ export default function Walkthrough() {
   /** Reporting mid-prove restarts the run on the page's remaining questions (the set changed). */
   const reportWalkQuestion = async (q: WalkQ) => {
     if (!(await retireWalkQuestion(q))) return;
-    toast('Taken out — it won’t appear again.');
+    toast(t('toast.taken.out.it.wont.appear.again'));
     const pageNo = cur?.page ?? q.source_page ?? 1;
     runnerVoidRef.current = true;
     activeRunRef.current = null;
@@ -644,7 +645,7 @@ export default function Walkthrough() {
 
   const reportPredictQuestion = async (q: WalkQ) => {
     if (!(await retireWalkQuestion(q))) return;
-    toast('Taken out — it won’t appear again.');
+    toast(t('toast.taken.out.it.wont.appear.again'));
     const pageNo = cur?.page ?? q.source_page ?? 1;
     await maybeReplaceQuestion(pageNo);
     const w = await refreshWalk().catch(() => null);
@@ -711,7 +712,7 @@ export default function Walkthrough() {
         <QuizRunner
           recallFirst
           deckId={deckId}
-          title="Alternate practice"
+          title={t('title.alternate.practice')}
           questions={alternatives}
           runContext="walk-extra"
           afterSubmit={() => void reload()}
@@ -725,7 +726,9 @@ export default function Walkthrough() {
     if (fillProgress) return <FillProgressScreen progress={fillProgress} onStop={() => (fillCancelRef.current = true)} />;
     if (warmup === 'intro') return <WarmupIntroScreen onStart={() => setWarmup('run')} onSkip={() => setWarmup('done')} />;
     if (warmup === 'run')
-      return <QuizRunner recallFirst deckId={deckId} title="Warm-up" questions={warmupPool} afterSubmit={() => void reload()} onDone={() => setWarmup('done')} onExit={() => setWarmup('done')} />;
+      return (
+        <QuizRunner recallFirst deckId={deckId} title={t('title.warm.up')} questions={warmupPool} afterSubmit={() => void reload()} onDone={() => setWarmup('done')} onExit={() => setWarmup('done')} />
+      );
     if (recap === 'run')
       return (
         <QuizRunner
@@ -733,7 +736,7 @@ export default function Walkthrough() {
           recallFirst
           runContext={synthRunId ? `walk-synth:${materialId}:${synthRunId}` : undefined}
           deckId={deckId}
-          title="Synthesis"
+          title={t('title.synthesis')}
           questions={synthQuestions}
           afterSubmit={() => void reload()}
           onDone={async (r) => {
@@ -775,7 +778,7 @@ export default function Walkthrough() {
             setRemediation((prev) => (prev ? { ...prev, questionIds: prev.questionIds.filter((id) => !remed.ids.includes(id)) } : prev));
             setRemed(null);
             setPhase('done');
-            toast('Missed questions retried — that page is closed out.');
+            toast(t('toast.missed.questions.retried.that.page.is.closed.out'));
           }}
           onExit={() => {
             setRemed(null);
@@ -907,8 +910,8 @@ export default function Walkthrough() {
         <button
           type="button"
           onClick={toggleChrome}
-          aria-label="Show controls (H)"
-          title="Show controls (H)"
+          aria-label={t('aria.show.controls.h')}
+          title={t('title.show.controls.h')}
           className="absolute left-3 top-2 z-20 flex items-center gap-1 rounded-full bg-surface/85 py-1 pl-2 pr-3 text-[11.5px] font-medium text-muted opacity-100 shadow-md md:opacity-0 ring-1 ring-line backdrop-blur transition-opacity duration-200 hover:opacity-100 focus-visible:opacity-100"
         >
           <ChevronsDown className="size-3.5" strokeWidth={2} aria-hidden /> Controls
@@ -927,7 +930,7 @@ export default function Walkthrough() {
         onWeak={goToWeakPage}
         onResetWalk={() => void resetWalk()}
       />
-      <div className="flex shrink-0 border-b border-line bg-surface px-4 md:hidden" role="group" aria-label="Walkthrough view">
+      <div className="flex shrink-0 border-b border-line bg-surface px-4 md:hidden" role="group" aria-label={t('aria.walkthrough.view')}>
         <button
           type="button"
           aria-pressed={mobilePane === 'page'}
@@ -983,7 +986,7 @@ export default function Walkthrough() {
           {/* right: the work */}
           <aside
             className={`min-h-0 flex-1 overflow-y-auto bg-surface/40 px-4 py-5 md:block md:border-l md:border-line md:px-5 xl:px-8 ${mobilePane === 'work' ? 'block' : 'hidden'}`}
-            aria-label="Questions"
+            aria-label={t('aria.questions')}
           >
             {pages.length === 0 ? (
               <p className="text-[14px] leading-relaxed text-muted">This source has no pages to walk yet. Once it finishes processing, its pages and questions will appear here.</p>

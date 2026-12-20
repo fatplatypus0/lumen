@@ -1,3 +1,4 @@
+import { getLocale, t, tf } from './i18n';
 /** What the server told us at startup: sign-in state and where files go (see /api/session). */
 export interface Session {
   authRequired: boolean;
@@ -14,17 +15,15 @@ export const setSession = (s: Session) => (session = s);
 /** Ask the app to show the sign-in screen (e.g. the session cookie expired). */
 const needSignIn = () => window.dispatchEvent(new Event('lumen-auth'));
 
-export const SERVER_DOWN = 'Can’t reach the Lumen server. It may be restarting. Wait a few seconds, then try again (reload the page if it keeps happening).';
-
 /** Turn a failed response into a message a person can act on (proxy pages are HTML, not our JSON errors). */
 function errorFor(status: number, data: unknown): string {
   const own = (data as { error?: string } | null)?.error;
   if ((data as { code?: string } | null)?.code === 'AUTH') needSignIn();
   if (own) return own;
-  if (status === 0 || status === 502 || status === 503 || status === 504) return SERVER_DOWN;
-  if (status === 403 || status === 401) return 'The preview link has expired. Reload the page and try again.';
-  if (status === 413) return 'That file is too large to upload here. Try cutting it to the pages you need first (Katana).';
-  return `Request failed (${status})`;
+  if (status === 0 || status === 502 || status === 503 || status === 504) return t('error.server.unreachable');
+  if (status === 403 || status === 401) return t('error.preview.expired');
+  if (status === 413) return t('error.upload.too.large');
+  return tf('error.request.failed', { status });
 }
 const parse = (text: string): unknown => {
   try {
@@ -46,7 +45,7 @@ async function prepareForm(form: FormData, onProgress?: (fraction: number) => vo
   if (!access) {
     const r = await fetch('/api/blob/access');
     const j = (await r.json().catch(() => ({}))) as { access?: 'public' | 'private'; error?: string };
-    if (!r.ok || !j.access) throw new Error(j.error || 'File storage isn’t working right now.');
+    if (!r.ok || !j.access) throw new Error(j.error || t('error.file.storage'));
     access = session.blobAccess = j.access;
   }
   const total = files.reduce((n, f) => n + f.size, 0) || 1;
@@ -83,17 +82,17 @@ async function prepareForm(form: FormData, onProgress?: (fraction: number) => vo
 }
 
 export async function api<T = unknown>(path: string, opts: { method?: string; body?: unknown; form?: FormData } = {}): Promise<T> {
-  const init: RequestInit = { method: opts.method ?? (opts.body || opts.form ? 'POST' : 'GET') };
+  const init: RequestInit = { method: opts.method ?? (opts.body || opts.form ? 'POST' : 'GET'), headers: { 'x-lumen-lang': getLocale() } };
   if (opts.form) init.body = await prepareForm(opts.form);
   else if (opts.body !== undefined) {
     init.body = JSON.stringify(opts.body);
-    init.headers = { 'Content-Type': 'application/json' };
+    init.headers = { ...init.headers, 'Content-Type': 'application/json' };
   }
   let res: globalThis.Response;
   try {
     res = await fetch(`/api${path}`, init);
   } catch {
-    throw new Error(SERVER_DOWN);
+    throw new Error(t('error.server.unreachable'));
   }
   const data = parse(await res.text().catch(() => ''));
   if (!res.ok) throw new Error(errorFor(res.status, data));
@@ -114,8 +113,8 @@ export async function upload<T = unknown>(path: string, formIn: FormData, onProg
       if (xhr.status >= 200 && xhr.status < 300) resolve(data as T);
       else reject(new Error(errorFor(xhr.status, data)));
     };
-    xhr.onerror = () => reject(new Error(SERVER_DOWN));
-    xhr.ontimeout = () => reject(new Error(SERVER_DOWN));
+    xhr.onerror = () => reject(new Error(t('error.server.unreachable')));
+    xhr.ontimeout = () => reject(new Error(t('error.server.unreachable')));
     xhr.send(form);
   });
 }

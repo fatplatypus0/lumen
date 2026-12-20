@@ -7,3 +7,4 @@ data
 *.lumen
 playwright-report
 test-results
+coverage

@@ -1,4 +1,4 @@
-import { useLocale } from '../../i18n';
+import { useLocale, tn, tf } from '../../i18n';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { FilePlus2, MoreHorizontal } from 'lucide-react';
@@ -29,7 +29,7 @@ export function pageInfo(m: Material) {
 }
 
 export default function Sources() {
-  const { fmtNumber } = useLocale();
+  const { t, fmtNumber } = useLocale();
   const { deck, reload } = useDeck();
   const toast = useToast();
   const [adding, setAdding] = useState(false);
@@ -52,7 +52,7 @@ export default function Sources() {
       uploads.clear();
       setText('');
       setAdding(false);
-      toast('Added — processing now');
+      toast(t('toast.added.processing.now'));
       void reload();
     } catch (e) {
       toast((e as Error).message, 'err');
@@ -70,7 +70,7 @@ export default function Sources() {
       form.append('file', f);
       const r = await api<{ imported: number; skipped: number }>(`/decks/${id}/import-anki`, { form });
       setAdding(false);
-      toast(`Imported ${r.imported} card${r.imported === 1 ? '' : 's'}${r.skipped ? ` · skipped ${r.skipped}` : ''}`);
+      toast(tn('toast.imported', r.imported) + (r.skipped ? tf('toast.imported.skipped', { m: r.skipped }) : ''));
       void reload();
     } catch (e) {
       toast((e as Error).message, 'err');
@@ -87,7 +87,7 @@ export default function Sources() {
       const r = await api<{ name: string; chars: number }>(`/decks/${id}/import-link`, { body: { url } });
       setLink('');
       setAdding(false);
-      toast(`Importing “${r.name}” — ${fmtNumber(r.chars)} characters`);
+      toast(tf('toast.importing', { name: r.name, chars: fmtNumber(r.chars) }));
       void reload();
     } catch (e) {
       toast((e as Error).message, 'err');
@@ -207,7 +207,7 @@ export default function Sources() {
         {deck.materials.length === 0 && (
           <Empty
             icon={<FilePlus2 />}
-            title="Everything starts with a source"
+            title={t('title.everything.starts.with.a.source')}
             action={
               <Button variant="primary" onClick={() => setAdding(true)}>
                 Add sources
@@ -221,12 +221,12 @@ export default function Sources() {
         {roots.map((m) => [row(m, false), ...kids(m.id).map((c) => row(c, true))])}
       </div>
 
-      <Modal open={adding} onClose={() => setAdding(false)} title="Add sources">
+      <Modal open={adding} onClose={() => setAdding(false)} title={t('title.add.sources')}>
         <div className="space-y-5 p-5">
           <UploadList uploads={uploads} compact />
           <details className="group">
             <summary className="cursor-pointer list-none text-[13px] font-medium text-muted hover:text-ink">+ Paste text</summary>
-            <textarea className="input mt-2 min-h-32 font-serif text-[15px]" value={text} onChange={(e) => setText(e.target.value)} placeholder="At least 200 characters" />
+            <textarea className="input mt-2 min-h-32 font-serif text-[15px]" value={text} onChange={(e) => setText(e.target.value)} placeholder={t('ph.at.least.200.characters')} />
           </details>
           <div className="border-t border-line pt-4">
             <p className="eyebrow mb-2">From a link</p>

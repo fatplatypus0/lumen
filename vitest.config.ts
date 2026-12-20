@@ -12,5 +12,24 @@ export default defineConfig({
     pool: 'forks',
     isolate: true,
     testTimeout: 30_000,
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'html', 'lcov'],
+      reportsDirectory: 'coverage',
+      include: ['server/**/*.ts', 'web/src/**/*.{ts,tsx}'],
+      exclude: [
+        'server/__tests__/**',
+        'server/index.ts', // process wiring: listeners, timers, listen() — exercised by e2e
+        'web/src/main.tsx', // route tree + service worker registration boot
+        'web/src/vite-env.d.ts',
+      ],
+      // Thresholds ratchet the measured baseline (443 tests): any run below them fails CI.
+      thresholds: {
+        lines: 45,
+        statements: 43,
+        functions: 36,
+        branches: 34,
+      },
+    },
   },
 });

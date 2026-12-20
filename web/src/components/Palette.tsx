@@ -11,6 +11,7 @@ import { Search } from 'lucide-react';
 import { api, type DeckSummary } from '../api';
 import { paths } from '../paths';
 import { Modal } from './ui';
+import { t as lt } from '../i18n';
 
 type Item = { key: string; label: string; hint: string; to: string; snippet?: string };
 
@@ -161,7 +162,7 @@ export function CommandPalette() {
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Command palette"
+        aria-label={lt('aria.command.palette')}
         onMouseDown={(e) => e.stopPropagation()}
         className="rise mx-auto flex max-h-[60vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-lg"
       >
@@ -186,8 +187,8 @@ export function CommandPalette() {
               }
               if (e.key === 'Enter') go(items[sel]);
             }}
-            placeholder="Search your pages, cards, questions — or jump anywhere…"
-            aria-label="Search decks and actions"
+            placeholder={lt('ph.search.your.pages.cards.questions.or.jump.anywhere')}
+            aria-label={lt('aria.search.decks.and.actions')}
             role="combobox"
             aria-expanded={true}
             aria-controls="palette-list"
@@ -197,7 +198,7 @@ export function CommandPalette() {
           />
           <span className="kbd shrink-0">esc</span>
         </div>
-        <div ref={listRef} id="palette-list" role="listbox" aria-label="Results" className="min-h-0 flex-1 overflow-auto p-1.5">
+        <div ref={listRef} id="palette-list" role="listbox" aria-label={lt('aria.results')} className="min-h-0 flex-1 overflow-auto p-1.5">
           {items.length === 0 ? (
             <p className="px-3 py-6 text-center text-[13px] text-muted">Nothing matches “{query}”.</p>
           ) : (
@@ -272,7 +273,7 @@ export function ShortcutHelp() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   return (
-    <Modal open={open} onClose={() => setOpen(false)} title="Keyboard shortcuts">
+    <Modal open={open} onClose={() => setOpen(false)} title={lt('title.keyboard.shortcuts')}>
       <div className="grid gap-6 p-5 sm:grid-cols-2">
         {SHORTCUTS.map(([section, keys]) => (
           <section key={section}>

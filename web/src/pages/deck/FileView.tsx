@@ -9,6 +9,7 @@ import { PdfCutter } from '../../components/PdfCutter';
 import { usePdf } from '../../pdf';
 import { useDeck } from './DeckLayout';
 import { StatusText, pageInfo } from './Sources';
+import { t } from '../../i18n';
 
 export default function FileView() {
   const { materialId } = useParams();
@@ -52,7 +53,7 @@ export default function FileView() {
   return (
     <div className="flex h-full min-h-[560px] flex-col">
       <div className="no-print flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-surface px-5 py-2.5">
-        <Link to={paths.sources(id)} className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink" aria-label="Back to sources">
+        <Link to={paths.sources(id)} className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink" aria-label={t('aria.back.to.sources')}>
           <ArrowLeft className="size-4" />
         </Link>
         <div className="min-w-0 flex-1">
@@ -95,7 +96,7 @@ export default function FileView() {
                 if (!f) return;
                 try {
                   await restoreOriginalFile(material.id, f);
-                  toast('Original file restored');
+                  toast(t('toast.original.file.restored'));
                   location.reload();
                 } catch (e) {
                   toast((e as Error).message, 'err');
@@ -133,7 +134,7 @@ export default function FileView() {
               Original
             </Link>
           )}
-          <button onClick={() => nav(paths.file(id, material.id), { replace: true })} className="rounded p-0.5 hover:bg-mark" aria-label="Dismiss">
+          <button onClick={() => nav(paths.file(id, material.id), { replace: true })} className="rounded p-0.5 hover:bg-mark" aria-label={t('aria.dismiss.2')}>
             <X className="size-3.5" />
           </button>
         </div>
@@ -149,7 +150,7 @@ export default function FileView() {
             pageLabel={pageLabel}
             onDone={async (newId) => {
               await reload();
-              toast('Cut complete');
+              toast(t('toast.cut.complete'));
               nav(paths.file(id, newId, { fresh: true }));
             }}
           />
@@ -189,7 +190,7 @@ function CutMode({ url, material, pageLabel, onDone }: { url: string; material: 
     >
       <label className="block">
         <span className="mb-1.5 block text-[12px] text-muted">Name of the new file</span>
-        <input className="input" placeholder="Automatic" value={name} onChange={(e) => setName(e.target.value)} />
+        <input className="input" placeholder={t('ph.automatic')} value={name} onChange={(e) => setName(e.target.value)} />
       </label>
       <Toggle checked={study} onChange={setStudy} label="Write questions and flashcards from these pages" />
       <p className="text-[12px] leading-relaxed text-muted">The original stays untouched. The cut opens as its own file.</p>

@@ -4,6 +4,7 @@ import { api, type SavantView } from '../../../api';
 import { Button, useToast, ask as confirmDialog } from '../../../components/ui';
 import { LOOP } from '../Savant';
 import { OfflineNote, type Ctx } from './shared';
+import { t as lt } from '../../../i18n';
 
 export function OutlineReview({ view, ctx }: { view: SavantView; ctx: Ctx }) {
   const toast = useToast();
@@ -47,7 +48,7 @@ export function OutlineReview({ view, ctx }: { view: SavantView; ctx: Ctx }) {
               {i < topics.length - 1 && (
                 <button
                   className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink"
-                  title="Merge with the next subtopic"
+                  title={lt('title.merge.with.the.next.subtopic')}
                   onClick={() => void call(`/savant/topics/${t.id}/merge`, { body: {} })}
                 >
                   <Merge className="size-4" />
@@ -56,7 +57,7 @@ export function OutlineReview({ view, ctx }: { view: SavantView; ctx: Ctx }) {
               {topics.length > 1 && (
                 <button
                   className="rounded-md p-1.5 text-muted hover:bg-bad-bg hover:text-bad"
-                  title="Remove (skip this content)"
+                  title={lt('title.remove.skip.this.content')}
                   onClick={async () => {
                     if (await confirmDialog(`Remove “${t.title}”?`, { body: 'Its pages won’t be taught or tested.', ok: 'Remove', danger: true }))
                       void call(`/savant/topics/${t.id}`, { method: 'DELETE' });

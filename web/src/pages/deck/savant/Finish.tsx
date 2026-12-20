@@ -8,6 +8,7 @@ import { relTime } from '../Savant';
 import { RecallReport } from './RecallStep';
 import { Kbd, REVIEWING, cleanTitle, type Ctx, type StepOf } from './shared';
 import { useCountUp } from '../../../motion';
+import { t as lt } from '../../../i18n';
 
 export function Mastered({ step, ctx }: { step: StepOf<'mastered'>; ctx: Ctx }) {
   const t = ctx.topics.find((x) => x.id === step.topicId);
@@ -232,7 +233,7 @@ function TeachBack({ step, view, ctx }: { step: StepOf<'done'>; view: SavantView
       </p>
       <textarea
         className={`input mt-4 font-serif text-[16px] leading-relaxed ${mode === 'write' ? 'min-h-44' : 'min-h-24 opacity-80'}`}
-        placeholder="Start with the big idea, then work through each subtopic…"
+        placeholder={lt('ph.start.with.the.big.idea.then.work.through.each.subtopic')}
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {

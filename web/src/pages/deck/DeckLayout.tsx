@@ -5,6 +5,7 @@ import { api, isBusy, type DeckDetail } from '../../api';
 import { paths } from '../../paths';
 import { Indeterminate, Loading, Menu, Skeleton, btn, useToast, ask } from '../../components/ui';
 import { useTitle } from '../../title';
+import { t } from '../../i18n';
 
 const SECTIONS: Record<string, string> = {
   savant: 'Savant',
@@ -114,7 +115,7 @@ export default function DeckLayout() {
                     <h1
                       className="min-w-0 cursor-text truncate font-serif text-[17px] font-[470] leading-tight tracking-[-0.015em]"
                       onDoubleClick={() => setRenaming(true)}
-                      title="Double-click to rename"
+                      title={t('title.double.click.to.rename')}
                     >
                       {deck.title}
                     </h1>
@@ -122,8 +123,8 @@ export default function DeckLayout() {
                       type="button"
                       onClick={() => setRenaming(true)}
                       className="shrink-0 rounded-md p-1.5 text-faint transition hover:bg-sunk hover:text-ink"
-                      aria-label="Rename deck"
-                      title="Rename deck"
+                      aria-label={t('aria.rename.deck')}
+                      title={t('title.rename.deck')}
                     >
                       <Pencil className="size-3.5" strokeWidth={1.75} />
                     </button>
@@ -135,7 +136,7 @@ export default function DeckLayout() {
               </Link>
               <Menu
                 trigger={
-                  <button className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink" aria-label="Deck options">
+                  <button className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink" aria-label={t('aria.deck.options')}>
                     <MoreHorizontal className="size-4" />
                   </button>
                 }
@@ -154,7 +155,7 @@ export default function DeckLayout() {
                       )
                         return;
                       await api(`/decks/${id}`, { method: 'DELETE' });
-                      toast('Deck deleted');
+                      toast(t('toast.deck.deleted'));
                       nav(paths.library());
                     },
                   },

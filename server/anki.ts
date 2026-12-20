@@ -162,7 +162,7 @@ export function buildApkg(deckId: number): { fileName: string; bytes: Buffer } {
         insCard.run(cid, nid, did, nowSec, 0, 0, ++newPos, 0, 0, 0, '');
       } else {
         // Learned card: a review card due on the right day, interval from FSRS stability.
-        const dueDay = Math.max(0, Math.round((Date.parse(c.due) - crt * 1000) / DAY_MS));
+        const dueDay = Math.max(0, Math.floor((Date.parse(c.due) - crt * 1000) / DAY_MS)); // floor: the anki day-ordinal (4am boundary); round would drift +1 day after 16:00
         const ivl = Math.max(1, Math.round(c.stability || 1));
         insCard.run(cid, nid, did, nowSec, 2, 2, dueDay, ivl, 2500, Math.max(1, c.reps), '');
       }

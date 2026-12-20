@@ -9,7 +9,7 @@ import { UploadList, appendUploads, useUploads } from '../components/UploadList'
 import { useTitle } from '../title';
 
 export default function NewDeck() {
-  const { fmtNumber } = useLocale();
+  const { t, fmtNumber } = useLocale();
   useTitle('New deck');
   const nav = useNavigate();
   const uploads = useUploads();
@@ -57,7 +57,7 @@ export default function NewDeck() {
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         maxLength={120}
-        aria-label="Deck name"
+        aria-label={t('aria.deck.name')}
         autoFocus
       />
       <p className="mt-2 text-[14px] text-muted">One deck per course or exam. You can add more sources later.</p>
@@ -83,7 +83,13 @@ export default function NewDeck() {
                 {fmtNumber(textLen)} characters{textLen && textLen < 200 ? ' (need 200+)' : ''}
               </span>
             </div>
-            <textarea className="input min-h-44 font-serif text-[15px]" placeholder="Paste lecture notes, an article, or a chapter…" value={text} onChange={(e) => setText(e.target.value)} autoFocus />
+            <textarea
+              className="input min-h-44 font-serif text-[15px]"
+              placeholder={t('ph.paste.lecture.notes.an.article.or.a.chapter')}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              autoFocus
+            />
           </>
         )}
       </section>

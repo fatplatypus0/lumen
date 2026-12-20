@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { ArrowDown, ArrowUp, Check, Plus, Trash2, X } from 'lucide-react';
 import { api, session, type Attempt, type ProviderView, type Settings } from '../api';
 import { Button, Loading, Segmented, Toggle, useToast } from '../components/ui';
-import { LOCALES, useLocale } from '../i18n';
+import { tf, LOCALES, useLocale } from '../i18n';
 import { AppearanceSettings } from '../components/ThemePicker';
 import { Reminders } from '../components/Reminders';
 import { DownloadBackup, RestoreBackup, backupAgo } from '../components/Backup';
@@ -146,7 +146,7 @@ export default function SettingsPage() {
   return (
     <div className="mx-auto max-w-3xl px-5 pb-24 pt-10 md:px-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="title">Settings</h1>
+        <h1 className="title">{t('settings.title')}</h1>
         <Button variant="ghost" size="sm" onClick={() => window.dispatchEvent(new CustomEvent('lumen:tour-start'))} data-tour-replay>
           Replay the tour
         </Button>
@@ -160,20 +160,19 @@ export default function SettingsPage() {
           </div>
           <div className="pt-6">
             <p className="max-w-xl text-[14px] leading-relaxed text-ink-2">
-              Lumen can run in a preview that resets without warning. Download a backup after you add decks or study. It’s one <span className="font-mono text-[12.5px]">.lumen</span> file with every
-              deck, PDF, your progress and settings (including API keys, so keep it private). After a reset, restore it and everything is back.
+              {t('settings.backup.intro1')} <span className="font-mono text-[12.5px]">.lumen</span> {t('settings.backup.intro2')}
             </p>
-            {s.backup?.dirtySince && <p className="mt-3 text-[13px] font-medium text-bad">You have changes since {backupAgo(s.backup.dirtySince)} that aren’t in a backup yet.</p>}
+            {s.backup?.dirtySince && <p className="mt-3 text-[13px] font-medium text-bad">{tf('settings.dirty.line', { ago: backupAgo(s.backup.dirtySince) })}</p>}
             <div className="mt-5 flex flex-wrap gap-2">
-              <DownloadBackup variant="primary" />
-              <RestoreBackup variant="secondary" />
+              <DownloadBackup variant="primary" label={t('backup.download')} />
+              <RestoreBackup variant="secondary" label={t('backup.restore')} />
             </div>
             {s.backup?.autoBackup && (
               <p className="mt-3 text-[12px] text-faint" data-testid="auto-backup-status">
                 Automatic backups: on — newest {s.backup.autoBackup.keep} kept in <span className="font-mono">{s.backup.autoBackup.dir}</span> (last: {backupAgo(s.backup.autoBackup.lastAt)}).
               </p>
             )}
-            <p className="mt-3 text-[12px] text-faint">If the download doesn’t start, open Lumen in its own browser tab and try again.</p>
+            <p className="mt-3 text-[12px] text-faint">{t('settings.download.help')}</p>
           </div>
         </section>
       )}
@@ -183,7 +182,7 @@ export default function SettingsPage() {
           <h2 className="eyebrow">{t('settings.language')}</h2>
         </div>
         <div className="flex max-w-xl flex-wrap items-center justify-between gap-4 pt-6">
-          <p className="text-[13.5px] text-muted">Interface text, dates and numbers follow this language.</p>
+          <p className="text-[13.5px] text-muted">{t('settings.language.help')}</p>
           <Segmented value={locale} onChange={setLocale} options={LOCALES.map((l) => ({ value: l.id, label: l.label }))} label={t('settings.language')} />
         </div>
       </section>
@@ -199,7 +198,7 @@ export default function SettingsPage() {
 
       <section className="mt-14" id="reminders">
         <div className="border-b border-ink pb-2">
-          <h2 className="eyebrow">Reminders</h2>
+          <h2 className="eyebrow">{t('settings.reminders')}</h2>
         </div>
         <div className="pt-6">
           <Reminders publicKey={s.push?.publicKey ?? null} />
@@ -210,7 +209,7 @@ export default function SettingsPage() {
 
       <section className="mt-14" id="ai">
         <div className="flex items-center justify-between border-b border-ink pb-2">
-          <h2 className="eyebrow">AI providers</h2>
+          <h2 className="eyebrow">{t('settings.ai.providers')}</h2>
           <span className="flex items-center gap-1.5 text-[12px] text-muted">
             <span className={`size-1.5 rounded-full ${s.ai ? 'bg-good' : 'bg-faint'}`} />
             {s.ai ? `AI · ${s.llm_model}` : 'Offline'}
@@ -218,9 +217,9 @@ export default function SettingsPage() {
         </div>
 
         <p className="max-w-2xl py-5 text-[13.5px] leading-relaxed text-ink-2">
-          Add up to {max} OpenAI-compatible providers. Lumen tries them <b>in order</b>: if one fails — rate limit, outage, timeout or a bad key — the next one answers automatically, and a provider
-          that keeps failing is moved to the back of the line for a minute.
-          {!s.ai && ' With no provider, Lumen still works — it writes questions itself.'}
+          {tf('settings.ai.intro1', { max })} <b>{t('settings.in.order')}</b>
+          {t('settings.ai.intro2')}
+          {!s.ai && t('settings.ai.noprovider')}
         </p>
 
         {s.env_provider && drafts.length === 0 && (
@@ -369,7 +368,7 @@ export default function SettingsPage() {
             Test all providers
           </Button>
           <div className="flex items-center gap-3">
-            {dirty && <span className="text-[12px] text-muted">Unsaved changes</span>}
+            {dirty && <span className="text-[12px] text-muted">{t('settings.unsaved')}</span>}
             {dirty && (
               <Button variant="ghost" onClick={() => adopt(s)}>
                 Discard
@@ -392,8 +391,8 @@ export default function SettingsPage() {
         {s.activity.length > 0 && (
           <div className="mt-10">
             <div className="mb-2 flex items-baseline justify-between">
-              <h3 className="text-[13.5px] font-medium">Recent requests</h3>
-              <span className="text-[12px] text-muted">This session</span>
+              <h3 className="text-[13.5px] font-medium">{t('settings.recent.requests')}</h3>
+              <span className="text-[12px] text-muted">{t('settings.this.session')}</span>
             </div>
             <div className="border-t border-line">
               {s.activity.slice(0, 8).map((a, i) => {
@@ -423,12 +422,10 @@ export default function SettingsPage() {
       {session.authRequired && (
         <section className="mt-14" id="account">
           <div className="border-b border-ink pb-2">
-            <h2 className="eyebrow">Account</h2>
+            <h2 className="eyebrow">{t('settings.account')}</h2>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 pt-6">
-            <p className="max-w-md text-[14px] leading-relaxed text-ink-2">
-              Signed in on this device. To change the password, update it in your hosting settings (see RENDER.md) — you’ll be signed out everywhere.
-            </p>
+            <p className="max-w-md text-[14px] leading-relaxed text-ink-2">{t('settings.account.body')}</p>
             <Button
               onClick={async () => {
                 await fetch('/api/logout', { method: 'POST' }).catch(() => {});
@@ -447,8 +444,9 @@ export default function SettingsPage() {
 const shortErr = (e?: string) => (e ?? '').replace(/:.*$/, '');
 
 function HealthPill({ d, h }: { d: Draft; h?: ProviderView['health'] }) {
-  if (!d.enabled) return <span className="hidden text-[12px] text-faint sm:inline">Off</span>;
-  if (!d.id || !h) return <span className="hidden text-[12px] text-faint sm:inline">Not saved</span>;
+  const { t } = useLocale();
+  if (!d.enabled) return <span className="hidden text-[12px] text-faint sm:inline">{t('settings.off')}</span>;
+  if (!d.id || !h) return <span className="hidden text-[12px] text-faint sm:inline">{t('settings.not.saved')}</span>;
   const recentFail = h.lastErrorAt && (!h.lastOkAt || h.lastErrorAt > h.lastOkAt);
   const [dot, text] = h.cooling
     ? ['bg-mark-strong', 'Taking a break']
@@ -486,6 +484,7 @@ function AttemptList({ attempts }: { attempts: Attempt[] }) {
 type Goals = { newPerDay: number | null; practicePerDay: number | null };
 
 function DailyGoalsSection({ goals, onSaved }: { goals: Goals; onSaved: (g: Goals) => void }) {
+  const { t } = useLocale();
   const toast = useToast();
   const [newPerDay, setNewPerDay] = useState(goals.newPerDay == null ? '' : String(goals.newPerDay));
   const [practicePerDay, setPracticePerDay] = useState(goals.practicePerDay == null ? '' : String(goals.practicePerDay));
@@ -505,7 +504,7 @@ function DailyGoalsSection({ goals, onSaved }: { goals: Goals; onSaved: (g: Goal
     try {
       const r = await api<{ goals: Goals }>('/goals', { method: 'PUT', body: { goals: { newPerDay: num(newPerDay), practicePerDay: num(practicePerDay) } } });
       onSaved(r.goals);
-      toast('Daily goals saved', 'ok');
+      toast(t('toast.daily.goals.saved'), 'ok');
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Could not save your goals.', 'err');
     } finally {
@@ -515,18 +514,15 @@ function DailyGoalsSection({ goals, onSaved }: { goals: Goals; onSaved: (g: Goal
   return (
     <section className="mt-14" id="goals">
       <div className="flex items-center justify-between border-b border-ink pb-2">
-        <h2 className="eyebrow">Daily goals</h2>
+        <h2 className="eyebrow">{t('settings.daily.goals')}</h2>
         <Button size="sm" variant="primary" loading={busy} onClick={save}>
           Save
         </Button>
       </div>
-      <p className="mt-3 text-[13px] text-faint">
-        Leave a box empty to keep the automatic plan — Lumen ramps new cards toward your exam and leans practice in as the exam approaches. A number here replaces that plan for every deck. Exam day
-        still gets no new cards.
-      </p>
+      <p className="mt-3 text-[13px] text-faint">{t('settings.goals.help')}</p>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <Field label="New cards per day" hint="0 = don’t introduce any new cards">
-          <input className="input" type="number" min={0} max={500} value={newPerDay} placeholder="Auto" onChange={(e) => setNewPerDay(e.target.value)} aria-label="New cards per day" />
+          <input className="input" type="number" min={0} max={500} value={newPerDay} placeholder="Auto" onChange={(e) => setNewPerDay(e.target.value)} aria-label={t('aria.new.cards.per.day')} />
         </Field>
         <Field label="Practice questions per day" hint="0 = no practice sessions">
           <input
@@ -537,7 +533,7 @@ function DailyGoalsSection({ goals, onSaved }: { goals: Goals; onSaved: (g: Goal
             value={practicePerDay}
             placeholder="Auto"
             onChange={(e) => setPracticePerDay(e.target.value)}
-            aria-label="Practice questions per day"
+            aria-label={t('aria.practice.questions.per.day')}
           />
         </Field>
       </div>

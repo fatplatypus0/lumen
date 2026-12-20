@@ -6,30 +6,47 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { ON_VERCEL, PASSWORD } from './env.ts';
+import { pick } from './i18n.ts';
 import { db } from './db.ts';
 
 const COOKIE = 'lumen_session';
 const MAX_AGE_S = 180 * 24 * 3600; // stay signed in for ~6 months
-const key = crypto.createHash('sha256').update(`lumen-session:${PASSWORD}`).digest();
 
 export const authRequired = !!PASSWORD;
 /** Deployed publicly without a password: lock everything rather than expose it. */
 export const authMissing = ON_VERCEL && !PASSWORD;
 
-const sign = (iat: string) => crypto.createHmac('sha256', key).update(iat).digest('base64url');
-const makeToken = () => {
-  const iat = String(Math.floor(Date.now() / 1000));
-  return `${iat}.${sign(iat)}`;
-};
-function validToken(token: string | undefined) {
-  if (!token) return false;
-  const [iat, mac] = token.split('.');
-  if (!iat || !mac) return false;
-  const expect = Buffer.from(sign(iat));
-  const got = Buffer.from(mac);
-  if (expect.length !== got.length || !crypto.timingSafeEqual(expect, got)) return false;
-  const age = Date.now() / 1000 - Number(iat);
-  return age >= 0 && age < MAX_AGE_S;
+// Server-side sessions: the cookie only carries "<id>.<token>"; the database holds the
+// token's hash. Logout deletes the row (the stolen twin of a cleared cookie dies with it),
+// expiry is enforced on lookup, and because every row records the password that issued it,
+// changing LUMEN_PASSWORD invalidates every outstanding session at once.
+const sessionEpoch = () => crypto.createHash('sha256').update(`lumen-session:${PASSWORD}`).digest('hex').slice(0, 24);
+const hashToken = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
+
+function createSession(): string {
+  const id = crypto.randomBytes(16).toString('hex');
+  const token = crypto.randomBytes(32).toString('base64url');
+  const now = Date.now();
+  db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now); // opportunistic cleanup
+  db.prepare('DELETE FROM sessions WHERE epoch != ?').run(sessionEpoch()); // password changed since these were issued
+  db.prepare('INSERT INTO sessions(id, token_hash, epoch, expires_at) VALUES (?,?,?,?)').run(id, hashToken(token), sessionEpoch(), now + MAX_AGE_S * 1000);
+  return `${id}.${token}`;
+}
+
+function validToken(value: string | undefined) {
+  if (!value) return false;
+  const dot = value.indexOf('.');
+  if (dot <= 0) return false;
+  const id = value.slice(0, dot);
+  const token = value.slice(dot + 1);
+  if (!/^[0-9a-f]{32}$/.test(id) || !token || token.length > 128) return false;
+  const row = db.prepare('SELECT token_hash, epoch, expires_at FROM sessions WHERE id = ?').get(id) as { token_hash: string; epoch: string; expires_at: number } | undefined;
+  if (!row) return false; // never issued, already logged out, or cleaned up
+  if (row.epoch !== sessionEpoch()) return false; // issued under a different password
+  if (row.expires_at < Date.now()) return false;
+  const expect = Buffer.from(row.token_hash);
+  const got = Buffer.from(hashToken(token));
+  return expect.length === got.length && crypto.timingSafeEqual(expect, got);
 }
 function readCookie(req: Request, name: string) {
   for (const part of (req.headers.cookie ?? '').split(';')) {
@@ -52,8 +69,9 @@ export function requireAuth(req: Request, res: Response, next: NextFunction) {
   if (!req.path.startsWith('/api/') || OPEN.has(req.path)) return next();
   // the theme isn't private: reading it lets the sign-in screen show the user's colours (changing it still needs a session)
   if (req.method === 'GET' && req.path === '/api/appearance') return next();
-  if (authMissing) return res.status(503).json({ error: 'Lumen is locked: set LUMEN_PASSWORD in your Vercel project (Settings → Environment Variables), then redeploy.', code: 'NO_PASSWORD' });
-  if (!isAuthed(req)) return res.status(401).json({ error: 'Please sign in.', code: 'AUTH' });
+  if (authMissing)
+    return res.status(503).json({ error: pick(req, 'Lumen is locked: set LUMEN_PASSWORD in your Vercel project (Settings → Environment Variables), then redeploy.'), code: 'NO_PASSWORD' });
+  if (!isAuthed(req)) return res.status(401).json({ error: pick(req, 'Please sign in.'), code: 'AUTH' });
   next();
 }
 
@@ -77,7 +95,7 @@ const timingSafeEqualStr = (a: string, b: string) => {
 };
 
 export async function login(req: Request, res: Response) {
-  if (authMissing) return res.status(503).json({ error: 'No password is set yet. Add LUMEN_PASSWORD in Vercel, then redeploy.', code: 'NO_PASSWORD' });
+  if (authMissing) return res.status(503).json({ error: pick(req, 'No password is set yet. Add LUMEN_PASSWORD in Vercel, then redeploy.'), code: 'NO_PASSWORD' });
   if (!authRequired) return res.json({ ok: true });
   // req.ip honours `trust proxy` (see app.ts): behind the platform proxy it is the address
   // the proxy appends to X-Forwarded-For, so a client rotating its own entries can't reset
@@ -88,19 +106,30 @@ export async function login(req: Request, res: Response) {
     db.prepare('DELETE FROM login_attempts WHERE ip = ?').run(ip);
     cur = undefined;
   }
-  if (cur && cur.n >= MAX_TRIES) return res.status(429).json({ error: 'Too many wrong attempts. Wait 10 minutes and try again.' });
+  if (cur && cur.n >= MAX_TRIES) return res.status(429).json({ error: pick(req, 'Too many wrong attempts. Wait 10 minutes and try again.') });
   const pw = typeof req.body?.password === 'string' ? req.body.password : '';
   if (!pw || !timingSafeEqualStr(pw, PASSWORD)) {
     recordFailure(ip, cur);
     await new Promise((r) => setTimeout(r, 600));
-    return res.status(401).json({ error: 'That password isn’t right.' });
+    return res.status(401).json({ error: pick(req, 'That password isn’t right.') });
   }
   db.prepare('DELETE FROM login_attempts WHERE ip = ?').run(ip);
-  setCookie(req, res, makeToken(), MAX_AGE_S);
+  setCookie(req, res, createSession(), MAX_AGE_S);
   return res.json({ ok: true });
 }
 
 export function logout(req: Request, res: Response) {
+  // Revoke server-side: the row goes away, so this device's cookie (and any copy of it)
+  // stops working immediately — not whenever the 180-day token would have expired.
+  const value = readCookie(req, COOKIE);
+  const dot = value ? value.indexOf('.') : -1;
+  if (value && dot > 0) {
+    try {
+      db.prepare('DELETE FROM sessions WHERE id = ?').run(value.slice(0, dot));
+    } catch (e) {
+      console.warn('[auth] logout could not revoke session row', e instanceof Error ? e.message : e);
+    }
+  }
   setCookie(req, res, '', 0);
   res.json({ ok: true });
 }

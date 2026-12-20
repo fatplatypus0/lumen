@@ -8,6 +8,7 @@ import { Button, Empty, Indeterminate, Loading, Select, btn, useToast, askText }
 import { QuestionView, isAnswered } from '../../components/QuestionView';
 import { useDeck, useScopeOptions } from './DeckLayout';
 import { useCountUp } from '../../motion';
+import { t as lt } from '../../i18n';
 
 type Mode = 'all' | 'new' | 'mistakes' | 'weak' | 'cram';
 type Difficulty = 'mixed' | 'easy' | 'medium' | 'hard';
@@ -131,7 +132,7 @@ export default function Practice() {
     const reason = await askText('What’s wrong with this question?', { placeholder: 'Optional — e.g. the answer is wrong', ok: 'Report' });
     if (reason === null) return;
     await api(`/questions/${q.id}/report`, { body: { reason } }).catch(() => {});
-    toast('Thanks — that question won’t appear again.');
+    toast(lt('toast.thanks.that.question.wont.appear.again'));
     void next();
   };
 
@@ -194,7 +195,7 @@ export default function Practice() {
       <div className="border-b border-line bg-surface/60">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-2 gap-y-2 px-5 py-2.5 md:px-8">
           {/* modes: quiet icon chips; the active one is filled */}
-          <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Practice mode">
+          <div className="flex flex-wrap items-center gap-1" role="group" aria-label={lt('aria.practice.mode')}>
             {MODES.map((m) => {
               const Icon = m.icon;
               const active = mode === m.value;
@@ -225,7 +226,7 @@ export default function Practice() {
           {concept && (
             <span className="inline-flex h-8 items-center gap-1.5 rounded-full bg-mark pl-3 pr-1.5 text-[12.5px] font-medium">
               Focus: <Rich text={concept.name} />
-              <button onClick={() => setParam('concept', 0)} className="rounded-full p-0.5 hover:bg-mark-strong" aria-label="Clear focus">
+              <button onClick={() => setParam('concept', 0)} className="rounded-full p-0.5 hover:bg-mark-strong" aria-label={lt('aria.clear.focus')}>
                 <X className="size-3.5" />
               </button>
             </span>
@@ -255,9 +256,9 @@ export default function Practice() {
         </div>
         {showFilters && (
           <div className="rise mx-auto flex max-w-6xl flex-wrap items-center gap-2.5 px-5 pb-3 md:px-8">
-            <Select aria-label="Source" className="w-48 [&_select]:h-8 [&_select]:text-[12.5px]" value={materialId} onChange={(v) => setParam('file', v)} options={scope} />
+            <Select aria-label={lt('aria.source.3')} className="w-48 [&_select]:h-8 [&_select]:text-[12.5px]" value={materialId} onChange={(v) => setParam('file', v)} options={scope} />
             <Select
-              aria-label="Difficulty"
+              aria-label={lt('aria.difficulty')}
               className="w-36 [&_select]:h-8 [&_select]:text-[12.5px]"
               value={difficulty}
               onChange={setDifficulty}
@@ -293,7 +294,7 @@ export default function Practice() {
         <div className="border-b border-mark-strong/40 bg-mark/30">
           <p className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-1.5 px-5 py-2 text-[12.5px] text-ink md:px-8">
             <Crosshair aria-hidden className="size-3.5 shrink-0" strokeWidth={2} />
-            <b>Targeting your weak spots</b> — <span className="text-ink-2">{pool!.targets!.join(' · ')}</span>
+            <b>{lt('practice.weak.spots')}</b> — <span className="text-ink-2">{pool!.targets!.join(' · ')}</span>
           </p>
         </div>
       )}
@@ -301,7 +302,7 @@ export default function Practice() {
         <div className="border-b border-mark-strong/40 bg-mark/30">
           <p className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-1.5 px-5 py-2 text-[12.5px] text-ink md:px-8">
             <Zap aria-hidden className="size-3.5 shrink-0" strokeWidth={2} />
-            <b>Exam-day mode</b> — your weakest material first, rapid-fire, nothing new.
+            <b>{lt('practice.exam.day.mode')}</b> — your weakest material first, rapid-fire, nothing new.
             {examDays !== null && examDays >= 0 && <span className="text-ink-2">{examDays === 0 ? 'The exam is today.' : `${examDays} day${examDays === 1 ? '' : 's'} to go.`}</span>}
           </p>
         </div>
@@ -330,30 +331,30 @@ export default function Practice() {
         ) : !q ? (
           processing || pool?.toppingUp ? (
             <div className="py-16 text-center">
-              <div className="font-serif text-[22px]">Writing your questions…</div>
-              <p className="mt-2 text-[13.5px] text-muted">This usually takes a few seconds. The first question will appear here automatically.</p>
+              <div className="font-serif text-[22px]">{lt('practice.writing.questions')}</div>
+              <p className="mt-2 text-[13.5px] text-muted">{lt('practice.writing.help')}</p>
               <Indeterminate className="mx-auto mt-6 max-w-48" />
             </div>
           ) : mode === 'cram' ? (
-            <Empty icon={<Zap />} title="Nothing to cram yet" action={<Button onClick={() => setMode('all')}>Back to adaptive practice</Button>}>
+            <Empty icon={<Zap />} title={lt('title.nothing.to.cram.yet')} action={<Button onClick={() => setMode('all')}>{lt('practice.back')}</Button>}>
               Exam-day mode only replays questions you’ve already practiced — answer some in adaptive mode first, then come back.
             </Empty>
           ) : mode === 'mistakes' ? (
-            <Empty icon={<CircleCheck />} title="No mistakes to review" action={<Button onClick={() => setMode('all')}>Back to adaptive practice</Button>}>
+            <Empty icon={<CircleCheck />} title={lt('title.no.mistakes.to.review')} action={<Button onClick={() => setMode('all')}>{lt('practice.back')}</Button>}>
               Every question you missed has since been answered correctly.
             </Empty>
           ) : mode === 'weak' ? (
-            <Empty icon={<Crosshair />} title="No weak spots right now" action={<Button onClick={() => setMode('all')}>Back to adaptive practice</Button>}>
+            <Empty icon={<Crosshair />} title={lt('title.no.weak.spots.right.now')} action={<Button onClick={() => setMode('all')}>{lt('practice.back')}</Button>}>
               Everything you’ve practiced is holding strong. New material doesn’t count as weak — adaptive mode introduces it.
             </Empty>
           ) : mode === 'new' ? (
-            <Empty icon={<CircleCheck />} title="You’ve seen every question" action={<Button onClick={() => setMode('all')}>Keep practicing</Button>}>
+            <Empty icon={<CircleCheck />} title={lt('title.you.ve.seen.every.question')} action={<Button onClick={() => setMode('all')}>{lt('practice.keep.going')}</Button>}>
               Adaptive mode keeps reviewing what you’re weakest on{deck.ai ? ' and writes fresh questions as you go' : ''}.
             </Empty>
           ) : (
             <Empty
               icon={<FileQuestion />}
-              title="No questions yet"
+              title={lt('title.no.questions.yet')}
               action={
                 <Link to={paths.sources(deck.id)} className={btn('primary')}>
                   Add a source
@@ -402,7 +403,7 @@ export default function Practice() {
                 to choose, <span className="kbd">↵</span> to check
               </p>
             )}
-            {pool?.toppingUp && <p className="mt-6 text-[12px] text-muted">Writing new questions on your weak spots in the background…</p>}
+            {pool?.toppingUp && <p className="mt-6 text-[12px] text-muted">{lt('practice.writing.bg')}</p>}
           </div>
         )}
       </div>
@@ -463,7 +464,7 @@ function SessionSummary({
   const accShown = useCountUp(Math.round(acc * 100));
   return (
     <div className="rise">
-      <div className="eyebrow">Session recap</div>
+      <div className="eyebrow">{lt('practice.recap')}</div>
       <div className="mt-2 flex flex-wrap items-end gap-x-6 gap-y-2">
         <div className="num font-serif text-[64px] font-[400] leading-[0.9] tracking-[-0.03em]">{accShown}%</div>
         <p className="max-w-sm pb-1.5 text-[14px] leading-snug text-ink-2">
@@ -471,11 +472,7 @@ function SessionSummary({
           {bestStreak >= 3 && <> · best run {bestStreak} in a row</>}.
         </p>
       </div>
-      <p className="mt-4 max-w-md text-[13px] leading-relaxed text-muted">
-        {missed.length === 0
-          ? 'A clean sweep. If that felt easy, raise the difficulty — the sweet spot is getting about one in five wrong.'
-          : 'The misses below are where this session actually paid off — they come back harder until you own them.'}
-      </p>
+      <p className="mt-4 max-w-md text-[13px] leading-relaxed text-muted">{lt('practice.recap.help')}</p>
       {missed.length > 0 && (
         <div className="mt-6 max-w-md border-t border-line">
           {missed.slice(0, 6).map(([cid, name]) => (
@@ -483,7 +480,7 @@ function SessionSummary({
               <span className="min-w-0 truncate text-ink-2 group-hover:text-ink">
                 <Rich text={name} />
               </span>
-              <span className="shrink-0 text-[12.5px] font-medium text-muted group-hover:text-ink">Drill →</span>
+              <span className="shrink-0 text-[12.5px] font-medium text-muted group-hover:text-ink">{lt('practice.drill')}</span>
             </Link>
           ))}
         </div>

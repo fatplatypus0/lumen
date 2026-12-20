@@ -6,6 +6,7 @@ import { api, type QType, type Test } from '../../api';
 import { paths } from '../../paths';
 import { Button, Select, useToast } from '../../components/ui';
 import { useDeck, useScopeOptions } from './DeckLayout';
+import { t as lt } from '../../i18n';
 
 interface TestListItem {
   id: number;
@@ -106,10 +107,10 @@ function SprintPanel() {
           <table className="w-full text-[13.5px]">
             <thead>
               <tr className="border-b border-line text-left text-[11.5px] tracking-[0.06em] text-faint uppercase">
-                <th className="py-2 pr-4 font-medium">Day</th>
-                <th className="py-2 pr-4 text-right font-medium">New</th>
-                <th className="py-2 pr-4 text-right font-medium">Reviews</th>
-                <th className="py-2 text-right font-medium">Practice</th>
+                <th className="py-2 pr-4 font-medium">{lt('tests.col.day')}</th>
+                <th className="py-2 pr-4 text-right font-medium">{lt('tests.col.new')}</th>
+                <th className="py-2 pr-4 text-right font-medium">{lt('tests.col.reviews')}</th>
+                <th className="py-2 text-right font-medium">{lt('tests.col.practice')}</th>
               </tr>
             </thead>
             <tbody>
@@ -117,8 +118,10 @@ function SprintPanel() {
                 <tr key={d.date} className={`border-b border-line ${d.exam ? 'bg-mark/10 font-medium' : ''}`}>
                   <td className="py-2 pr-4">
                     {new Date(`${d.date}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })}
-                    {d.date === todayStr && <span className="ml-2 rounded bg-mark px-1.5 py-0.5 text-[10.5px]">Today</span>}
-                    {d.exam && <span className="ml-2 rounded bg-mark-strong px-1.5 py-0.5 text-[10.5px]">Exam day</span>}
+                    {/* Contrast: bg-mark takes the theme ink (dark on light themes, light on dark olive);
+                        bg-mark-strong is bright gold in every theme, so it always needs dark text. */}
+                    {d.date === todayStr && <span className="ml-2 rounded bg-mark px-1.5 py-0.5 text-[10.5px] text-ink">Today</span>}
+                    {d.exam && <span className="ml-2 rounded bg-mark-strong px-1.5 py-0.5 text-[10.5px] text-[#161514]">Exam day</span>}
                   </td>
                   <td className="num py-2 pr-4 text-right">{d.newCards || '—'}</td>
                   <td className="num py-2 pr-4 text-right">{d.reviews || '—'}</td>
@@ -229,7 +232,7 @@ export default function Tests() {
               className="range mt-3 w-full"
               style={{ '--range-fill': `${(Math.max(0, count - 1) / Math.max(1, Math.max(1, Math.min(60, available)) - 1)) * 100}%` } as CSSProperties}
               disabled={!available}
-              aria-label="Number of questions"
+              aria-label={lt('aria.number.of.questions')}
             />
             <div className="num text-[12px] text-faint">{available} available</div>
           </div>

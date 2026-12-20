@@ -7,6 +7,7 @@ import { useToast } from '../../components/ui';
 import { PdfPageView } from '../../components/PdfPage';
 import { ClosedBookPanel } from './WalkthroughPanels';
 import { TEXT_SIZES, type ClosedKind, type WalkData, type WalkPage } from './walkTypes';
+import { t } from '../../i18n';
 
 /** The left half of the split view: the page itself (PDF or extracted text) with its reading controls. */
 export function WalkthroughPagePane({
@@ -91,7 +92,7 @@ export function WalkthroughPagePane({
                         try {
                           await restoreOriginalFile(materialId, f);
                           onPdfRestored();
-                          toast('Original file restored');
+                          toast(t('toast.original.file.restored.2'));
                         } catch (e) {
                           toast((e as Error).message, 'err');
                         }
@@ -128,8 +129,8 @@ export function WalkthroughPagePane({
         <div className="absolute right-3 top-3 z-10 flex items-center gap-0.5 rounded-full bg-surface/95 py-0.5 pl-1 pr-2 text-muted opacity-100 shadow-md md:opacity-0 ring-1 ring-line backdrop-blur transition-opacity duration-200 hover:opacity-100 focus-within:opacity-100">
           <button
             type="button"
-            aria-label="Smaller text"
-            title="Smaller text (-)"
+            aria-label={t('aria.smaller.text')}
+            title={t('title.smaller.text')}
             disabled={textSizeIdx <= 0}
             onClick={() => stepReading(-1)}
             className="rounded-full p-1 transition hover:bg-sunk hover:text-ink disabled:opacity-35"
@@ -139,8 +140,8 @@ export function WalkthroughPagePane({
           <span className="num w-10 text-center text-[11px]">{Math.round((TEXT_SIZES[textSizeIdx] / 16) * 100)}%</span>
           <button
             type="button"
-            aria-label="Larger text"
-            title="Larger text (+)"
+            aria-label={t('aria.larger.text')}
+            title={t('title.larger.text')}
             disabled={textSizeIdx >= TEXT_SIZES.length - 1}
             onClick={() => stepReading(1)}
             className="rounded-full p-1 transition hover:bg-sunk hover:text-ink disabled:opacity-35"
@@ -164,19 +165,19 @@ export function WalkthroughPagePane({
           </button>
           <button
             type="button"
-            aria-label="Zoom out"
+            aria-label={t('aria.zoom.out.2')}
             disabled={fitPage || pdfZoom <= 0.75}
             onClick={() => setPdfZoom((z) => Math.max(0.75, +(z - 0.05).toFixed(2)))}
             className="rounded-full p-1 transition hover:bg-sunk hover:text-ink disabled:opacity-35"
           >
             <Minus className="size-3.5" strokeWidth={2} aria-hidden />
           </button>
-          <button type="button" onClick={onFitWidth} title="Fit to width" className="num w-10 rounded-full py-0.5 text-center text-[11.5px] transition hover:bg-sunk hover:text-ink">
+          <button type="button" onClick={onFitWidth} title={t('title.fit.to.width')} className="num w-10 rounded-full py-0.5 text-center text-[11.5px] transition hover:bg-sunk hover:text-ink">
             {Math.round(pdfZoom * 100)}%
           </button>
           <button
             type="button"
-            aria-label="Zoom in"
+            aria-label={t('aria.zoom.in.2')}
             disabled={fitPage || pdfZoom >= 2}
             onClick={() => setPdfZoom((z) => Math.min(2, +(z + 0.05).toFixed(2)))}
             className="rounded-full p-1 transition hover:bg-sunk hover:text-ink disabled:opacity-35"

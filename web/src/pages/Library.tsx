@@ -7,24 +7,25 @@ import { Button, Cover, Meter, Skeleton, Spinner, btn, useToast } from '../compo
 import { stashFiles } from '../components/UploadList';
 import { DownloadBackup, RestoreBackup } from '../components/Backup';
 import { useTitle } from '../title';
+import { t } from '../i18n';
 
 export default function Library() {
   useTitle('Library');
   const [decks, setDecks] = useState<DeckSummary[] | null>(null);
 
   useEffect(() => {
-    let t: ReturnType<typeof setTimeout>;
+    let pollT: ReturnType<typeof setTimeout>;
     let alive = true;
     const load = () =>
       api<DeckSummary[]>('/decks').then((d) => {
         if (!alive) return;
         setDecks(d);
-        if (d.some((x) => x.processing)) t = setTimeout(load, 2500);
+        if (d.some((x) => x.processing)) pollT = setTimeout(load, 2500);
       });
     load().catch(() => setDecks([]));
     return () => {
       alive = false;
-      clearTimeout(t);
+      clearTimeout(pollT);
     };
   }, []);
 
@@ -48,8 +49,8 @@ export default function Library() {
         <div className="flex flex-wrap items-center gap-2">
           {session.backups && (
             <>
-              <RestoreBackup variant="ghost" label="Restore" />
-              <DownloadBackup variant="secondary" label="Back up" />
+              <RestoreBackup variant="ghost" label={t('lib.restore')} />
+              <DownloadBackup variant="secondary" label={t('lib.back.up')} />
             </>
           )}
           <Link to={paths.cutter()} className={btn('secondary')}>
@@ -63,7 +64,7 @@ export default function Library() {
           <p className="min-w-0 flex-1 text-[13.5px] leading-relaxed text-ink-2">
             <b className="text-ink">Missing your decks?</b> The preview resets sometimes. If you downloaded a backup, restore it and everything comes back.
           </p>
-          <RestoreBackup variant="primary" size="sm" label="Restore backup" />
+          <RestoreBackup variant="primary" size="sm" label={t('backup.restore')} />
         </div>
       )}
 
@@ -231,7 +232,7 @@ function Welcome() {
         <Link to={paths.cutter()} className="text-[13px] font-medium text-muted hover:text-ink">
           Just need to cut a PDF?
         </Link>
-        {session.backups && <RestoreBackup variant="ghost" size="sm" label="Restore a backup" />}
+        {session.backups && <RestoreBackup variant="ghost" size="sm" label={t('lib.restore.a.backup')} />}
       </div>
 
       <div className="mt-16 grid gap-8 border-t border-line pt-8 sm:grid-cols-3">
@@ -239,9 +240,9 @@ function Welcome() {
           ['Cut', 'Keep only pages 40–62 of a 600-page book. Everything else ignores the rest.'],
           ['Practice', 'Questions adapt to what you keep getting wrong, with the source quoted.'],
           ['Remember', 'Flashcards come back right before you would forget them.'],
-        ].map(([t, d]) => (
-          <div key={t}>
-            <div className="font-serif text-[17px]">{t}</div>
+        ].map(([head, d]) => (
+          <div key={head}>
+            <div className="font-serif text-[17px]">{head}</div>
             <p className="mt-1 text-[13px] leading-relaxed text-muted">{d}</p>
           </div>
         ))}

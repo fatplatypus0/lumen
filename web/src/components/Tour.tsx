@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from './ui';
+import { t as lt } from '../i18n';
 
 /**
  * First-run guided tour: a modal coach-mark that walks the sidebar, one anchor at a
@@ -18,12 +19,12 @@ interface Step {
 }
 
 const STEPS: Step[] = [
-  { anchor: 'today', title: 'Today', body: 'Your daily plan — reviews, fresh cards and anything falling due. Start every session here.' },
-  { anchor: 'library', title: 'Library', body: 'Every deck lives here, with mastery bars and due counts at a glance.' },
-  { anchor: 'new-deck', title: 'New deck', body: 'Create a deck, then bring material in: PDFs, slides, notes, a link — or an Anki .apkg.' },
-  { anchor: 'sources', title: 'Sources', body: 'Inside a deck, every source lands here and is read into questions, flashcards and a study guide — with page citations.' },
-  { anchor: 'practice', title: 'Practice & Flashcards', body: 'Graded practice builds exam readiness; flashcards come back right before you would forget them.' },
-  { anchor: 'settings', title: 'Settings', body: 'Themes, reminder time, AI keys and backups live here — along with a button to replay this tour.' },
+  { anchor: 'today', title: 'tour.today.title', body: 'tour.today.body' },
+  { anchor: 'library', title: 'tour.library.title', body: 'tour.library.body' },
+  { anchor: 'new-deck', title: 'tour.newdeck.title', body: 'tour.newdeck.body' },
+  { anchor: 'sources', title: 'tour.sources.title', body: 'tour.sources.body' },
+  { anchor: 'practice', title: 'tour.practice.title', body: 'tour.practice.body' },
+  { anchor: 'settings', title: 'tour.settings.title', body: 'tour.settings.body' },
 ];
 
 export default function Tour() {
@@ -95,7 +96,7 @@ export default function Tour() {
   const step = STEPS[index];
   const last = index === STEPS.length - 1;
   return (
-    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Welcome tour" data-tour-popup>
+    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={lt('aria.welcome.tour')} data-tour-popup>
       <div className="absolute inset-0 bg-ink/40 backdrop-blur-[1px]" onMouseDown={finish} />
       <div
         className={`absolute w-[320px] rounded-xl border border-line bg-surface p-4 shadow-xl ${pos.center ? 'left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2' : ''}`}
@@ -105,8 +106,8 @@ export default function Tour() {
         <div className="num text-[11px] text-faint">
           {index + 1} / {STEPS.length}
         </div>
-        <h3 className="mt-1 font-serif text-[17px] text-ink">{step.title}</h3>
-        <p className="mt-1.5 text-[13.5px] leading-relaxed text-muted">{step.body}</p>
+        <h3 className="mt-1 font-serif text-[17px] text-ink">{lt(step.title)}</h3>
+        <p className="mt-1.5 text-[13.5px] leading-relaxed text-muted">{lt(step.body)}</p>
         <div className="mt-3.5 flex items-center justify-between gap-2">
           <Button variant="ghost" size="sm" onClick={finish} data-tour-skip>
             Skip
@@ -118,7 +119,7 @@ export default function Tour() {
               </Button>
             )}
             <Button variant="primary" size="sm" onClick={() => (last ? finish() : setIndex(index + 1))} data-tour-next>
-              {last ? 'Done' : 'Next'}
+              {last ? lt('tour.done') : lt('tour.next')}
             </Button>
           </div>
         </div>

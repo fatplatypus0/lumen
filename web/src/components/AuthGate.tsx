@@ -4,38 +4,105 @@ import { setSession, type Session } from '../api';
 import { syncTheme } from '../theme';
 import { Button, Loading } from './ui';
 import { LogoMark } from './Layout';
+import { getLocale, t } from '../i18n';
 
 /**
  * Checks /api/session before showing the app. On the cloud version Lumen is private: it shows a sign-in
  * screen until the right password (LUMEN_PASSWORD) is entered. Locally there is no password unless one is set.
+ *
+ * The last successful session is cached in localStorage: when the network is gone (offline
+ * reload, server restarting) the app reopens on that snapshot instead of an error screen —
+ * APIs stay unavailable until the connection returns, which the `online` listener and a
+ * slow retry loop revalidate as soon as possible.
  */
+const SESSION_CACHE_KEY = 'lumen-session';
+
+function cacheSession(s: Session): void {
+  try {
+    localStorage.setItem(SESSION_CACHE_KEY, JSON.stringify(s));
+  } catch {
+    /* private mode / storage full — offline just won't have a fallback */
+  }
+}
+
+function cachedSession(): Session | null {
+  try {
+    const raw = localStorage.getItem(SESSION_CACHE_KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw) as Session;
+    if (s && typeof s === 'object' && typeof s.authRequired === 'boolean' && typeof s.authed === 'boolean' && typeof s.locked === 'boolean') return s;
+  } catch {
+    /* corrupt cache — treat as absent */
+  }
+  return null;
+}
+
 export function AuthGate({ children }: { children: ReactNode }) {
   const [state, setState] = useState<Session | 'loading' | 'down'>('loading');
+  const [fromCache, setFromCache] = useState(false);
 
   const load = useCallback(async () => {
+    let r: Response;
     try {
-      const r = await fetch('/api/session', { cache: 'no-store' });
+      r = await fetch('/api/session', { cache: 'no-store' });
+    } catch {
+      // Transport-level failure (offline / server restarting): the last known session
+      // beats a blank error screen. HTTP errors below deliberately do NOT fall back —
+      // a server that answers has a real verdict to show.
+      const cached = cachedSession();
+      if (cached) {
+        setSession(cached);
+        setState(cached);
+        setFromCache(true);
+      } else {
+        setState('down');
+      }
+      return;
+    }
+    try {
       if (!r.ok) throw new Error(String(r.status));
       const s = (await r.json()) as Session;
       setSession(s);
+      cacheSession(s);
       setState(s);
+      setFromCache(false);
     } catch {
       setState('down');
+      setFromCache(false);
     }
   }, []);
 
   useEffect(() => {
     void load();
-    const expired = () => setState((s) => (typeof s === 'object' ? { ...s, authed: false } : s));
+    const expired = () =>
+      setState((s) => {
+        if (typeof s !== 'object') return s;
+        const next = { ...s, authed: false };
+        cacheSession(next); // keep the offline snapshot honest about the session ending
+        return next;
+      });
     window.addEventListener('lumen-auth', expired);
     return () => window.removeEventListener('lumen-auth', expired);
   }, [load]);
 
+  // Running on the cached session: revalidate the moment the network returns (plus a slow
+  // poll — some browsers never fire `online` after a server outage).
+  useEffect(() => {
+    if (!fromCache) return;
+    const retry = () => void load();
+    const iv = setInterval(retry, 15_000);
+    window.addEventListener('online', retry);
+    return () => {
+      clearInterval(iv);
+      window.removeEventListener('online', retry);
+    };
+  }, [fromCache, load]);
+
   if (state === 'loading') return <Loading />;
   if (state === 'down')
     return (
-      <Screen title="Can’t reach Lumen">
-        <p className="text-[14px] leading-relaxed text-ink-2">The server didn’t answer. If you just deployed, wait a few seconds.</p>
+      <Screen title={t('title.can.t.reach.lumen')}>
+        <p className="text-[14px] leading-relaxed text-ink-2">{t('error.server.down')}</p>
         <Button variant="primary" className="mt-6 w-full justify-center" onClick={() => void load()}>
           Try again
         </Button>
@@ -43,10 +110,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
     );
   if (state.locked)
     return (
-      <Screen title="Lumen is locked">
-        <p className="text-[14px] leading-relaxed text-ink-2">
-          This copy of Lumen is online but has no password yet, so it won’t open for anyone. Whoever set it up needs to add a password in the hosting settings (see RENDER.md), then restart it.
-        </p>
+      <Screen title={t('auth.locked.title')}>
+        <p className="text-[14px] leading-relaxed text-ink-2">{t('auth.locked.body')}</p>
       </Screen>
     );
   if (state.authRequired && !state.authed)
@@ -88,18 +153,18 @@ function SignIn({ onDone }: { onDone: () => void }) {
     setBusy(true);
     setError('');
     try {
-      const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) });
+      const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-lumen-lang': getLocale() }, body: JSON.stringify({ password }) });
       const data = (await r.json().catch(() => null)) as { error?: string } | null;
       if (!r.ok) throw new Error(data?.error ?? `Sign-in failed (${r.status})`);
       onDone();
     } catch (err) {
-      setError(err instanceof TypeError ? 'Can’t reach Lumen. Check your connection and try again.' : (err as Error).message);
+      setError(err instanceof TypeError ? t('auth.signin.unreachable') : (err as Error).message);
       setBusy(false);
     }
   };
   return (
-    <Screen title="Sign in">
-      <p className="text-[13.5px] text-muted">This Lumen is private. Enter your password to continue.</p>
+    <Screen title={t('auth.signin.title')}>
+      <p className="text-[13.5px] text-muted">{t('auth.signin.blurb')}</p>
       <form onSubmit={submit} className="mt-5 space-y-3">
         <label className="block">
           <span className="sr-only">Password</span>
@@ -111,7 +176,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
               autoFocus
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Password"
+              placeholder={t('ph.password')}
               aria-invalid={!!error}
               className="input h-11 w-full text-[15px]"
               style={{ paddingLeft: '2.25rem' }}
@@ -124,7 +189,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
           </p>
         )}
         <Button type="submit" variant="primary" loading={busy} disabled={!password} className="h-11 w-full justify-center text-[14px]">
-          Sign in
+          {t('auth.signin.title')}
         </Button>
       </form>
     </Screen>

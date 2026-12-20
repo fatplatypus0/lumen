@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Download, Upload } from 'lucide-react';
 import { upload } from '../api';
 import { Button, ask, btn, useToast } from './ui';
+import { t, tf, tn } from '../i18n';
 
 /** Tell the header (and anything else listening) to re-read settings, e.g. the backup status. */
 export const refreshSettings = () => window.dispatchEvent(new Event('lumen-settings'));
@@ -34,14 +35,14 @@ export function RestoreBackup({ variant = 'ghost', size = 'md', label = 'Restore
   const pick = async (file: File | undefined) => {
     if (input.current) input.current.value = '';
     if (!file) return;
-    if (!(await ask(`Restore “${file.name}”?`, { body: 'This replaces everything in Lumen right now (decks, progress and settings) with what’s in the backup.', ok: 'Restore' }))) return;
+    if (!(await ask(tf('backup.ask.title', { file: file.name }), { body: t('backup.ask.body'), ok: t('backup.ask.ok') }))) return;
     setBusy(true);
     setProgress(0);
     try {
       const form = new FormData();
       form.append('file', file);
       const r = await upload<{ decks: number }>('/backup/restore', form, setProgress);
-      toast(`Restored ${r.decks} deck${r.decks === 1 ? '' : 's'}`);
+      toast(tn('toast.restored', r.decks));
       setTimeout(() => window.location.assign('/'), 600);
     } catch (e) {
       toast((e as Error).message, 'err');
@@ -65,10 +66,10 @@ export function UnsavedBar({ dirtySince, onHide }: { dirtySince: string; onHide:
     <div className="no-print border-b border-mark-strong/40 bg-mark/35">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 text-[13px] md:px-8">
         <span className="min-w-0 flex-1 text-ink-2">
-          <b className="text-ink">Changes not backed up</b> (since {backupAgo(dirtySince)}). This preview can reset at any time, and anything not in a backup file is lost.
+          <b className="text-ink">{t('banner.dirty.changes')}</b> {tf('banner.dirty.since', { ago: backupAgo(dirtySince) })}
         </span>
         <div className="flex items-center gap-1">
-          <DownloadBackup variant="primary" size="sm" label="Download backup" />
+          <DownloadBackup variant="primary" size="sm" label={t('backup.download')} />
           <button type="button" onClick={onHide} className="rounded-md px-2 py-1 text-[12px] text-muted hover:text-ink">
             Later
           </button>

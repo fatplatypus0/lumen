@@ -86,7 +86,9 @@ describe('clozeCards', () => {
 describe('importApkg', () => {
   it('round-trips a deck through our own exporter with scheduling preserved', () => {
     const src = newDeck('Source');
-    const dueIn5 = new Date(Date.now() + 5 * DAY_MS).toISOString();
+    const dayStart = new Date();
+    dayStart.setHours(4, 0, 0, 0); // Anki's day boundary, same as buildApkg's col.crt
+    const dueIn5 = new Date(dayStart.getTime() + 5 * DAY_MS + 12 * 3600 * 1000).toISOString();
     db.prepare('INSERT INTO cards(deck_id, front, back, due, state, stability, reps) VALUES (?,?,?,?,2,5,3)').run(src, 'What is ATP?', 'Energy currency', dueIn5);
     db.prepare('INSERT INTO cards(deck_id, front, back, due, state, stability, reps) VALUES (?,?,?,?,0,0,0)').run(src, 'Fresh card', 'Brand new', null);
 

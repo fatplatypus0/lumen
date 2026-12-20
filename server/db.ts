@@ -505,6 +505,20 @@ END;
       addColumn('walk_progress', 'gen_last_note', 'TEXT');
     },
   },
+  {
+    id: 11,
+    name: 'server-side sessions: logout revokes the issued cookie, password change kills them all',
+    up: () => {
+      db.exec(`
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY,          -- cookie carries <id>.<token>
+  token_hash TEXT NOT NULL,     -- sha256 of the bearer token (never the token itself)
+  epoch TEXT NOT NULL,          -- fingerprint of the password that issued it
+  expires_at INTEGER NOT NULL   -- mirrors the cookie's Max-Age
+);
+`);
+    },
+  },
 ];
 
 /** Drop and rebuild the whole FTS index from the source tables. Used by migration 5 and

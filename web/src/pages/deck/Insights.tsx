@@ -6,6 +6,7 @@ import { paths } from '../../paths';
 import { Empty, Skeleton, btn, useToast } from '../../components/ui';
 import { useCountUp } from '../../motion';
 import { useDeck } from './DeckLayout';
+import { t } from '../../i18n';
 
 interface InsightsData {
   activity: { d: string; answers: number; reviews: number }[];
@@ -44,7 +45,7 @@ function Calendar({ activity }: { activity: InsightsData['activity'] }) {
   let prevMonth = -1;
 
   return (
-    <div role="img" aria-label="Study activity for the last four months">
+    <div role="img" aria-label={t('aria.study.activity.for.the.last.four.months')}>
       <div className="flex gap-[3px] overflow-x-auto pb-1">
         {weeks.map((week, i) => {
           const m = new Date(`${week[0].d}T00:00:00`).getMonth();
@@ -128,7 +129,7 @@ function AccuracyTrend({ accuracy }: { accuracy: InsightsData['accuracy'] }) {
   const line = weeks.map((w, i) => `${i ? 'L' : 'M'}${x(i)},${y(w.pct)}`).join(' ');
   return (
     <div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Weekly practice accuracy">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={t('aria.weekly.practice.accuracy')}>
         {[100, 75, 50].map((g) => (
           <g key={g}>
             <line x1="24" x2={W - 24} y1={y(g)} y2={y(g)} stroke="var(--color-line)" strokeWidth="1" />
@@ -166,7 +167,7 @@ function Projection({ projection, examInDays }: { projection: number[]; examInDa
   const exam = examInDays !== null && examInDays <= 30 ? examInDays : null;
   return (
     <div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="How much you would remember over the next 30 days without further study">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={t('aria.how.much.you.would.remember.over.the.next.30.days.without.further.study')}>
         {[1, 0.5, 0].map((g) => (
           <g key={g}>
             <line x1="24" x2={W - 24} y1={y(g)} y2={y(g)} stroke="var(--color-line)" strokeWidth="1" />
@@ -237,7 +238,7 @@ export default function Insights() {
     return (
       <Empty
         icon={<TrendingUp />}
-        title="No history yet"
+        title={t('title.no.history.yet')}
         action={
           <Link to={paths.practice(deck.id)} className={btn('primary')}>
             Start practicing

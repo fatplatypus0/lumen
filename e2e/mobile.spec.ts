@@ -27,7 +27,7 @@ test('navigates through the mobile drawer', async ({ page }) => {
 
 test('study pages fit a phone viewport without horizontal scroll', async ({ page }) => {
   const { errors } = trackErrors(page);
-  for (const route of ['/', '/deck/1/practice', '/deck/1/cards']) {
+  for (const route of ['/', '/library', '/new', '/settings', '/cutter', '/deck/1', '/deck/1/practice', '/deck/1/cards', '/no-such-page']) {
     await page.goto(route);
     await page.waitForLoadState('networkidle');
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

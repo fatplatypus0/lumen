@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { pdfPageCount, usePdf } from '../pdf';
 import { PdfCutter } from './PdfCutter';
 import { Loading, Modal, Spinner } from './ui';
+import { t as lt } from '../i18n';
 
 export interface UploadItem {
   id: string;
@@ -160,14 +161,14 @@ export function UploadList({ uploads, compact }: { uploads: ReturnType<typeof us
                       className="input num h-8 w-14 px-1 text-center font-mono text-[12.5px]"
                       value={it.from}
                       onChange={(e) => uploads.update(it.id, { from: e.target.value.replace(/\D/g, '') })}
-                      aria-label="From page"
+                      aria-label={lt('aria.from.page.2')}
                     />
                     <span>–</span>
                     <input
                       className="input num h-8 w-14 px-1 text-center font-mono text-[12.5px]"
                       value={it.to}
                       onChange={(e) => uploads.update(it.id, { to: e.target.value.replace(/\D/g, '') })}
-                      aria-label="To page"
+                      aria-label={lt('aria.to.page.2')}
                     />
                     <button
                       type="button"
@@ -178,7 +179,7 @@ export function UploadList({ uploads, compact }: { uploads: ReturnType<typeof us
                     </button>
                   </div>
                 )}
-                <button type="button" onClick={() => uploads.remove(it.id)} className="rounded-md p-1 text-faint hover:bg-sunk hover:text-ink" aria-label="Remove file">
+                <button type="button" onClick={() => uploads.remove(it.id)} className="rounded-md p-1 text-faint hover:bg-sunk hover:text-ink" aria-label={lt('aria.remove.file')}>
                   <X className="size-4" />
                 </button>
               </li>
