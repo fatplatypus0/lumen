@@ -330,7 +330,7 @@ app.post(
 // ---------------------------------------------------------------- appearance (theme), saved on the server
 const MODES = ['light', 'dark', 'system'];
 const LIGHT = ['paper', 'snow', 'sepia'];
-const DARK = ['gray', 'graphite', 'midnight', 'espresso', 'forest'];
+const DARK = ['gray', 'graphite', 'midnight', 'espresso', 'forest', 'amoled'];
 const PDF_LOOKS = ['original', 'dim', 'invert'];
 const TEXT_SIZES = ['standard', 'large', 'xlarge'];
 function readAppearance(): Record<string, string> | null {

@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react';
  * The same attributes on any element render a live preview of a theme.
  */
 export type Mode = 'light' | 'dark';
-export type ThemeId = 'paper' | 'snow' | 'sepia' | 'gray' | 'graphite' | 'midnight' | 'espresso' | 'forest';
+export type ThemeId = 'paper' | 'snow' | 'sepia' | 'gray' | 'graphite' | 'midnight' | 'espresso' | 'forest' | 'amoled';
 export type PdfLook = 'original' | 'dim' | 'invert';
 export type TextSize = 'standard' | 'large' | 'xlarge';
 
@@ -19,6 +19,7 @@ export const THEMES: { id: ThemeId; name: string; mode: Mode; note: string }[] =
   { id: 'midnight', name: 'Midnight', mode: 'dark', note: 'Deep blue-black' },
   { id: 'espresso', name: 'Espresso', mode: 'dark', note: 'Warm dark brown' },
   { id: 'forest', name: 'Forest', mode: 'dark', note: 'Muted dark green' },
+  { id: 'amoled', name: 'AMOLED Black', mode: 'dark', note: 'Pure #000 — page pixels off' },
 ];
 
 export interface ThemePrefs {
