@@ -13,7 +13,7 @@ import { blobAccess, CLOUD_KEY, deleteFile, newFileKey, readFileBytes, saveFile,
 import { authMissing, authRequired, isAuthed, login, logout, requireAuth } from './auth.ts';
 import { writeGuard } from './rate-guard.ts';
 import { pick } from './i18n.ts';
-import { CLOUD_DB, CLOUD_FILES, LOCAL_STORAGE, ON_VERCEL, setupProblems } from './env.ts';
+import { CLOUD_DB, CLOUD_FILES, LOCAL_STORAGE, ON_VERCEL, setupProblems, VERSION } from './env.ts';
 import { handleUploadPresigned, type HandleUploadPresignedBody } from '@vercel/blob/client';
 import { issueSignedToken } from '@vercel/blob';
 import {
@@ -187,7 +187,8 @@ app.use((req, res, next) => {
   const start = process.hrtime.bigint();
   res.on('finish', () => {
     const ms = Number(process.hrtime.bigint() - start) / 1e6;
-    console.log(`[http] ${req.method} ${req.path} ${res.statusCode} ${ms.toFixed(1)}ms`);
+    // originalUrl (not path) so query strings — filters, modes, page sizes — show up in the log
+    console.log(`[http] ${req.method} ${req.originalUrl} ${res.statusCode} ${ms.toFixed(1)}ms`);
   });
   next();
 });
@@ -268,7 +269,25 @@ const idParam = (req: Request) => {
   return n;
 };
 // ---------------------------------------------------------------- session (sign-in) & cloud uploads
-app.get('/api/health', (_req, res) => res.json({ ok: true }));
+/**
+ * Liveness + readiness in one: `ok` mirrors the database ping (memoized — health checks can
+ * come from unauthenticated monitors, and a remote Turso query per probe would be wasteful),
+ * `version`/`uptime_s` identify what is actually running, `cloud` says where the data lives.
+ */
+let healthCache: { at: number; db: 'ok' | 'error' } = { at: 0, db: 'ok' };
+app.get('/api/health', (_req, res) => {
+  if (Date.now() - healthCache.at > 10_000) {
+    let state: 'ok' | 'error' = 'ok';
+    try {
+      db.prepare('SELECT 1').get();
+    } catch {
+      state = 'error';
+    }
+    healthCache = { at: Date.now(), db: state };
+  }
+  const ok = healthCache.db === 'ok';
+  res.status(ok ? 200 : 503).json({ ok, version: VERSION, uptime_s: Math.round(process.uptime()), db: healthCache.db, cloud: CLOUD_DB });
+});
 
 /**
  * Scheduled sweep (Vercel Cron, see vercel.json): picks up background work that a stopped function
@@ -284,11 +303,13 @@ app.get('/api/cron/sweep', (req, res) => {
   const b = crypto.createHash('sha256').update(secret).digest();
   if (!given || !crypto.timingSafeEqual(a, b)) return res.status(401).json({ error: 'Bad or missing CRON_SECRET.' });
   try {
+    const t0 = Date.now();
     repairAttributionOnce();
     resumeStaleMaterials();
     resumeStaleSavant();
     void runReminderSweep().catch((e) => console.warn('[push] sweep failed', e instanceof Error ? e.message : e));
     lastSweep = Date.now();
+    console.log(`[cron] sweep ok in ${Date.now() - t0}ms`);
     res.json({ ok: true });
   } catch (e) {
     console.warn('[cron] sweep failed', e instanceof Error ? e.message : e);
@@ -1661,13 +1682,17 @@ app.post(
 );
 
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
-app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
+/** Last-resort error handler — exported so tests can drive it directly. */
+export function apiErrorHandler(err: unknown, req: Request, res: Response, _next: NextFunction) {
   const status = err instanceof HttpError ? err.status : ((err as { status?: number })?.status ?? 500);
   const message = err instanceof Error ? err.message : 'Server error';
-  if (status >= 500) console.error(err);
+  // A bare stack with no idea which request caused it is unactionable in production logs:
+  // method + URL first, then the error itself. 4xx is client noise — only ≥500 gets the stack.
+  if (status >= 500) console.error(`[error] ${req.method} ${req.originalUrl} → ${status}`, err);
   // The one place every thrown message is serialized: translate what we know, pass the rest through.
   res.status(status).json({ error: status === 413 ? pick(req, 'File too large (max 200 MB).') : pick(req, message) });
-});
+}
+app.use(apiErrorHandler);
 
 const dist = path.resolve('web/dist');
 if (fs.existsSync(dist)) {

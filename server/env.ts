@@ -1,5 +1,23 @@
 /** Where Lumen is running and what is configured. Cloud = Vercel + Turso (database) + Vercel Blob (files). */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 export const ON_VERCEL = !!process.env.VERCEL;
+/**
+ * App version for /api/health and the startup banner — package.json is the single source of truth.
+ * Best-effort: if the file isn't reachable from the running process (bundled deploy), report "dev".
+ */
+export const VERSION: string = (() => {
+  for (const p of [new URL('../package.json', import.meta.url).pathname, path.join(process.cwd(), 'package.json')]) {
+    try {
+      const v = (JSON.parse(readFileSync(p, 'utf8')) as { version?: string }).version;
+      if (v) return v;
+    } catch {
+      /* try the next candidate */
+    }
+  }
+  return 'dev';
+})();
 export const CLOUD_DB = !!process.env.TURSO_DATABASE_URL;
 /**
  * Vercel Blob is connected either the new way (BLOB_STORE_ID + a short-lived OIDC token Vercel hands each

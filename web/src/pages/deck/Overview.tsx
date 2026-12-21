@@ -148,11 +148,11 @@ export default function Overview() {
         </section>
 
         {/* exam */}
-        <aside className="rounded-xl border border-line bg-surface p-5 shadow-xs">
+        <aside aria-label={t('aria.exam.date')} className="rounded-xl border border-line bg-surface p-5 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="eyebrow">Exam date</span>
             {deck.exam_date && (
-              <button className="text-[12px] text-muted hover:text-ink" onClick={() => setExam('')}>
+              <button className="inline-flex min-h-6 items-center rounded px-1 text-[12px] text-muted hover:text-ink" onClick={() => setExam('')}>
                 Clear
               </button>
             )}

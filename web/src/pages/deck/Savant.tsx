@@ -178,7 +178,7 @@ export default function Savant() {
           </div>
         </div>
 
-        <aside className="lg:pt-1">
+        <aside aria-label={lt('aria.sv.chapter')} className="lg:pt-1">
           <div className="panel p-5 lg:sticky lg:top-6">
             <div className="text-[15px] font-semibold">Start a chapter</div>
             <p className="mt-1 text-[12.5px] leading-snug text-muted">Choose a file and the pages for one unit or chapter. Smaller is better: one chapter at a time.</p>

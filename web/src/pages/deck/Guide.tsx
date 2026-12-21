@@ -144,7 +144,7 @@ export default function Guide() {
   return (
     <div className={`mx-auto grid max-w-6xl gap-10 px-5 pb-24 pt-10 md:px-8 [&>*]:min-w-0 ${showPanel ? 'lg:grid-cols-[260px_1fr]' : ''}`}>
       {showPanel && (
-        <aside className="no-print space-y-8 lg:sticky lg:top-6 lg:self-start">
+        <aside aria-label={t('aria.guide.create')} className="no-print space-y-8 lg:sticky lg:top-6 lg:self-start">
           <section className="space-y-3">
             <div className="eyebrow">Create</div>
             <Segmented

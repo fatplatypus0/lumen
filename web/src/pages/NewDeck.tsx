@@ -47,6 +47,9 @@ export default function NewDeck() {
 
   return (
     <div className="mx-auto max-w-2xl px-5 pb-24 pt-8 md:px-8">
+      {/* sr-only: this page's giant name input is a field, not a heading — the document
+          still needs exactly one h1 (axe: page-has-heading-one). */}
+      <h1 className="sr-only">{t('nav.newDeck')}</h1>
       <Link to={paths.library()} className="inline-flex items-center gap-1.5 text-[13px] text-muted hover:text-ink">
         <ArrowLeft className="size-3.5" /> Library
       </Link>

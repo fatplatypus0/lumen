@@ -117,7 +117,7 @@
   --color-faint: #6f604e;
   --color-mark: #f6d98a;
   --color-mark-strong: #e2b23a;
-  --color-good-bg: #e6eedb;
+  --color-good-bg: #edf3e3; /* was #e6eedb: 4.4:1 under text-good — below WCAG AA */
   --color-bad-bg: #f6e3d8;
   --sh: 60, 40, 20;
 }
@@ -132,6 +132,11 @@
   --color-ink-2: #cfcfd2;
   --color-muted: #a7a7ac;
   --color-faint: #96969b;
+  /* Gray has the lightest surface of the dark themes, so the default surface-based
+     tint put text-bad on bad-bg at 4.15:1 (axe: color-contrast, WCAG AA). Mixing
+     into sunk instead lands at 4.99:1; other dark themes pass with the default. */
+  --color-good-bg: color-mix(in oklab, var(--color-good) 15%, var(--color-sunk));
+  --color-bad-bg: color-mix(in oklab, var(--color-bad) 14%, var(--color-sunk));
 }
 [data-theme='graphite'] {
   --color-paper: #0e0e0f;

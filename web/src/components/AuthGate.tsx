@@ -128,7 +128,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
 function Screen({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-bg px-5 py-16">
+    // <main> so the sign-in / locked / offline screens have exactly one main landmark
+    // (axe: landmark-one-main + region — content outside landmarks fails best-practice).
+    <main className="flex min-h-dvh items-center justify-center bg-bg px-5 py-16">
       <div className="rise w-full max-w-[380px]">
         <div className="mb-8 flex flex-col items-center text-ink">
           <LogoMark className="h-[44px] w-auto" />
@@ -139,7 +141,7 @@ function Screen({ title, children }: { title: string; children: ReactNode }) {
           <div className="mt-2">{children}</div>
         </div>
       </div>
-    </div>
+    </main>
   );
 }
 

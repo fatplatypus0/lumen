@@ -13,7 +13,6 @@ const WRONG = 'not-the-password';
 
 async function mkApp() {
   process.env.LUMEN_PASSWORD = 'rate-limit-test-secret';
-  delete process.env.RATE_LIMIT_DISABLED;
   const m = await import('../app.ts');
   return m.default;
 }

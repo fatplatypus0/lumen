@@ -24,7 +24,7 @@ import { runReminderSweep } from './push.ts';
 import { seedDemoDeckIfEmpty } from './seedDemo.ts';
 import { repairAllAttribution } from './store.ts';
 import { autoBackupEnabled, runAutoBackup } from './backup.ts';
-import { CLOUD_DB } from './env.ts';
+import { CLOUD_DB, VERSION } from './env.ts';
 
 // keep the main database file current, so a copy of the data folder is always complete
 if (!CLOUD_DB) {
@@ -39,7 +39,9 @@ if (!CLOUD_DB) {
 
 const port = Number(process.env.PORT || 3000);
 app.listen(port, '0.0.0.0', () => {
-  console.log(`Lumen running on http://0.0.0.0:${port}  (AI: ${aiEnabled() ? 'on' : 'offline generator'}${CLOUD_DB ? ', cloud database' : ''})`);
+  console.log(
+    `Lumen v${VERSION} running on http://0.0.0.0:${port}  (data: ${process.env.LUMEN_DATA_DIR ?? 'data'}, AI: ${aiEnabled() ? 'on' : 'offline generator'}${CLOUD_DB ? ', cloud database' : ''})`,
+  );
   if (!authRequired) console.warn('[auth] NO PASSWORD SET — anyone who can reach this URL has full access. Set LUMEN_PASSWORD to lock it.');
   seedDemoDeckIfEmpty(); // first run on an empty database: drop in the demo deck so there's something to practice with
   purgeOldTrash(); // deleted-deck snapshots (and their parked files) age out after30 days

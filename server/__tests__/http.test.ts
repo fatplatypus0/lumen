@@ -14,7 +14,8 @@ import type { Server } from 'node:http';
 process.env.LUMEN_PASSWORD = 'http-test-password';
 
 const { db } = await import('../db.ts');
-const { default: app } = await import('../app.ts');
+const { default: app, apiErrorHandler } = await import('../app.ts');
+const { HttpError } = await import('../pdf.ts');
 
 let srv: Server;
 let base = '';
@@ -315,12 +316,69 @@ describe('security headers and request logging', () => {
     const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
     try {
       await get('/api/today', true);
+      await get('/api/today?probe=1', true); // query strings must survive into the log line
       await get('/api/health');
       const lines = spy.mock.calls.map((c) => String(c[0]));
       expect(lines.some((l) => l.includes('[http] GET /api/today 200'))).toBe(true);
+      expect(lines.some((l) => l.includes('[http] GET /api/today?probe=1 200'))).toBe(true);
       expect(lines.some((l) => l.includes('/api/health'))).toBe(false);
     } finally {
       spy.mockRestore();
+    }
+  });
+
+  it('answers /api/health with version, uptime and a live database ping', async () => {
+    const r = await get('/api/health');
+    expect(r.status).toBe(200);
+    const body = (await r.json()) as { ok: boolean; version: string; uptime_s: number; db: string; cloud: boolean };
+    expect(body).toMatchObject({ ok: true, db: 'ok' });
+    expect(body.version, 'version comes from package.json').toMatch(/^\d+\.\d+\.\d+/);
+    expect(body.uptime_s).toBeGreaterThanOrEqual(0);
+    expect(typeof body.cloud).toBe('boolean');
+  });
+
+  it('logs method + URL before a 5xx stack, and stays quiet for 4xx', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const res = {
+        statusCode: 0,
+        status(c: number) {
+          this.statusCode = c;
+          return this;
+        },
+        json() {
+          return this;
+        },
+      };
+      apiErrorHandler(new Error('boom'), { method: 'POST', originalUrl: '/api/things?x=1', headers: {} } as never, res as never, (() => undefined) as never);
+      expect(res.statusCode).toBe(500);
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(String(errSpy.mock.calls[0][0])).toBe('[error] POST /api/things?x=1 → 500');
+      expect(errSpy.mock.calls[0][1]).toBeInstanceOf(Error);
+
+      errSpy.mockClear();
+      apiErrorHandler(new HttpError(400, 'bad input'), { method: 'POST', originalUrl: '/api/things', headers: {} } as never, res as never, (() => undefined) as never);
+      expect(res.statusCode).toBe(400);
+      expect(errSpy, '4xx is client noise — no stack in the log').not.toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+});
+
+// ---------------------------------------------------------------- scheduled sweep
+describe('scheduled sweep', () => {
+  it('runs with the configured secret and logs a success line', async () => {
+    process.env.CRON_SECRET = 'cron-test-secret';
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const r = await fetch(`${base}/api/cron/sweep`, { headers: { authorization: 'Bearer cron-test-secret' } });
+      expect(r.status).toBe(200);
+      expect(((await r.json()) as { ok: boolean }).ok).toBe(true);
+      expect(spy.mock.calls.map((c) => String(c[0])).some((l) => l.includes('[cron] sweep ok'))).toBe(true);
+    } finally {
+      spy.mockRestore();
+      delete process.env.CRON_SECRET;
     }
   });
 });
