@@ -1,3 +1,4 @@
+import { t, tn, tf } from '../../i18n';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, BookOpen } from 'lucide-react';
@@ -34,7 +35,7 @@ interface HubItem {
 
 export default function WalkthroughHub() {
   const { deck } = useDeck();
-  useTitle('Walkthrough', deck.title);
+  useTitle(t('nav.walkthrough'), deck.title);
   const [items, setItems] = useState<HubItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -48,7 +49,7 @@ export default function WalkthroughHub() {
         if (active) setItems(result);
       })
       .catch((e: unknown) => {
-        if (active) setError(e instanceof Error && e.message ? e.message : 'Please try again.');
+        if (active) setError(e instanceof Error && e.message ? e.message : t('wk.tryAgainMsg'));
       });
     return () => {
       active = false;
@@ -64,12 +65,9 @@ export default function WalkthroughHub() {
 
   return (
     <div className="mx-auto max-w-3xl px-5 pb-24 pt-8 md:px-8">
-      <div className="eyebrow">Walkthrough</div>
-      <h1 className="mt-1.5 font-serif text-[28px] font-[450] leading-tight tracking-[-0.015em]">Read, check, and revisit.</h1>
-      <p className="mt-2 max-w-xl text-[14px] leading-relaxed text-muted">
-        Read a source page by page, then check what you remember. A passed check means at least 70% of its questions were answered correctly, not that every idea was tested. Pages without questions
-        can be marked read, but remain untested. Passed checks come due for a recheck after a few days.
-      </p>
+      <div className="eyebrow">{t('nav.walkthrough')}</div>
+      <h1 className="mt-1.5 font-serif text-[28px] font-[450] leading-tight tracking-[-0.015em]">{t('wk.hubTitle')}</h1>
+      <p className="mt-2 max-w-xl text-[14px] leading-relaxed text-muted">{t('wk.hubBlurb')}</p>
 
       <div className="mt-8 space-y-3">
         {ready.map((m) => {
@@ -95,20 +93,10 @@ export default function WalkthroughHub() {
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[15px] font-medium">{m.name}</div>
                 <div className="num mt-0.5 text-[12.5px] text-muted">
-                  {total} page{total === 1 ? '' : 's'}
-                  {h && h.questions > 0 ? ` · ${h.questions} questions` : ''}
-                  {needsQuestions > 0 && (
-                    <span className="text-bad">
-                      {' '}
-                      · {needsQuestions} page{needsQuestions === 1 ? '' : 's'} need{needsQuestions === 1 ? 's' : ''} questions
-                    </span>
-                  )}
-                  {hardPages > 0 && (
-                    <span className="text-mark-strong">
-                      {' '}
-                      · {hardPages} hard page{hardPages === 1 ? '' : 's'}
-                    </span>
-                  )}
+                  {total} ${tn('wk.pageWord', total)}
+                  {h && h.questions > 0 ? tf('wk.qCount', { n: h.questions }) : ''}
+                  {needsQuestions > 0 && <span className="text-bad"> · {tn('wk.needPages', needsQuestions)}</span>}
+                  {hardPages > 0 && <span className="text-mark-strong"> · {tn('wk.hardPages', hardPages)}</span>}
                 </div>
                 {h && (
                   <WalkProgressSummary
@@ -124,7 +112,7 @@ export default function WalkthroughHub() {
                 )}
               </div>
               <Link to={paths.walk(deck.id, m.id)} className={btn(complete ? 'secondary' : 'primary', 'sm', 'shrink-0')}>
-                {complete ? 'Walk again' : started ? 'Continue' : 'Start walk'} <ArrowRight className="size-3.5" strokeWidth={2} aria-hidden />
+                {complete ? t('wk.walkAgain') : started ? t('wk.continue') : t('wk.startWalk')} <ArrowRight className="size-3.5" strokeWidth={2} aria-hidden />
               </Link>
             </div>
           );
@@ -146,10 +134,10 @@ export default function WalkthroughHub() {
 
         {deck.materials.length === 0 && (
           <div className="rounded-xl border border-dashed border-line-strong px-5 py-10 text-center">
-            <p className="text-[14px] font-medium text-ink-2">No sources to walk yet</p>
-            <p className="mx-auto mt-1 max-w-sm text-[13px] leading-relaxed text-muted">Add a PDF or text source and its pages will be ready to walk here, one by one.</p>
+            <p className="text-[14px] font-medium text-ink-2">{t('wk.noSources')}</p>
+            <p className="mx-auto mt-1 max-w-sm text-[13px] leading-relaxed text-muted">{t('wk.noSourcesBlurb')}</p>
             <Link to={paths.sources(deck.id)} className={btn('primary', 'md', 'mt-4')}>
-              Add a source
+              {t('pr.addSource')}
             </Link>
           </div>
         )}
@@ -161,10 +149,10 @@ export default function WalkthroughHub() {
 export function HubLoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <div className="mx-auto max-w-md px-6 py-24 text-center" role="alert">
-      <h1 className="title">Couldn’t load walkthroughs</h1>
+      <h1 className="title">{t('wk.cantLoad')}</h1>
       <p className="mt-3 text-muted">{message}</p>
       <Button variant="primary" size="md" className="mt-6" onClick={onRetry}>
-        Try again
+        {t('action.tryAgain')}
       </Button>
     </div>
   );

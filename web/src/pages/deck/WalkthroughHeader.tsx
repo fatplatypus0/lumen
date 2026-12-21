@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, Check, ChevronLeft, ChevronRight, ChevronsUp, RotateCcw, Shuffle, SkipForward } from 'lucide-react';
 import { paths } from '../../paths';
 import { pageComplete, pageStateLabel, type WalkPage } from './walkTypes';
-import { t } from '../../i18n';
+import { t, tf } from '../../i18n';
 
 /** The top bar and per-page progress segments of the split view; counts are derived from the pages themselves. */
 export function WalkthroughHeader({
@@ -58,7 +58,7 @@ export function WalkthroughHeader({
           </div>
           {pages.length > 0 && (
             <span className="num hidden items-center gap-1 text-[12.5px] text-muted sm:flex">
-              Page
+              {t('wk.page')}
               <input
                 value={pageJump}
                 disabled={navLocked}
@@ -77,16 +77,16 @@ export function WalkthroughHeader({
                 title={t('title.type.a.page.number.and.press.enter')}
                 className="w-10 rounded-md bg-sunk px-1 py-0.5 text-center text-[12.5px] text-ink outline-none ring-line transition focus:ring-1 disabled:opacity-40"
               />
-              of {pages.length}
+              {t('tt.of')} {pages.length}
             </span>
           )}
           <span
             className="hidden items-center gap-1 text-[12.5px] text-muted md:flex"
-            title={`${passedCount} current passed checks · ${readCompleteCount} marked read without questions · ${recheckDueCount} due for recheck · ${shakyCount} need another try`}
+            title={tf('wk.statsTitle', { passed: passedCount, read: readCompleteCount, recheck: recheckDueCount, shaky: shakyCount })}
           >
             <Check className="size-3.5 text-good" strokeWidth={2.5} aria-hidden />
             <span className="num">
-              {passedCount}/{pages.length} passed · {readCompleteCount} read only
+              {passedCount}/{pages.length} {t('wk.passed')} · {readCompleteCount} {t('wk.readOnly')}
             </span>
           </span>
           <div className="flex items-center gap-1">
@@ -143,10 +143,10 @@ export function WalkthroughHeader({
             disabled={!synthEligible || navLocked}
             onClick={() => void onSynthesis()}
             aria-label={t('aria.start.synthesis')}
-            title={synthEligible ? 'Mixed questions from pages with a passed check — weak pages get marked for another look' : 'Pass a few page checks first'}
+            title={synthEligible ? t('wk.synthTitle') : t('wk.synthNeed')}
             className="flex h-8 items-center gap-1.5 rounded-full px-1 text-[12.5px] font-medium text-muted transition hover:bg-sunk hover:text-ink disabled:pointer-events-none disabled:opacity-40 md:px-3"
           >
-            <Shuffle className="size-4 md:size-3.5" strokeWidth={2} aria-hidden /> <span className="hidden md:inline">Synthesis</span>
+            <Shuffle className="size-4 md:size-3.5" strokeWidth={2} aria-hidden /> <span className="hidden md:inline">{t('wk.synthesis')}</span>
           </button>
         </div>
 
@@ -158,8 +158,8 @@ export function WalkthroughHeader({
               type="button"
               disabled={navLocked}
               onClick={() => onGoToPage(i)}
-              title={`Page ${p.page} — ${pageStateLabel(p)}`}
-              aria-label={`Page ${p.page}, ${pageStateLabel(p)}`}
+              title={tf('wk.pageDash', { n: p.page, state: pageStateLabel(p) })}
+              aria-label={tf('wk.pageDashAria', { n: p.page, state: pageStateLabel(p) })}
               aria-current={i === current || undefined}
               className={`flex-1 rounded-full transition-all duration-300 ${i === current ? 'h-2.5 opacity-100' : 'h-1.5 opacity-60 hover:opacity-100'} ${
                 p.state === 'verified' && !p.read_only && p.proof_fresh !== false
@@ -176,7 +176,7 @@ export function WalkthroughHeader({
               }`}
             />
           ))}
-          {pages.length === 0 && <span className="text-[12.5px] text-faint">This source has no pages to walk yet.</span>}
+          {pages.length === 0 && <span className="text-[12.5px] text-faint">{t('wk.noPagesShort')}</span>}
         </div>
       </>
     </>

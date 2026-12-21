@@ -5,6 +5,7 @@
  */
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { reportClientError } from '../client-errors';
+import { useLocale } from '../i18n';
 
 type Props = {
   children: ReactNode;
@@ -36,25 +37,28 @@ export class ErrorBoundary extends Component<Props, State> {
     if (!error) return this.props.children;
     // A tab left open across a deploy points at chunk files that no longer exist.
     const stale = /dynamically imported|Loading chunk|ChunkLoadError/i.test(error.message ?? '');
-    return (
-      <div className="mx-auto max-w-md px-6 py-24 text-center">
-        <div className="eyebrow">{stale ? 'Lumen was updated' : 'Something broke'}</div>
-        <h1 className="title mt-2">{stale ? 'This tab is on the old version.' : 'This page crashed.'}</h1>
-        <p className="mt-3 text-[13.5px] leading-relaxed text-muted">
-          {stale
-            ? 'A new version was deployed while this tab was open, and the files it was looking for have been replaced. Reload to switch to the new version — your decks and progress are safe.'
-            : 'Your decks and progress are safe — this is a display error, not lost data. Reloading usually fixes it.'}
-        </p>
-        {!stale && error.message && <code className="mt-4 inline-block max-w-full overflow-x-auto rounded-md bg-sunk px-3 py-2 text-left font-mono text-[12px] text-ink-2">{error.message}</code>}
-        <div className="mt-6 flex justify-center gap-2">
-          <button type="button" onClick={() => location.reload()} className="inline-flex h-9 items-center justify-center rounded-lg bg-ink px-3.5 text-[13px] font-medium text-on-ink hover:bg-ink-2">
-            Reload
-          </button>
-          <a href="/" className="inline-flex h-9 items-center justify-center rounded-lg border border-line-strong bg-surface px-3.5 text-[13px] font-medium text-ink hover:bg-sunk">
-            Back to library
-          </a>
-        </div>
-      </div>
-    );
+    // The card is a function component so it re-renders when the locale changes —
+    // a class can't subscribe to the i18n store, and nothing above renders on error.
+    return <ErrorCard stale={stale} message={error.message} />;
   }
+}
+
+function ErrorCard({ stale, message }: { stale: boolean; message?: string }) {
+  const { t } = useLocale();
+  return (
+    <div className="mx-auto max-w-md px-6 py-24 text-center">
+      <div className="eyebrow">{stale ? t('error.updated.title') : t('error.broke.title')}</div>
+      <h1 className="title mt-2">{stale ? t('error.stale.headline') : t('error.crash.headline')}</h1>
+      <p className="mt-3 text-[13.5px] leading-relaxed text-muted">{stale ? t('error.stale.body') : t('error.crash.body')}</p>
+      {!stale && message && <code className="mt-4 inline-block max-w-full overflow-x-auto rounded-md bg-sunk px-3 py-2 text-left font-mono text-[12px] text-ink-2">{message}</code>}
+      <div className="mt-6 flex justify-center gap-2">
+        <button type="button" onClick={() => location.reload()} className="inline-flex h-9 items-center justify-center rounded-lg bg-ink px-3.5 text-[13px] font-medium text-on-ink hover:bg-ink-2">
+          {t('error.reload')}
+        </button>
+        <a href="/" className="inline-flex h-9 items-center justify-center rounded-lg border border-line-strong bg-surface px-3.5 text-[13px] font-medium text-ink hover:bg-sunk">
+          {t('error.back')}
+        </a>
+      </div>
+    </div>
+  );
 }

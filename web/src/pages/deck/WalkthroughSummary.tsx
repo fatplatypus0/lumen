@@ -1,3 +1,4 @@
+import { t, tn, tf } from '../../i18n';
 import { Check } from 'lucide-react';
 
 /** Separate passed checks from pages marked read without a question check. */
@@ -23,11 +24,7 @@ export function WalkProgressSummary({
   const pct = (n: number) => (total ? `${Math.min(100, (n / total) * 100)}%` : '0%');
   return (
     <div className="mt-2.5">
-      <div
-        className="flex h-2 max-w-sm overflow-hidden rounded-full bg-line"
-        role="img"
-        aria-label={`${passed} of ${total} pages have a current passed check; ${readOnly} marked read without questions`}
-      >
+      <div className="flex h-2 max-w-sm overflow-hidden rounded-full bg-line" role="img" aria-label={tf('wk.sumAria', { passed, total, readOnly })}>
         {passed > 0 && <span className="h-full bg-good transition-[width] duration-500" style={{ width: pct(passed) }} />}
         {readOnly > 0 && <span className="h-full bg-good/35 transition-[width] duration-500" style={{ width: pct(readOnly) }} />}
       </div>
@@ -36,17 +33,31 @@ export function WalkProgressSummary({
           <span className="font-semibold text-ink-2">
             {passed}/{total}
           </span>{' '}
-          pages passed a current check
+          {t('wk.sumPassed')}
         </span>
-        <span className="num">· {readOnly} marked read without questions</span>
-        {recheckDue > 0 && <span className="num text-mark-strong">· {recheckDue} due for a recheck</span>}
-        {shaky > 0 && <span className="num text-bad">· {shaky} need another try</span>}
-        {inProgress > 0 && <span>· questions in progress</span>}
-        {!complete && currentPage != null && <span>· resumes at page {currentPage}</span>}
+        <span className="num">
+          · {readOnly} {t('wk.sumRead')}
+        </span>
+        {recheckDue > 0 && (
+          <span className="num text-mark-strong">
+            · {recheckDue} {t('wk.sumRecheck')}
+          </span>
+        )}
+        {shaky > 0 && (
+          <span className="num text-bad">
+            · {shaky} {t('wk.sumRetry')}
+          </span>
+        )}
+        {inProgress > 0 && <span>· {t('wk.sumProgress')}</span>}
+        {!complete && currentPage != null && (
+          <span>
+            · {t('wk.sumResumes')} {currentPage}
+          </span>
+        )}
       </div>
       {complete && (
         <p className="mt-1 inline-flex items-center gap-1 text-[12px] font-medium text-good">
-          <Check className="size-3.5" strokeWidth={2.5} aria-hidden /> {readOnly > 0 ? 'Walk finished — read-only pages have not been tested' : 'Walk finished — all pages have a current passed check'}
+          <Check className="size-3.5" strokeWidth={2.5} aria-hidden /> {readOnly > 0 ? t('wk.sumFinishedRO') : t('wk.sumFinishedAll')}
         </p>
       )}
     </div>
@@ -78,27 +89,21 @@ export function WalkPageCheckResult({
           <span className="text-[28px] text-faint">/{total}</span>
         </span>
         <p className="pb-1 text-[13.5px] text-ink-2">
-          {passed ? 'Page check passed' : 'Needs another look'} · last page check {pct}%
+          {passed ? t('wk.sumPassedLabel') : t('wk.sumNeedsLook')} {t('wk.sumLastCheck')} {pct}%
         </p>
       </div>
       <div className="mt-4 h-2 max-w-[240px] overflow-hidden rounded-full bg-line" aria-hidden>
         <div className={`h-full rounded-full ${color}`} style={{ width: `${pct}%` }} />
       </div>
       <p className="mt-2 text-[12.5px] leading-relaxed text-muted">
-        Passing requires at least 70% correct. {questions} question{questions === 1 ? '' : 's'} on this page
-        {coverage === 'low_text'
-          ? '; too little readable text to estimate a question target.'
-          : `; suggested target ${targetQuestions} based on text length${coverage === 'few' || coverage === 'none' ? ' — more questions needed.' : '.'}`}{' '}
-        {questions !== total && ' The number of active questions has changed since this check.'} Question count is only a rough guide and doesn’t guarantee every idea was tested.
+        {t('wk.sumPassing')} {questions} {tn('wk.sumQWord', questions)} {t('wk.sumOnPage')}
+        {coverage === 'low_text' ? t('wk.sumLowText') : `${tf('wk.sumTarget', { n: targetQuestions })}${coverage === 'few' || coverage === 'none' ? t('wk.sumMoreQ') : '.'}`}
+        {questions !== total && t('wk.sumChanged')} {t('wk.sumRough')}
       </p>
     </>
   );
 }
 
 export function RecallScoringNotice() {
-  return (
-    <p className="mt-2 text-[13px] leading-relaxed text-muted">
-      Your written recall is for practice and is not graded. Your selected answer determines the score; you can skip to the choices if unsure.
-    </p>
-  );
+  return <p className="mt-2 text-[13px] leading-relaxed text-muted">{t('wk.recallNotice')}</p>;
 }

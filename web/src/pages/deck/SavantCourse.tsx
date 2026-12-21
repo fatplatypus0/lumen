@@ -13,7 +13,7 @@ import { RecallStep } from './savant/RecallStep';
 import { FinaleQuestion, FinaleResults, PretestStep, QuestionStep, ReteachStep, RoundReview } from './savant/QuestionSteps';
 import { Done, Mastered } from './savant/Finish';
 import { TopicReview } from './savant/TopicReview';
-import { t as lt } from '../../i18n';
+import { t as lt, tf } from '../../i18n';
 
 export default function SavantCourse() {
   const { deck, reload: reloadDeck } = useDeck();
@@ -77,10 +77,10 @@ export default function SavantCourse() {
   if (error && !view)
     return (
       <div className="mx-auto max-w-md px-6 py-24 text-center">
-        <h1 className="title">Chapter not found</h1>
+        <h1 className="title">{lt('sv.chapterNotFound')}</h1>
         <p className="mt-3 text-muted">{error}</p>
         <Link to={paths.savant(deck.id)} className={btn('primary', 'md', 'mt-6')}>
-          Back to Savant
+          {lt('sv.backToSavant')}
         </Link>
       </div>
     );
@@ -134,28 +134,28 @@ function StepView({ step, ctx, view }: { step: SavantStep; ctx: Ctx; view: Savan
     case 'outlining':
       return (
         <Center title={lt('title.reading.the.chapter')}>
-          Finding its natural subtopics so you can learn them one at a time.
+          {lt('sv.findingNatural')}
           <Indeterminate className="mx-auto mt-6 max-w-48" />
         </Center>
       );
     case 'error':
       return (
-        <Center title={step.ai ? 'The AI couldn’t read this chapter.' : 'Savant couldn’t build this chapter.'}>
+        <Center title={step.ai ? lt('sv.aiCantRead') : lt('sv.cantBuild')}>
           <span className="text-bad">{step.message}</span>
-          {step.ai && <span className="mt-2 block">Nothing was made offline. Savant only uses your AI provider.</span>}
+          {step.ai && <span className="mt-2 block">{lt('sv.nothingOffline')}</span>}
           <div className="mt-6 flex flex-wrap justify-center gap-2">
             {step.ai && (
               <Button variant="primary" loading={ctx.busy} onClick={() => ctx.act('retry-outline')}>
-                <RotateCcw className="size-3.5" /> Try again
+                <RotateCcw className="size-3.5" /> {lt('action.tryAgain')}
               </Button>
             )}
             {step.ai && (
               <Link to={paths.settings()} className={btn('secondary')}>
-                AI settings
+                {lt('sv.aiSettings')}
               </Link>
             )}
             <Link to={paths.savant(ctx.deckId)} className={btn(step.ai ? 'ghost' : 'primary')}>
-              Back to Savant
+              {lt('sv.backToSavant')}
             </Link>
           </div>
         </Center>
@@ -167,8 +167,8 @@ function StepView({ step, ctx, view }: { step: SavantStep; ctx: Ctx; view: Savan
         <>
           <TopicHeader ctx={ctx} />
           <div className="panel px-6 py-10 text-center">
-            <div className="font-serif text-[22px]">Writing your lesson and questions…</div>
-            <p className="mt-2 text-[13.5px] text-muted">Only from these pages. This usually takes 10–40 seconds, and the next subtopic is prepared while you study.</p>
+            <div className="font-serif text-[22px]">{lt('sv.writingLesson')}</div>
+            <p className="mt-2 text-[13.5px] text-muted">{lt('sv.writingBlurb')}</p>
             <Indeterminate className="mx-auto mt-6 max-w-48" />
           </div>
         </>
@@ -178,21 +178,21 @@ function StepView({ step, ctx, view }: { step: SavantStep; ctx: Ctx; view: Savan
         <>
           <TopicHeader ctx={ctx} />
           <div className="panel px-6 py-8">
-            <div className="font-serif text-[20px]">{step.ai ? 'The AI couldn’t write this lesson.' : 'This subtopic couldn’t be prepared.'}</div>
+            <div className="font-serif text-[20px]">{step.ai ? lt('sv.aiCantWrite') : lt('sv.cantPrep')}</div>
             <p className="mt-2 text-[13.5px] text-bad">{step.message}</p>
-            {step.ai && <p className="mt-2 text-[13px] text-muted">Savant needs an AI provider for this step, so you won’t get a lower-quality lesson without knowing it.</p>}
+            {step.ai && <p className="mt-2 text-[13px] text-muted">{lt('sv.providerNote')}</p>}
             <div className="mt-5 flex flex-wrap gap-2">
               <Button variant="primary" loading={ctx.busy} onClick={() => ctx.act('retry-prep')}>
-                <RotateCcw className="size-3.5" /> Try again
+                <RotateCcw className="size-3.5" /> {lt('action.tryAgain')}
               </Button>
               {step.ai && (
                 <Link to={paths.settings()} className={btn('secondary')}>
-                  AI settings
+                  {lt('sv.aiSettings')}
                 </Link>
               )}
               {step.empty && (
                 <Button variant="ghost" onClick={() => ctx.act('skip-empty')} disabled={ctx.busy}>
-                  Nothing to learn here, continue
+                  {lt('sv.nothingLearn')}
                 </Button>
               )}
             </div>
@@ -235,10 +235,10 @@ function BreakBanner({ answered }: { answered: number }) {
         ☕
       </span>
       <div className="min-w-0 flex-1 text-ink-2">
-        <b>{answered} questions today — a break would do more than more questions.</b> What you learned needs sleep to consolidate, and tomorrow’s review will teach you more than pushing on tonight.
+        <b>{tf('sv.breakQ', { n: answered })}</b> {lt('sv.sleepNote')}
       </div>
       <button type="button" className="shrink-0 text-[12px] font-medium text-muted hover:text-ink" onClick={() => setDismissed(true)}>
-        Keep going
+        {lt('sv.keepGoing')}
       </button>
     </div>
   );

@@ -7,7 +7,7 @@ import { paths } from '../../../paths';
 import { Button, Loading, Modal, ask as confirmDialog } from '../../../components/ui';
 import { Kbd, OfflineNote, REVIEWING, md, type Ctx, type StepOf } from './shared';
 import { TopicHeader } from './ChapterMap';
-import { t } from '../../../i18n';
+import { t, tf } from '../../../i18n';
 
 export type Lesson = StepOf<'lesson'>['lesson'];
 export function lessonSegments(L: Lesson, ctx: Ctx): { key: string; node: ReactNode }[] {
@@ -24,7 +24,7 @@ export function lessonSegments(L: Lesson, ctx: Ctx): { key: string; node: ReactN
           )}
           {L.key_terms.length > 0 && (
             <div className={L.hook ? 'mt-6' : ''}>
-              <div className="eyebrow">Key terms first</div>
+              <div className="eyebrow">{t('ls.keyTermsFirst')}</div>
               <dl className="mt-3 grid gap-x-6 gap-y-3 sm:grid-cols-2">
                 {L.key_terms.map((k) => (
                   <div key={k.term} className="border-l-2 border-mark-strong pl-3">
@@ -55,7 +55,7 @@ export function lessonSegments(L: Lesson, ctx: Ctx): { key: string; node: ReactN
         <section className="space-y-5">
           {L.example && (
             <div className="rounded-xl border border-line bg-surface p-5">
-              <div className="eyebrow">Worked example</div>
+              <div className="eyebrow">{t('ls.workedExample')}</div>
               <div className="mt-1 text-[15px] font-semibold">
                 <Rich text={L.example.title} />
               </div>
@@ -65,7 +65,7 @@ export function lessonSegments(L: Lesson, ctx: Ctx): { key: string; node: ReactN
           )}
           {L.mistakes.length > 0 && (
             <div>
-              <div className="eyebrow">Watch out for</div>
+              <div className="eyebrow">{t('ls.watchOut')}</div>
               <ul className="mt-2 space-y-2">
                 {L.mistakes.map((m) => (
                   <li key={m} className="flex gap-2.5 text-[14px] leading-snug text-ink-2">
@@ -108,12 +108,12 @@ export function LessonStep({ step, ctx }: { step: StepOf<'lesson'>; ctx: Ctx }) 
     return () => window.removeEventListener('keydown', onKey);
   });
   const ask = async (style: 'simpler' | 'example') => {
-    setExplain({ title: style === 'simpler' ? 'Explained more simply' : 'Another example', md: null });
+    setExplain({ title: style === 'simpler' ? t('ls.explainedSimply') : t('ls.anotherExample'), md: null });
     try {
       const r = await api<{ markdown: string }>(`/savant/topics/${step.topicId}/explain`, { body: { style } });
-      setExplain({ title: style === 'simpler' ? 'Explained more simply' : 'Another example', md: r.markdown });
+      setExplain({ title: style === 'simpler' ? t('ls.explainedSimply') : t('ls.anotherExample'), md: r.markdown });
     } catch (e) {
-      setExplain({ title: 'Couldn’t explain', md: (e as Error).message });
+      setExplain({ title: t('ls.cantExplain'), md: (e as Error).message });
     }
   };
   const multi = !!step.page_to && step.page_to !== step.page_from;
@@ -126,16 +126,12 @@ export function LessonStep({ step, ctx }: { step: StepOf<'lesson'>; ctx: Ctx }) 
         right={
           step.page_from ? (
             <Link to={paths.file(ctx.deckId, ctx.materialId, { page: step.page_from })} className="inline-flex items-center gap-1.5 text-[12.5px] text-muted hover:text-ink">
-              <BookOpen className="size-3.5" /> Source {pages}
+              <BookOpen className="size-3.5" /> {t('ls.source')} {pages}
             </Link>
           ) : null
         }
       />
-      {step.testedOut && (
-        <p className="mb-6 rounded-lg border border-line bg-surface px-4 py-3 text-[13px] text-ink-2 shadow-xs">
-          You missed something in the test-out, so here’s the lesson first. Then you’ll get fresh questions on what you missed.
-        </p>
-      )}
+      {step.testedOut && <p className="mb-6 rounded-lg border border-line bg-surface px-4 py-3 text-[13px] text-ink-2 shadow-xs">{t('ls.testOutBlurb')}</p>}
       <div className="space-y-10">
         {segments.slice(0, shown).map((s, i) => (
           <div key={s.key} className={i === shown - 1 ? 'rise' : ''}>
@@ -146,11 +142,11 @@ export function LessonStep({ step, ctx }: { step: StepOf<'lesson'>; ctx: Ctx }) 
       <div ref={endRef} className="mt-10 flex flex-wrap items-center gap-2 border-t border-line pt-6">
         {!done ? (
           <Button variant="primary" size="lg" onClick={more}>
-            Continue <Kbd dark>↵</Kbd>
+            {t('wk.continue')} <Kbd dark>↵</Kbd>
           </Button>
         ) : (
           <Button variant="primary" size="lg" loading={ctx.busy} onClick={() => ctx.act('lesson-done')}>
-            Done reading, now recall it <Kbd dark>↵</Kbd>
+            {t('ls.doneReading')} <Kbd dark>↵</Kbd>
           </Button>
         )}
         <span className="num ml-1 text-[12px] text-faint">
@@ -158,18 +154,18 @@ export function LessonStep({ step, ctx }: { step: StepOf<'lesson'>; ctx: Ctx }) 
         </span>
         <div className="ml-auto flex gap-1">
           <Button variant="ghost" size="sm" onClick={() => ask('simpler')}>
-            Explain more simply
+            {t('ls.explainSimply')}
           </Button>
           <Button variant="ghost" size="sm" onClick={() => ask('example')}>
-            Another example
+            {t('ls.anotherExample')}
           </Button>
         </div>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-faint">
         {step.model && (
           <span>
-            Written by {step.model}
-            {pages ? `, only from ${pages}` : ''}
+            {t('ls.writtenBy')} {step.model}
+            {pages ? tf('ls.onlyFrom', { pages }) : ''}
           </span>
         )}
         <button
@@ -177,16 +173,15 @@ export function LessonStep({ step, ctx }: { step: StepOf<'lesson'>; ctx: Ctx }) 
           className="underline underline-offset-2 hover:text-ink"
           disabled={ctx.busy}
           onClick={async () => {
-            if (await confirmDialog('Rewrite this lesson?', { body: 'The lesson and its questions are written again from scratch. Your progress on this subtopic restarts.', ok: 'Rewrite' }))
-              void ctx.act('regenerate');
+            if (await confirmDialog(t('ls.rewriteAsk'), { body: t('ls.rewriteBody'), ok: t('ls.rewrite') })) void ctx.act('regenerate');
           }}
         >
-          Rewrite this lesson
+          {t('ls.rewriteLesson')}
         </button>
       </div>
       <OfflineNote ctx={ctx} />
       <Modal open={!!explain} onClose={() => setExplain(null)} title={explain?.title}>
-        <div className="prose-doc px-6 py-5 !text-[16px]">{explain?.md ? md(explain.md) : <Loading label="Thinking…" />}</div>
+        <div className="prose-doc px-6 py-5 !text-[16px]">{explain?.md ? md(explain.md) : <Loading label={t('ls.thinking')} />}</div>
       </Modal>
     </>
   );
@@ -210,7 +205,7 @@ export function Section({ s, n, ctx }: { s: StepOf<'lesson'>['lesson']['sections
       <div className="prose-doc mt-2 !text-[16px] [&_p]:my-2">{md(s.body)}</div>
       {s.mnemonic && (
         <div className="mt-3 rounded-lg border border-dashed border-line-strong bg-surface px-4 py-2.5 text-[13.5px]">
-          <span className="mr-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">Memory hook</span>
+          <span className="mr-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">{t('ls.memoryHook')}</span>
           <span className="text-ink-2">
             <Rich text={s.mnemonic} />
           </span>
@@ -220,14 +215,14 @@ export function Section({ s, n, ctx }: { s: StepOf<'lesson'>['lesson']['sections
         <div className="mt-4 rounded-lg border border-line border-l-2 border-l-mark-strong bg-surface px-4 py-3 shadow-xs">
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
-              <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">Explain it to yourself</div>
+              <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">{t('ls.explainSelf')}</div>
               <div className="mt-1 text-[14px] text-ink">
                 <Rich text={s.why} />
               </div>
             </div>
             {!writing && (
               <button className="shrink-0 text-[12px] font-medium text-muted hover:text-ink" onClick={() => setWriting(true)}>
-                Write it
+                {t('ls.writeIt')}
               </button>
             )}
           </div>
@@ -243,7 +238,7 @@ function YourTurn({ yt }: { yt: { prompt: string; answer: string } }) {
   const [revealed, setRevealed] = useState(false);
   return (
     <div className="mt-4 rounded-lg border border-line border-l-2 border-l-mark-strong bg-surface px-4 py-3 shadow-xs">
-      <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">Your turn — new scenario</div>
+      <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">{t('ls.yourTurn')}</div>
       <div className="mt-1 text-[14px] text-ink">
         <Rich text={yt.prompt} />
       </div>
@@ -253,7 +248,7 @@ function YourTurn({ yt }: { yt: { prompt: string; answer: string } }) {
         </div>
       ) : (
         <button className="mt-2.5 text-[12.5px] font-medium text-muted underline underline-offset-2 hover:text-ink" onClick={() => setRevealed(true)}>
-          Think first, then reveal the answer
+          {t('ls.thinkFirst')}
         </button>
       )}
     </div>

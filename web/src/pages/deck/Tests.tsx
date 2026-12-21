@@ -6,7 +6,7 @@ import { api, type QType, type Test } from '../../api';
 import { paths } from '../../paths';
 import { Button, Select, useToast } from '../../components/ui';
 import { useDeck, useScopeOptions } from './DeckLayout';
-import { t as lt } from '../../i18n';
+import { t as lt, tf } from '../../i18n';
 
 interface TestListItem {
   id: number;
@@ -17,10 +17,10 @@ interface TestListItem {
 }
 
 const TYPES: { value: QType; label: string }[] = [
-  { value: 'mc', label: 'Multiple choice' },
-  { value: 'tf', label: 'True / false' },
-  { value: 'multi', label: 'Select all' },
-  { value: 'short', label: 'Short answer' },
+  { value: 'mc', label: lt('tests.typeMc') },
+  { value: 'tf', label: lt('tests.typeTf') },
+  { value: 'multi', label: lt('tests.typeMulti') },
+  { value: 'short', label: lt('tests.typeShort') },
 ];
 
 const when = (s: string) => new Date(s.includes('T') ? s : s.replace(' ', 'T') + 'Z');
@@ -67,7 +67,7 @@ function SprintPanel() {
     setBusy(true);
     try {
       await api(`/decks/${deck.id}`, { method: 'PATCH', body: { exam_date: date } });
-      toast(date ? 'Exam date saved — sprint updated' : 'Exam date cleared');
+      toast(date ? lt('tests.examSaved') : lt('tests.examCleared'));
       await reload();
     } catch (e) {
       toast((e as Error).message, 'err');
@@ -80,28 +80,22 @@ function SprintPanel() {
     <section className="lg:col-span-2">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-ink pb-2">
         <div>
-          <h2 className="font-serif text-[22px]">Exam sprint</h2>
-          <p className="mt-1 text-[13px] text-muted">Every day until the exam: reviews already scheduled, new cards ramped down, practice ramped up.</p>
+          <h2 className="font-serif text-[22px]">{lt('tests.sprint')}</h2>
+          <p className="mt-1 text-[13px] text-muted">{lt('tests.sprintBlurb')}</p>
         </div>
         <div className="flex items-center gap-2">
           <label className="text-[12.5px] text-muted" htmlFor="exam-date">
-            Exam date
+            {lt('ov.examDate')}
           </label>
           <input id="exam-date" type="date" className="input num h-9 w-40 px-2.5 text-[13px]" value={date} onChange={(e) => setDate(e.target.value)} />
           <Button size="sm" loading={busy} disabled={date === (deck.exam_date ?? '')} onClick={() => void save()}>
-            {deck.exam_date ? 'Update' : 'Set'}
+            {deck.exam_date ? lt('tests.update') : lt('tests.set')}
           </Button>
         </div>
       </div>
 
-      {!deck.exam_date && (
-        <div className="mt-4 rounded-xl border border-dashed border-line-strong px-5 py-8 text-center text-[13px] leading-relaxed text-muted">
-          Set an exam date and Lumen lays out every day until it — how many new cards to add, which reviews land when, and how much practice each day.
-        </div>
-      )}
-      {deck.exam_date && sprint?.exam_past && (
-        <div className="mt-4 rounded-xl border border-line bg-surface px-5 py-6 text-[13px] text-muted">That exam date has passed — pick a new one above to plan the next sprint.</div>
-      )}
+      {!deck.exam_date && <div className="mt-4 rounded-xl border border-dashed border-line-strong px-5 py-8 text-center text-[13px] leading-relaxed text-muted">{lt('tests.sprintEmpty')}</div>}
+      {deck.exam_date && sprint?.exam_past && <div className="mt-4 rounded-xl border border-line bg-surface px-5 py-6 text-[13px] text-muted">{lt('tests.sprintPassed')}</div>}
       {sprint?.plan && (
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-[13.5px]">
@@ -120,8 +114,8 @@ function SprintPanel() {
                     {new Date(`${d.date}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })}
                     {/* Contrast: bg-mark takes the theme ink (dark on light themes, light on dark olive);
                         bg-mark-strong is bright gold in every theme, so it always needs dark text. */}
-                    {d.date === todayStr && <span className="ml-2 rounded bg-mark px-1.5 py-0.5 text-[10.5px] text-ink">Today</span>}
-                    {d.exam && <span className="ml-2 rounded bg-mark-strong px-1.5 py-0.5 text-[10.5px] text-[#161514]">Exam day</span>}
+                    {d.date === todayStr && <span className="ml-2 rounded bg-mark px-1.5 py-0.5 text-[10.5px] text-ink">{lt('nav.today')}</span>}
+                    {d.exam && <span className="ml-2 rounded bg-mark-strong px-1.5 py-0.5 text-[10.5px] text-[#161514]">{lt('pr.modeExam')}</span>}
                   </td>
                   <td className="num py-2 pr-4 text-right">{d.newCards || '—'}</td>
                   <td className="num py-2 pr-4 text-right">{d.reviews || '—'}</td>
@@ -131,16 +125,14 @@ function SprintPanel() {
             </tbody>
             <tfoot>
               <tr className="text-[12.5px] text-muted">
-                <td className="py-2 pr-4">
-                  Total · {sprint.plan.days.length} days · {sprint.plan.daysLeft} left
-                </td>
+                <td className="py-2 pr-4">{tf('tests.totalLine', { n: sprint.plan.days.length, left: sprint.plan.daysLeft })}</td>
                 <td className="num py-2 pr-4 text-right">{sprint.plan.totals.newCards}</td>
                 <td className="num py-2 pr-4 text-right">{sprint.plan.totals.reviews}</td>
                 <td className="num py-2 text-right">{sprint.plan.totals.practice}</td>
               </tr>
             </tfoot>
           </table>
-          <p className="mt-2 text-[12px] text-faint">Reviews are cards already scheduled on that day. New cards stop on exam day — review, don’t cram.</p>
+          <p className="mt-2 text-[12px] text-faint">{lt('tests.sprintFootnote')}</p>
         </div>
       )}
     </section>
@@ -181,9 +173,9 @@ export default function Tests() {
   return (
     <div className="mx-auto grid max-w-6xl gap-12 px-5 pb-24 pt-10 md:px-8 lg:grid-cols-[1fr_360px] [&>*]:min-w-0">
       <section className="max-w-xl">
-        <div className="eyebrow">New test</div>
-        <h2 className="mt-1.5 font-serif text-[28px] leading-tight">Simulate the exam.</h2>
-        <p className="mt-2 text-[14px] text-muted">No hints and no feedback until you submit. Questions are spread across every concept.</p>
+        <div className="eyebrow">{lt('tests.newTest')}</div>
+        <h2 className="mt-1.5 font-serif text-[28px] leading-tight">{lt('tests.simulate')}</h2>
+        <p className="mt-2 text-[14px] text-muted">{lt('tests.simulateBlurb')}</p>
 
         <button
           type="button"
@@ -202,13 +194,13 @@ export default function Tests() {
           <span className="block p-5">
             <span className="flex items-center justify-between gap-4">
               <span className="font-serif text-[20px] font-[450] tracking-[-0.01em]">
-                The <span className="hl">cumulative final</span>
+                {lt('tests.the')} <span className="hl">{lt('tests.cumulativeFinal')}</span>
               </span>
               <ArrowRight className="size-4 shrink-0 text-faint transition group-hover:translate-x-0.5 group-hover:text-ink" />
             </span>
-            <span className="mt-1.5 block text-[12.5px] leading-relaxed text-muted">The chapters you finished weeks ago are the ones worth testing. One click sets everything up:</span>
+            <span className="mt-1.5 block text-[12.5px] leading-relaxed text-muted">{lt('tests.finalBlurb')}</span>
             <span className="mt-3 flex flex-wrap gap-1.5">
-              {['Every source', 'All question types', 'Mixed difficulty', `Timed · ${available >= 40 ? 60 : available >= 20 ? 30 : 20} min`].map((c) => (
+              {[lt('tests.chipSources'), lt('tests.chipTypes'), lt('tests.chipMixed'), tf('tests.chipTimed', { min: available >= 40 ? 60 : available >= 20 ? 30 : 20 })].map((c) => (
                 <span key={c} className="rounded-full border border-line bg-paper px-2.5 py-0.5 text-[11.5px] text-ink-2">
                   {c}
                 </span>
@@ -220,7 +212,7 @@ export default function Tests() {
         <div className="mt-8 space-y-7">
           <div>
             <div className="flex items-baseline justify-between">
-              <span className="text-[13px] font-medium">Number of questions</span>
+              <span className="text-[13px] font-medium">{lt('tests.numQuestions')}</span>
               <span className="num font-mono text-[15px]">{count}</span>
             </div>
             <input
@@ -234,11 +226,13 @@ export default function Tests() {
               disabled={!available}
               aria-label={lt('aria.number.of.questions')}
             />
-            <div className="num text-[12px] text-faint">{available} available</div>
+            <div className="num text-[12px] text-faint">
+              {available} {lt('tests.available')}
+            </div>
           </div>
 
           <div>
-            <span className="text-[13px] font-medium">Question types</span>
+            <span className="text-[13px] font-medium">{lt('tests.questionTypes')}</span>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {TYPES.map((t) => {
                 const on = types.includes(t.value);
@@ -258,11 +252,11 @@ export default function Tests() {
 
           <div className="grid gap-4 sm:grid-cols-3">
             <Select
-              label="Time limit"
+              label={lt('tests.timeLimit')}
               value={time}
               onChange={setTime}
               options={[
-                { value: 0, label: 'None' },
+                { value: 0, label: lt('tests.tNone') },
                 { value: 5, label: '5 min' },
                 { value: 10, label: '10 min' },
                 { value: 20, label: '20 min' },
@@ -271,30 +265,28 @@ export default function Tests() {
               ]}
             />
             <Select
-              label="Difficulty"
+              label={lt('tests.difficulty')}
               value={difficulty}
               onChange={setDifficulty}
               options={[
-                { value: 'mixed', label: 'Mixed' },
-                { value: 'easy', label: 'Easier' },
-                { value: 'hard', label: 'Harder' },
+                { value: 'mixed', label: lt('tests.diffMixed') },
+                { value: 'easy', label: lt('pr.diffEasier') },
+                { value: 'hard', label: lt('pr.diffHarder') },
               ]}
             />
-            <Select label="Source" value={materialId} onChange={setMaterialId} options={scope} />
+            <Select label={lt('tests.source')} value={materialId} onChange={setMaterialId} options={scope} />
           </div>
 
           <Button variant="primary" size="lg" disabled={!types.length || !available} loading={busy} onClick={start}>
-            Start test
+            {lt('tests.startTest')}
           </Button>
         </div>
       </section>
 
       <section>
-        <h2 className="font-serif text-[22px]">Past tests</h2>
+        <h2 className="font-serif text-[22px]">{lt('tests.pastTests')}</h2>
         {list.length === 0 ? (
-          <div className="mt-4 rounded-xl border border-dashed border-line-strong px-5 py-8 text-center text-[13px] leading-relaxed text-muted">
-            No tests taken yet. Build one above — scores and full reviews of every answer will live here.
-          </div>
+          <div className="mt-4 rounded-xl border border-dashed border-line-strong px-5 py-8 text-center text-[13px] leading-relaxed text-muted">{lt('tests.pastEmpty')}</div>
         ) : (
           <div className="mt-4 border-t border-line">
             {list.map((t) => (
@@ -303,11 +295,13 @@ export default function Tests() {
                   {t.score === null ? '—' : `${Math.round(t.score)}%`}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[13.5px]">{t.config.count} questions</span>
+                  <span className="block text-[13.5px]">
+                    {t.config.count} {lt('lib.questions')}
+                  </span>
                   <span className="block text-[12px] text-muted">
                     {when(t.started_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                     {t.config.timeLimitMin ? ` · ${t.config.timeLimitMin} min` : ''}
-                    {!t.submitted_at && ' · in progress'}
+                    {!t.submitted_at && lt('tests.inProgress')}
                   </span>
                 </span>
                 <span className="text-[12px] text-faint">→</span>

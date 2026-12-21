@@ -136,8 +136,9 @@ export default function Guide() {
     toast(t('toast.saved'));
   };
 
-  const label = (d: Doc) => `${d.kind === 'guide' ? 'Study guide' : 'Summary'}${d.material_id ? ` — ${deck.materials.find((m) => m.id === d.material_id)?.name ?? 'source'}` : ''}`;
-  const fileName = (d: Doc) => `${deck.title} — ${d.kind === 'guide' ? 'Study guide' : 'Summary'}.md`.replace(/[\\/:*?"<>|]/g, '');
+  const label = (d: Doc) =>
+    `${d.kind === 'guide' ? t('gd.studyGuide') : t('gd.summary')}${d.material_id ? ` — ${deck.materials.find((m) => m.id === d.material_id)?.name ?? t('gd.sourceWord')}` : ''}`;
+  const fileName = (d: Doc) => `${deck.title} — ${d.kind === 'guide' ? t('gd.studyGuide') : t('gd.summary')}.md`.replace(/[\\/:*?"<>|]/g, '');
 
   const showPanel = panelOpen || !active; // never hide the creator when there's nothing to read
 
@@ -146,34 +147,34 @@ export default function Guide() {
       {showPanel && (
         <aside aria-label={t('aria.guide.create')} className="no-print space-y-8 lg:sticky lg:top-6 lg:self-start">
           <section className="space-y-3">
-            <div className="eyebrow">Create</div>
+            <div className="eyebrow">{t('gd.create')}</div>
             <Segmented
               size="sm"
               value={kind}
               onChange={setKind}
               options={[
-                { value: 'guide', label: 'Study guide' },
-                { value: 'summary', label: 'Summary' },
+                { value: 'guide', label: t('gd.studyGuide') },
+                { value: 'summary', label: t('gd.summary') },
               ]}
             />
             <Select aria-label={t('aria.source.2')} value={materialId} onChange={setMaterialId} options={scope} />
             {deck.ai && (
               <textarea
                 className="input min-h-20 text-[13px]"
-                placeholder={kind === 'guide' ? 'Optional: “focus on section 4.5”, “add a timeline”…' : 'Optional: “one paragraph per section”…'}
+                placeholder={kind === 'guide' ? t('gd.phGuide') : t('gd.phSummary')}
                 value={instructions}
                 onChange={(e) => setInstructions(e.target.value)}
               />
             )}
             <Button variant="primary" className="w-full" loading={busy} onClick={generate} disabled={!canGenerate}>
-              Generate {kind === 'guide' ? 'guide' : 'summary'}
+              {t('gd.generate')} {kind === 'guide' ? t('gd.wordGuide') : t('gd.wordSummary')}
             </Button>
-            {busy && deck.ai && <p className="text-[12px] text-muted">Long sources can take a minute.</p>}
+            {busy && deck.ai && <p className="text-[12px] text-muted">{t('gd.longSources')}</p>}
           </section>
 
           {docs && docs.length > 0 && (
             <section>
-              <div className="eyebrow mb-2">Documents</div>
+              <div className="eyebrow mb-2">{t('gd.documents')}</div>
               <div className="border-t border-line">
                 {docs.map((d) => (
                   <button
@@ -195,7 +196,7 @@ export default function Guide() {
 
           {toc.length > 2 && editing === null && (
             <section>
-              <div className="eyebrow mb-2">Contents</div>
+              <div className="eyebrow mb-2">{t('gd.contents')}</div>
               <ol className="space-y-1.5 border-l border-line text-[13px]">
                 {toc.map((h) => {
                   const on = currentHead === slug(h);
@@ -219,7 +220,7 @@ export default function Guide() {
         ) : !active ? (
           <div className="rounded-xl border border-line bg-surface shadow-xs">
             <Empty icon={<BookOpen />} title={t('title.no.study.guide.yet')}>
-              {canGenerate ? 'Generate a guide with key terms, the main concepts and self-test questions — every point cited to its page.' : 'Your sources are still being processed.'}
+              {canGenerate ? t('gd.emptyGuide') : t('gd.stillProcessing')}
             </Empty>
           </div>
         ) : (
@@ -231,8 +232,8 @@ export default function Guide() {
                     type="button"
                     onClick={() => setPanel(!panelOpen)}
                     className="mr-1 rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink"
-                    aria-label={panelOpen ? 'Hide the create panel' : 'Show the create panel'}
-                    title={panelOpen ? 'Hide panel — give the guide the whole page' : 'Show the create & contents panel'}
+                    aria-label={panelOpen ? t('gd.hidePanel') : t('gd.showPanel')}
+                    title={panelOpen ? t('gd.hidePanelTitle') : t('gd.showPanelTitle')}
                   >
                     {panelOpen ? <PanelLeftClose className="size-4" strokeWidth={1.75} /> : <PanelLeftOpen className="size-4" strokeWidth={1.75} />}
                   </button>
@@ -241,7 +242,7 @@ export default function Guide() {
                   </span>
                   <div className="ml-auto flex items-center gap-1">
                     <Button size="sm" variant="ghost" onClick={() => setEditing(active.content)}>
-                      Edit
+                      {t('fc.edit')}
                     </Button>
                     <Button
                       size="sm"
@@ -256,11 +257,11 @@ export default function Guide() {
                           const bytes = await markdownToPdf(active.content, { title: fileName(active).replace(/\.md$/, ''), fonts: fonts ?? undefined });
                           downloadBytes(bytes, fileName(active).replace(/\.md$/, '.pdf'));
                         } catch (e) {
-                          toast(e instanceof Error ? e.message : 'PDF export failed');
+                          toast(e instanceof Error ? e.message : t('gd.pdfFailed'));
                         }
                       }}
                     >
-                      Download PDF
+                      {t('gd.downloadPdf')}
                     </Button>
                     <Menu
                       trigger={
@@ -270,19 +271,19 @@ export default function Guide() {
                       }
                       items={[
                         {
-                          label: 'Copy as Markdown',
+                          label: t('gd.copyMd'),
                           onClick: async () => {
                             await navigator.clipboard.writeText(active.content);
                             toast(t('toast.copied'));
                           },
                         },
-                        { label: 'Download .md', onClick: () => downloadBytes(new Blob([active.content], { type: 'text/markdown' }), fileName(active)) },
-                        { label: 'Print', onClick: () => window.print() },
+                        { label: t('gd.downloadMd'), onClick: () => downloadBytes(new Blob([active.content], { type: 'text/markdown' }), fileName(active)) },
+                        { label: t('gd.print'), onClick: () => window.print() },
                         {
-                          label: 'Delete',
+                          label: t('action.delete'),
                           danger: true,
                           onClick: async () => {
-                            if (!(await ask('Delete this document?', { body: 'This study document will be removed from the deck.', ok: 'Delete', danger: true }))) return;
+                            if (!(await ask(t('gd.deleteAsk'), { body: t('gd.deleteBody'), ok: t('action.delete'), danger: true }))) return;
                             await api(`/docs/${active.id}`, { method: 'DELETE' });
                             const rest = docs.filter((d) => d.id !== active.id);
                             setDocs(rest);
@@ -295,13 +296,13 @@ export default function Guide() {
                 </>
               ) : (
                 <>
-                  <span className="text-[12px] text-muted">Editing Markdown</span>
+                  <span className="text-[12px] text-muted">{t('gd.editingMd')}</span>
                   <div className="ml-auto flex gap-1">
                     <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
-                      Cancel
+                      {t('action.cancel')}
                     </Button>
                     <Button size="sm" variant="primary" onClick={save}>
-                      Save
+                      {t('action.save')}
                     </Button>
                   </div>
                 </>

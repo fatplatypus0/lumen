@@ -78,7 +78,7 @@ export function Meter({
   );
 }
 
-export function Indeterminate({ className = '', label = 'Working…' }: { className?: string; label?: string }) {
+export function Indeterminate({ className = '', label = lt('ui.working') }: { className?: string; label?: string }) {
   return (
     <div role="progressbar" aria-label={label} className={`relative h-0.5 w-full overflow-hidden bg-sunk ${className}`}>
       <div className="indet absolute inset-y-0 w-1/3 bg-ink/60" />
@@ -95,7 +95,7 @@ export function Status({ label, className = '' }: { label: string; className?: s
   return (
     <span className={`inline-flex items-center gap-1.5 text-[12px] text-ink-2 ${className}`}>
       <span className={`size-1.5 rounded-full ${STATUS[label] ?? 'bg-line-strong'}`} />
-      {label}
+      {STATUS[label] ? lt('stage.' + label) : label}
     </span>
   );
 }
@@ -417,10 +417,10 @@ function AskHost() {
           )}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={cancel}>
-              Cancel
+              {lt('action.cancel')}
             </Button>
             <Button type="submit" variant={cur.danger ? 'danger' : 'primary'} className={cur.danger ? 'border border-bad/40' : ''}>
-              {cur.ok ?? 'OK'}
+              {cur.ok ?? lt('action.ok')}
             </Button>
           </div>
         </form>
@@ -545,7 +545,7 @@ export function Skeleton({ className = '' }: { className?: string }) {
 
 // ---------------------------------------------------------------- Info popover
 /** Small ⓘ next to a stat: tap/click for a plain-words explanation. Works on touch (no hover needed). */
-export function Info({ children, label = 'What does this mean?' }: { children: ReactNode; label?: string }) {
+export function Info({ children, label = lt('ui.whatDoes') }: { children: ReactNode; label?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {

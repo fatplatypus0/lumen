@@ -29,7 +29,7 @@ export default function Walkthrough() {
   const deckId = Number(deckIdStr);
   const materialId = Number(midStr);
   const { deck, reload } = useDeck();
-  useTitle('Walkthrough', deck.title);
+  useTitle(t('nav.walkthrough'), deck.title);
 
   const [data, setData] = useState<WalkData | null>(null);
   const [alternatives, setAlternatives] = useState<WalkQ[] | null>(null);
@@ -298,10 +298,7 @@ export default function Walkthrough() {
       try {
         const res = await api<{ ok: true; added: number; page: WalkPage; message?: string }>(`/decks/${deckId}/walk/${materialId}/pages/${pageNo}/questions`, { body: {} });
         await refreshWalk();
-        toast(
-          res.added > 0 ? `Made ${res.added} question${res.added === 1 ? '' : 's'} for page ${pageNo}` : (res.message ?? 'No new questions could be added to this page.'),
-          res.added > 0 ? 'ok' : 'err',
-        );
+        toast(res.added > 0 ? `${tn('wk.madeQ', res.added)} ${pageNo}` : (res.message ?? t('wk.noNewQ')), res.added > 0 ? 'ok' : 'err');
         return res.added;
       } catch (e) {
         await refreshWalk().catch(() => undefined);
@@ -351,9 +348,9 @@ export default function Walkthrough() {
   );
 
   const resetWalk = useCallback(async () => {
-    const ok = await ask('Reset this walk?', {
-      body: 'This clears every page tick and any half-finished question run for this source. Your answers in Practice and your cards stay.',
-      ok: 'Reset walk',
+    const ok = await ask(t('wk.resetAsk'), {
+      body: t('wk.resetBody'),
+      ok: t('wk.resetWalk'),
       danger: true,
     });
     if (!ok) return;
@@ -547,10 +544,10 @@ export default function Walkthrough() {
   if (error)
     return (
       <div className="mx-auto max-w-md px-6 py-24 text-center">
-        <h1 className="title">Couldn’t open this walkthrough</h1>
+        <h1 className="title">{t('wk.cantOpen')}</h1>
         <p className="mt-3 text-muted">{error}</p>
         <Link to={paths.sources(deckId)} className={btn('primary', 'md', 'mt-6')}>
-          Back to sources
+          {t('fv.backToSources')}
         </Link>
       </div>
     );
@@ -612,7 +609,7 @@ export default function Walkthrough() {
 
   /** Ask what's wrong, then take the question out for good. Shared by prove + predict reporting. */
   const retireWalkQuestion = async (q: WalkQ): Promise<boolean> => {
-    const reason = await askText('What’s wrong with this question?', { placeholder: 'Optional — e.g. the answer is wrong', ok: 'Take it out' });
+    const reason = await askText(t('pr.reportTitle'), { placeholder: t('pr.reportPlaceholder'), ok: t('wk.takeItOut') });
     if (reason === null) return false;
     try {
       await api(`/questions/${q.id}/report`, { body: { reason } });
@@ -704,7 +701,7 @@ export default function Walkthrough() {
     if (alternativesBusy)
       return (
         <div role="status" className="rise text-sm text-muted">
-          Making alternate questions for this page…
+          {t('wk.makingAlt')}
         </div>
       );
     if (alternatives)
@@ -914,7 +911,7 @@ export default function Walkthrough() {
           title={t('title.show.controls.h')}
           className="absolute left-3 top-2 z-20 flex items-center gap-1 rounded-full bg-surface/85 py-1 pl-2 pr-3 text-[11.5px] font-medium text-muted opacity-100 shadow-md md:opacity-0 ring-1 ring-line backdrop-blur transition-opacity duration-200 hover:opacity-100 focus-visible:opacity-100"
         >
-          <ChevronsDown className="size-3.5" strokeWidth={2} aria-hidden /> Controls
+          <ChevronsDown className="size-3.5" strokeWidth={2} aria-hidden /> {t('wk.controls')}
         </button>
       )}
 
@@ -937,8 +934,8 @@ export default function Walkthrough() {
           onClick={() => setMobilePane('page')}
           className={`flex-1 border-b-2 px-3 py-3 text-sm font-medium ${mobilePane === 'page' ? 'border-ink text-ink' : 'border-transparent text-muted'}`}
         >
-          Page {cur?.page ?? ''}
-          {closedKind ? ' (closed)' : ''}
+          {t('wk.page')} {cur?.page ?? ''}
+          {closedKind ? t('wk.closed') : ''}
         </button>
         <button
           type="button"
@@ -946,7 +943,7 @@ export default function Walkthrough() {
           onClick={() => setMobilePane('work')}
           className={`flex-1 border-b-2 px-3 py-3 text-sm font-medium ${mobilePane === 'work' ? 'border-ink text-ink' : 'border-transparent text-muted'}`}
         >
-          Questions & progress
+          {t('wk.qProgress')}
         </button>
       </div>
 
@@ -988,11 +985,7 @@ export default function Walkthrough() {
             className={`min-h-0 flex-1 overflow-y-auto bg-surface/40 px-4 py-5 md:block md:border-l md:border-line md:px-5 xl:px-8 ${mobilePane === 'work' ? 'block' : 'hidden'}`}
             aria-label={t('aria.questions')}
           >
-            {pages.length === 0 ? (
-              <p className="text-[14px] leading-relaxed text-muted">This source has no pages to walk yet. Once it finishes processing, its pages and questions will appear here.</p>
-            ) : (
-              <div className="mx-auto max-w-[600px]">{renderRight()}</div>
-            )}
+            {pages.length === 0 ? <p className="text-[14px] leading-relaxed text-muted">{t('wk.noPagesLong')}</p> : <div className="mx-auto max-w-[600px]">{renderRight()}</div>}
           </aside>
         </div>
       </div>

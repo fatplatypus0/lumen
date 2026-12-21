@@ -5,7 +5,7 @@ import type { Question, Response, Reveal } from '../api';
 import { pct } from '../api';
 import { paths } from '../paths';
 import { Status } from './ui';
-import { t } from '../i18n';
+import { t, tf } from '../i18n';
 
 const TYPE = { mc: 'Multiple choice', tf: 'True or false', multi: 'Select all that apply', short: 'Short answer' } as const;
 const LETTERS = 'ABCDEFGH';
@@ -74,7 +74,7 @@ export function QuestionView({
   const options: { label: string; key: string; st: OptState; why?: string; pick: () => void }[] =
     q.type === 'tf'
       ? [true, false].map((v, i) => ({
-          label: v ? 'True' : 'False',
+          label: v ? t('qv.true') : t('qv.false'),
           key: v ? 'T' : 'F',
           st: !reveal ? (response?.answer === v ? 'chosen' : 'idle') : reveal.answer === v ? 'correct' : response?.answer === v ? 'wrong' : 'dim',
           pick: () => onChange({ answer: v }),
@@ -113,10 +113,12 @@ export function QuestionView({
             </>
           )}
           <span className="text-faint">·</span>
-          <span title={t('title.difficulty')}>Level {q.level}</span>
+          <span title={t('title.difficulty')}>
+            {t('q.level')} {q.level}
+          </span>
           {onReport && (
             <button onClick={onReport} className="ml-auto text-faint transition hover:text-ink">
-              Report
+              {t('q.report')}
             </button>
           )}
         </div>
@@ -125,7 +127,11 @@ export function QuestionView({
       <h2 className={`${number !== undefined ? 'mt-3 ' : ''}font-serif font-[430] leading-[1.3] tracking-[-0.01em] text-ink ${size === 'lg' ? 'text-[25px] md:text-[27px]' : 'text-[20px]'}`}>
         <Rich text={q.stem} />
       </h2>
-      {q.type === 'multi' && !locked && <p className="mt-2 text-[13px] text-muted">Select {q.selectCount ? `${q.selectCount}` : 'all that apply'}.</p>}
+      {q.type === 'multi' && !locked && (
+        <p className="mt-2 text-[13px] text-muted">
+          {t('q.selectPrefix')} {q.selectCount ? `${q.selectCount}` : t('q.allThatApply')}.
+        </p>
+      )}
 
       {q.type === 'short' ? (
         <div className="mt-5">
@@ -138,17 +144,17 @@ export function QuestionView({
             onChange={(e) => onChange({ answer: e.target.value })}
             data-autofocus
           />
-          {!locked && <div className="mt-1.5 text-[12px] text-faint">Enter to check · Shift+Enter for a new line</div>}
+          {!locked && <div className="mt-1.5 text-[12px] text-faint">{t('q.enterHint')}</div>}
           {reveal && (
             <div className="mt-3 text-[14px]">
-              <span className="text-muted">Expected: </span>
+              <span className="text-muted">{t('q.expected')} </span>
               <span className="font-medium text-ink">
                 <Rich text={String(reveal.answer)} />
               </span>
               {reveal.accept && reveal.accept.length > 1 && (
                 <span className="text-muted">
                   {' '}
-                  · also accepted:{' '}
+                  {t('q.alsoAccepted')}{' '}
                   {reveal.accept
                     .filter((a) => a !== reveal.answer)
                     .slice(0, 3)
@@ -210,7 +216,9 @@ export function Feedback({ reveal, deckId, onOverride, animate = false }: { reve
         <span aria-hidden className={`flex size-8 shrink-0 items-center justify-center rounded-full ${reveal.correct ? 'bg-good text-on-ink' : 'bg-bad text-on-ink'}`}>
           {reveal.correct ? <Check className={`size-4 ${animate ? 'draw-check' : ''}`} strokeWidth={2.75} /> : <X className="size-4" strokeWidth={2.75} />}
         </span>
-        <span className="font-serif text-[20px] leading-none text-ink">{reveal.correct ? (reveal.score < 1 ? 'Partly right.' : 'Correct.') : unanswered ? 'Not answered.' : 'Not quite.'}</span>
+        <span className="font-serif text-[20px] leading-none text-ink">
+          {reveal.correct ? (reveal.score < 1 ? t('q.verdict.partly') : t('q.verdict.correct')) : unanswered ? t('q.verdict.unanswered') : t('q.verdict.notQuite')}
+        </span>
         {reveal.feedback && !unanswered && (
           <span className="text-[13.5px] text-ink-2">
             <Rich text={reveal.feedback} />
@@ -218,7 +226,7 @@ export function Feedback({ reveal, deckId, onOverride, animate = false }: { reve
         )}
         {!reveal.correct && onOverride && (
           <button onClick={onOverride} className="ml-auto rounded-full px-2.5 py-1 text-[12.5px] font-medium text-muted transition hover:bg-sunk hover:text-ink">
-            I was right
+            {t('q.iWasRight')}
           </button>
         )}
       </div>
@@ -243,7 +251,7 @@ export function Feedback({ reveal, deckId, onOverride, animate = false }: { reve
                 </span>
               )}
               <Link to={paths.file(deckId, src.material.id, { page: src.page })} className="ml-auto inline-flex items-center gap-1 font-medium text-ink-2 transition hover:text-ink">
-                Open page
+                {t('q.openPage')}
                 <ArrowRight className="size-3.5" strokeWidth={2} />
               </Link>
             </figcaption>
@@ -259,7 +267,7 @@ export function Feedback({ reveal, deckId, onOverride, animate = false }: { reve
               <Rich text={reveal.concept.name} />
             </span>
           </span>
-          <span className="inline-flex items-center gap-2" title={`${pct(reveal.concept.mastery)} mastery of ${reveal.concept.name}`}>
+          <span className="inline-flex items-center gap-2" title={tf('q.masteryTitle', { pct: pct(reveal.concept.mastery), name: reveal.concept.name })}>
             <span className="h-1.5 w-16 overflow-hidden rounded-full bg-line" aria-hidden>
               <span className={`block h-full rounded-full transition-[width] duration-500 ${meterColor}`} style={{ width: `${masteryPct}%` }} />
             </span>

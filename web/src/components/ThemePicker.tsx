@@ -39,7 +39,7 @@ const MODE_OPTIONS = [
     value: 'light' as const,
     label: (
       <span className="flex items-center gap-1.5">
-        <Sun className="size-3.5" /> Light
+        <Sun className="size-3.5" /> {lt('theme.mode.light')}
       </span>
     ),
   },
@@ -47,7 +47,7 @@ const MODE_OPTIONS = [
     value: 'dark' as const,
     label: (
       <span className="flex items-center gap-1.5">
-        <Moon className="size-3.5" /> Dark
+        <Moon className="size-3.5" /> {lt('theme.mode.dark')}
       </span>
     ),
   },
@@ -55,7 +55,7 @@ const MODE_OPTIONS = [
     value: 'system' as const,
     label: (
       <span className="flex items-center gap-1.5">
-        <Monitor className="size-3.5" /> System
+        <Monitor className="size-3.5" /> {lt('theme.mode.system')}
       </span>
     ),
   },
@@ -73,11 +73,11 @@ function ThemeCard({ id, selected, active }: { id: ThemeId; selected: boolean; a
     >
       <ThemePreview id={id} mode={t.mode} className="aspect-[16/10] rounded-lg border border-line/60" />
       <div className="flex items-center gap-2 px-1.5 pb-1 pt-2">
-        <span className="text-[13px] font-medium">{t.name}</span>
+        <span className="text-[13px] font-medium">{lt(`theme.name.${t.id}`)}</span>
         {selected && <Check className="size-3.5" strokeWidth={2.5} />}
-        {selected && active && <span className="ml-auto text-[11px] text-muted">In use</span>}
+        {selected && active && <span className="ml-auto text-[11px] text-muted">{lt('theme.inUse')}</span>}
       </div>
-      <div className="px-1.5 pb-1 text-[12px] text-muted">{t.note}</div>
+      <div className="px-1.5 pb-1 text-[12px] text-muted">{lt(`theme.note.${t.id}`)}</div>
     </button>
   );
 }
@@ -89,21 +89,25 @@ export function AppearanceSettings() {
     <div className="space-y-7">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Segmented value={prefs.mode} onChange={(m) => setPrefs({ mode: m })} options={MODE_OPTIONS} />
-        {prefs.mode === 'system' && <span className="text-[12.5px] text-muted">Following your device — currently {mode}.</span>}
+        {prefs.mode === 'system' && (
+          <span className="text-[12.5px] text-muted">
+            {lt('theme.following')} {mode}.
+          </span>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="text-[13.5px] font-medium">Text size</div>
-          <div className="mt-1 text-[12.5px] leading-relaxed text-muted">Scales text across the whole interface. Layout and controls stay put.</div>
+          <div className="text-[13.5px] font-medium">{lt('theme.textSize')}</div>
+          <div className="mt-1 text-[12.5px] leading-relaxed text-muted">{lt('theme.textSize.hint')}</div>
         </div>
         <Segmented<TextSize>
           value={prefs.textSize}
           onChange={(v) => setPrefs({ textSize: v })}
           options={[
-            { value: 'standard', label: 'Standard' },
-            { value: 'large', label: 'Large · 112%' },
-            { value: 'xlarge', label: 'Extra large · 125%' },
+            { value: 'standard', label: lt('theme.size.standard') },
+            { value: 'large', label: lt('theme.size.large') },
+            { value: 'xlarge', label: lt('theme.size.xlarge') },
           ]}
         />
       </div>
@@ -111,8 +115,8 @@ export function AppearanceSettings() {
       {(['dark', 'light'] as const).map((m) => (
         <div key={m}>
           <div className="mb-3 flex items-baseline justify-between">
-            <span className="text-[13.5px] font-medium">{m === 'dark' ? 'Dark themes' : 'Light themes'}</span>
-            <span className="text-[12px] text-muted">{m === 'dark' ? 'Used in dark mode' : 'Used in light mode'}</span>
+            <span className="text-[13.5px] font-medium">{m === 'dark' ? lt('theme.group.dark') : lt('theme.group.light')}</span>
+            <span className="text-[12px] text-muted">{m === 'dark' ? lt('theme.usedDark') : lt('theme.usedLight')}</span>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {THEMES.filter((t) => t.mode === m).map((t) => (
@@ -124,17 +128,17 @@ export function AppearanceSettings() {
 
       <div className="grid gap-3 border-t border-line pt-6 md:grid-cols-[220px_1fr] md:gap-8">
         <div>
-          <div className="text-[13.5px] font-medium">PDF pages in dark mode</div>
-          <div className="mt-1 text-[12.5px] leading-relaxed text-muted">PDFs are white. Dim them, or invert them for reading at night.</div>
+          <div className="text-[13.5px] font-medium">{lt('theme.pdf.dark')}</div>
+          <div className="mt-1 text-[12.5px] leading-relaxed text-muted">{lt('theme.pdf.hint')}</div>
         </div>
         <div>
           <Segmented<PdfLook>
             value={prefs.pdf}
             onChange={(v) => setPrefs({ pdf: v })}
             options={[
-              { value: 'original', label: 'Original' },
-              { value: 'dim', label: 'Dimmed' },
-              { value: 'invert', label: 'Inverted' },
+              { value: 'original', label: lt('theme.pdf.original') },
+              { value: 'dim', label: lt('theme.pdf.dim') },
+              { value: 'invert', label: lt('theme.pdf.invert') },
             ]}
           />
           <div className="mt-3 flex gap-2" aria-hidden>
@@ -192,7 +196,7 @@ export function ThemeMenu() {
           <Segmented size="sm" value={prefs.mode} onChange={(m) => setPrefs({ mode: m })} options={MODE_OPTIONS} />
           {(['dark', 'light'] as const).map((m) => (
             <div key={m} className="mt-3">
-              <div className="eyebrow mb-1.5">{m === 'dark' ? 'Dark' : 'Light'}</div>
+              <div className="eyebrow mb-1.5">{m === 'dark' ? lt('tp.dark') : lt('tp.light')}</div>
               <div className="grid grid-cols-3 gap-1.5">
                 {THEMES.filter((t) => t.mode === m).map((t) => {
                   const on = theme === t.id;
@@ -201,11 +205,11 @@ export function ThemeMenu() {
                       key={t.id}
                       onClick={() => chooseTheme(t.id)}
                       aria-pressed={on}
-                      title={t.note}
+                      title={lt(`theme.note.${t.id}`)}
                       className={`rounded-lg border p-1 text-left transition ${on ? 'border-ink ring-1 ring-ink' : prefs[m] === t.id ? 'border-line-strong' : 'border-line hover:border-line-strong'}`}
                     >
                       <ThemePreview id={t.id} mode={t.mode} className="aspect-[16/10] rounded-[5px]" />
-                      <div className="px-0.5 pt-1 text-[11.5px] font-medium">{t.name}</div>
+                      <div className="px-0.5 pt-1 text-[11.5px] font-medium">{lt(`theme.name.${t.id}`)}</div>
                     </button>
                   );
                 })}
@@ -213,7 +217,7 @@ export function ThemeMenu() {
             </div>
           ))}
           <Link to={paths.settings()} onClick={() => setOpen(false)} className="mt-3 block border-t border-line pt-2.5 text-[12px] text-muted hover:text-ink">
-            More appearance options →
+            {lt('theme.moreOptions')}
           </Link>
         </div>
       )}

@@ -36,6 +36,8 @@ Data lives in `data/` (SQLite `lumen.db` plus uploaded files). Override it with 
 | `LUMEN_AUTO_BACKUP_DIR`, `LUMEN_AUTO_BACKUP_KEEP` | off, `7` | Local daily auto-backup: folder to write `.lumen` files into and how many to keep. |
 | `LUMEN_DISABLE_DEMO_SEED` | unset | `1` skips the auto-created demo deck on first run. |
 | `LUMEN_ALLOW_LOCAL_LINKS`, `LUMEN_YT_BASE` | unset | **Test seams** for the automated suite (local fixture URLs) — never set in production. |
+| `PW_CHROME_PATH` | unset | **Test seam** for Playwright: path to an existing Chromium binary when the browser CDN is unreachable (CI installs Playwright's own build and leaves it unset). |
+| `LD_LIBRARY_PATH` | unset | Shared-library path for that Chromium binary — set it together with `PW_CHROME_PATH`. |
 
 **Demo deck:** on the first run against an empty database (no decks at all), Lumen automatically seeds a ready-made study deck — “Biology — Cells, Mitosis & DNA” (🧬) with 26 questions, 12 flashcards and a few days of practice history — so every screen has something to explore. It never re-seeds once you have decks of your own; delete it like any deck. Opt out with `LUMEN_DISABLE_DEMO_SEED=1`, or create it on demand in an existing library with `npm run seed:demo`.
 
@@ -168,5 +170,6 @@ Themes are plain CSS: each `[data-theme="…"]` block in `web/src/index.css` set
 | `/deck/:id/guide` | Study guides and summaries |
 | `/deck/:id/sources` | Sources; cuts are listed under their original |
 | `/deck/:id/sources/:fileId` | Reader (`?page=`), Katana (`?cut=1`), cut result (`?fresh=1`) |
+| `/*` | NotFound — any URL that isn't listed above |
 
 All in-app links are built with `web/src/paths.ts`, so they're always absolute. Old URLs (`/deck/:id/drill`, `/files/...`) redirect to the new ones.

@@ -3,7 +3,7 @@ import { X } from 'lucide-react';
 import { pdfPageCount, usePdf } from '../pdf';
 import { PdfCutter } from './PdfCutter';
 import { Loading, Modal, Spinner } from './ui';
-import { t as lt } from '../i18n';
+import { t as lt, tf } from '../i18n';
 
 export interface UploadItem {
   id: string;
@@ -28,9 +28,9 @@ export function rangeError(it: UploadItem): string | null {
   if (it.error) return it.error;
   const f = parseInt(it.from, 10);
   const t = parseInt(it.to, 10);
-  if (!f || !t) return 'Enter a page range';
-  if (t > it.pages) return `Only ${it.pages} pages`;
-  if (f > t) return 'Start is after end';
+  if (!f || !t) return lt('ul.enterRange');
+  if (t > it.pages) return tf('ul.onlyPages', { n: it.pages });
+  if (f > t) return lt('ul.startAfterEnd');
   return null;
 }
 
@@ -121,8 +121,8 @@ export function UploadList({ uploads, compact }: { uploads: ReturnType<typeof us
           drag ? 'border-ink bg-paper' : 'border-line-strong hover:border-faint hover:bg-paper'
         }`}
       >
-        <div className="text-[14px] font-medium">{uploads.items.length ? 'Add more files' : 'Drop files here, or click to choose'}</div>
-        <div className="mt-1 text-[12.5px] text-muted">PDF, PowerPoint, Word, TXT or Markdown · up to 200 MB each</div>
+        <div className="text-[14px] font-medium">{uploads.items.length ? lt('upload.addMore') : lt('upload.dropHere')}</div>
+        <div className="mt-1 text-[12.5px] text-muted">{lt('upload.formats')}</div>
         <input
           ref={input}
           type="file"
@@ -135,7 +135,11 @@ export function UploadList({ uploads, compact }: { uploads: ReturnType<typeof us
           }}
         />
       </div>
-      {uploads.rejected > 0 && <div className="mt-2 text-[12.5px] text-bad">{uploads.rejected} file(s) skipped. Only PDF, TXT and Markdown are supported.</div>}
+      {uploads.rejected > 0 && (
+        <div className="mt-2 text-[12.5px] text-bad">
+          {uploads.rejected} {lt('upload.skipped')}
+        </div>
+      )}
 
       {uploads.items.length > 0 && (
         <ul className="mt-3 divide-y divide-line rounded-lg border border-line">
@@ -148,15 +152,15 @@ export function UploadList({ uploads, compact }: { uploads: ReturnType<typeof us
                   <div className="truncate text-[13.5px] font-medium">{it.file.name}</div>
                   <div className="num text-[12px] text-muted">
                     {fmtSize(it.file.size)}
-                    {it.isPdf && it.pages != null && it.pages > 0 ? ` · ${it.pages} pages` : ''}
-                    {it.isPdf && it.pages === -1 && <span> · hard-to-read PDF — the whole file will be used</span>}
+                    {it.isPdf && it.pages != null && it.pages > 0 ? tf('upload.pagesCount', { n: it.pages }) : ''}
+                    {it.isPdf && it.pages === -1 && <span> {lt('upload.hardToRead')}</span>}
                     {err && <span className="text-bad"> · {err}</span>}
                   </div>
                 </div>
                 {it.isPdf && it.pages === null && <Spinner className="size-3.5" />}
                 {it.isPdf && it.pages != null && it.pages > 0 && (
                   <div className="flex items-center gap-1.5 text-[12.5px] text-muted">
-                    <span>Pages</span>
+                    <span>{lt('upload.pages')}</span>
                     <input
                       className="input num h-8 w-14 px-1 text-center font-mono text-[12.5px]"
                       value={it.from}
@@ -175,7 +179,7 @@ export function UploadList({ uploads, compact }: { uploads: ReturnType<typeof us
                       onClick={() => setPicking(it)}
                       className="ml-1 rounded-md px-2 py-1 font-medium text-ink underline decoration-line-strong underline-offset-2 hover:decoration-ink"
                     >
-                      Preview
+                      {lt('upload.preview')}
                     </button>
                   </div>
                 )}
@@ -218,8 +222,8 @@ function PickPages({ item, onClose, onPick }: { item: UploadItem | null; onClose
             doc={doc}
             initialFrom={parseInt(item.from, 10) || 1}
             initialTo={parseInt(item.to, 10) || doc.numPages}
-            heading="Which pages should Lumen study?"
-            confirmLabel="Use these pages"
+            heading={lt('upload.whichPages')}
+            confirmLabel={lt('upload.useThesePages')}
             onConfirm={onPick}
           />
         )}

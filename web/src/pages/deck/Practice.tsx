@@ -8,7 +8,7 @@ import { Button, Empty, Indeterminate, Loading, Select, btn, useToast, askText }
 import { QuestionView, isAnswered } from '../../components/QuestionView';
 import { useDeck, useScopeOptions } from './DeckLayout';
 import { useCountUp } from '../../motion';
-import { t as lt } from '../../i18n';
+import { t as lt, tn, tf } from '../../i18n';
 
 type Mode = 'all' | 'new' | 'mistakes' | 'weak' | 'cram';
 type Difficulty = 'mixed' | 'easy' | 'medium' | 'hard';
@@ -129,7 +129,7 @@ export default function Practice() {
 
   const report = async () => {
     if (!q) return;
-    const reason = await askText('What’s wrong with this question?', { placeholder: 'Optional — e.g. the answer is wrong', ok: 'Report' });
+    const reason = await askText(lt('pr.reportTitle'), { placeholder: lt('pr.reportPlaceholder'), ok: lt('pr.report') });
     if (reason === null) return;
     await api(`/questions/${q.id}/report`, { body: { reason } }).catch(() => {});
     toast(lt('toast.thanks.that.question.wont.appear.again'));
@@ -182,11 +182,11 @@ export default function Practice() {
   const examDays = deck.exam_date ? Math.ceil((new Date(deck.exam_date + 'T23:59:59').getTime() - Date.now()) / 86400000) : null;
   const examSoon = examDays !== null && examDays >= 0 && examDays <= 3;
   const MODES: { value: Mode; label: string; icon: LucideIcon }[] = [
-    { value: 'all', label: 'Adaptive', icon: Sparkles },
-    { value: 'new', label: 'Unseen', icon: EyeOff },
-    { value: 'mistakes', label: 'Mistakes', icon: RotateCcw },
-    { value: 'weak', label: 'Weak spots', icon: Crosshair },
-    ...(examSoon || mode === 'cram' ? [{ value: 'cram' as const, label: 'Exam day', icon: Zap }] : []),
+    { value: 'all', label: lt('pr.modeAdaptive'), icon: Sparkles },
+    { value: 'new', label: lt('pr.modeUnseen'), icon: EyeOff },
+    { value: 'mistakes', label: lt('pr.modeMistakes'), icon: RotateCcw },
+    { value: 'weak', label: lt('ov.weakSpots'), icon: Crosshair },
+    ...(examSoon || mode === 'cram' ? [{ value: 'cram' as const, label: lt('pr.modeExam'), icon: Zap }] : []),
   ];
 
   return (
@@ -220,12 +220,12 @@ export default function Practice() {
             className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium transition ${showFilters || filtersActive ? 'bg-sunk text-ink' : 'text-muted hover:bg-sunk hover:text-ink'}`}
           >
             <SlidersHorizontal className="size-3.5" strokeWidth={1.75} />
-            Filters
+            {lt('pr.filters')}
             {filtersActive && <span aria-hidden className="size-1.5 rounded-full bg-mark-strong" />}
           </button>
           {concept && (
             <span className="inline-flex h-8 items-center gap-1.5 rounded-full bg-mark pl-3 pr-1.5 text-[12.5px] font-medium">
-              Focus: <Rich text={concept.name} />
+              {lt('pr.focus')} <Rich text={concept.name} />
               <button onClick={() => setParam('concept', 0)} className="rounded-full p-0.5 hover:bg-mark-strong" aria-label={lt('aria.clear.focus')}>
                 <X className="size-3.5" />
               </button>
@@ -235,11 +235,15 @@ export default function Practice() {
           <div className="ml-auto flex items-center gap-3">
             <AccuracyRing value={session.answered ? Math.round((session.correct / session.answered) * 100) : null} />
             <div className="leading-tight">
-              <div className="num text-[13px] font-semibold text-ink">{session.answered ? pct(session.correct / session.answered) : '—'} correct</div>
-              <div className="num text-[11.5px] text-muted">{session.answered} answered</div>
+              <div className="num text-[13px] font-semibold text-ink">
+                {session.answered ? pct(session.correct / session.answered) : '—'} {lt('pr.correct')}
+              </div>
+              <div className="num text-[11.5px] text-muted">
+                {session.answered} {lt('pr.answered')}
+              </div>
             </div>
             {session.streak >= 2 && (
-              <span className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-mark-strong" title={`${session.streak} in a row`}>
+              <span className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-mark-strong" title={tf('pr.inARow', { n: session.streak })}>
                 <Flame className="size-4" strokeWidth={2} />
                 {session.streak}
               </span>
@@ -248,7 +252,7 @@ export default function Practice() {
               <>
                 <span aria-hidden className="h-6 w-px bg-line" />
                 <button type="button" onClick={() => setSummary(true)} className="flex h-8 items-center rounded-full px-3 text-[12.5px] font-medium text-muted transition hover:bg-sunk hover:text-ink">
-                  End session
+                  {lt('pr.endSession')}
                 </button>
               </>
             )}
@@ -263,10 +267,10 @@ export default function Practice() {
               value={difficulty}
               onChange={setDifficulty}
               options={[
-                { value: 'mixed', label: 'Any difficulty' },
-                { value: 'easy', label: 'Easier' },
-                { value: 'medium', label: 'Medium' },
-                { value: 'hard', label: 'Harder' },
+                { value: 'mixed', label: lt('pr.diffAny') },
+                { value: 'easy', label: lt('pr.diffEasier') },
+                { value: 'medium', label: lt('pr.diffMedium') },
+                { value: 'hard', label: lt('pr.diffHarder') },
               ]}
             />
             {filtersActive && (
@@ -278,13 +282,13 @@ export default function Practice() {
                 }}
                 className="text-[12.5px] font-medium text-muted underline decoration-line underline-offset-2 hover:text-ink"
               >
-                Reset
+                {lt('pr.reset')}
               </button>
             )}
           </div>
         )}
         {pool && pool.total > 0 && (
-          <div className="h-1.5 w-full bg-sunk" title={`${seen} of ${pool.total} questions seen`}>
+          <div className="h-1.5 w-full bg-sunk" title={tf('pr.seenOf', { seen, total: pool.total })}>
             <div className="h-full bg-mark-strong transition-[width] duration-500" style={{ width: `${(seen / pool.total) * 100}%` }} />
           </div>
         )}
@@ -302,8 +306,8 @@ export default function Practice() {
         <div className="border-b border-mark-strong/40 bg-mark/30">
           <p className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-1.5 px-5 py-2 text-[12.5px] text-ink md:px-8">
             <Zap aria-hidden className="size-3.5 shrink-0" strokeWidth={2} />
-            <b>{lt('practice.exam.day.mode')}</b> — your weakest material first, rapid-fire, nothing new.
-            {examDays !== null && examDays >= 0 && <span className="text-ink-2">{examDays === 0 ? 'The exam is today.' : `${examDays} day${examDays === 1 ? '' : 's'} to go.`}</span>}
+            <b>{lt('practice.exam.day.mode')}</b> {lt('pr.cramTail')}
+            {examDays !== null && examDays >= 0 && <span className="text-ink-2">{examDays === 0 ? lt('pr.examToday') : tn('pr.daysToGo', examDays)}</span>}
           </p>
         </div>
       )}
@@ -337,19 +341,20 @@ export default function Practice() {
             </div>
           ) : mode === 'cram' ? (
             <Empty icon={<Zap />} title={lt('title.nothing.to.cram.yet')} action={<Button onClick={() => setMode('all')}>{lt('practice.back')}</Button>}>
-              Exam-day mode only replays questions you’ve already practiced — answer some in adaptive mode first, then come back.
+              {lt('pr.cramEmpty')}
             </Empty>
           ) : mode === 'mistakes' ? (
             <Empty icon={<CircleCheck />} title={lt('title.no.mistakes.to.review')} action={<Button onClick={() => setMode('all')}>{lt('practice.back')}</Button>}>
-              Every question you missed has since been answered correctly.
+              {lt('pr.mistakesEmpty')}
             </Empty>
           ) : mode === 'weak' ? (
             <Empty icon={<Crosshair />} title={lt('title.no.weak.spots.right.now')} action={<Button onClick={() => setMode('all')}>{lt('practice.back')}</Button>}>
-              Everything you’ve practiced is holding strong. New material doesn’t count as weak — adaptive mode introduces it.
+              {lt('pr.weakEmpty')}
             </Empty>
           ) : mode === 'new' ? (
             <Empty icon={<CircleCheck />} title={lt('title.you.ve.seen.every.question')} action={<Button onClick={() => setMode('all')}>{lt('practice.keep.going')}</Button>}>
-              Adaptive mode keeps reviewing what you’re weakest on{deck.ai ? ' and writes fresh questions as you go' : ''}.
+              {lt('pr.newEmpty1')}
+              {deck.ai ? lt('pr.newEmpty2') : ''}.
             </Empty>
           ) : (
             <Empty
@@ -357,11 +362,11 @@ export default function Practice() {
               title={lt('title.no.questions.yet')}
               action={
                 <Link to={paths.sources(deck.id)} className={btn('primary')}>
-                  Add a source
+                  {lt('pr.addSource')}
                 </Link>
               }
             >
-              Questions are generated from your sources.
+              {lt('pr.noQuestions')}
             </Empty>
           )
         ) : (
@@ -372,24 +377,24 @@ export default function Practice() {
               {!reveal ? (
                 <>
                   <Button variant="primary" size="lg" disabled={!isAnswered(q, response)} loading={submitting} onClick={() => submit('answer')}>
-                    Check answer <span className="kbd ml-1 border-on-ink/25 bg-on-ink/10 text-on-ink/70 shadow-none">↵</span>
+                    {lt('pr.checkAnswer')} <span className="kbd ml-1 border-on-ink/25 bg-on-ink/10 text-on-ink/70 shadow-none">↵</span>
                   </Button>
                   <Button variant="ghost" size="lg" onClick={() => submit('giveup')} disabled={submitting}>
-                    I don’t know
+                    {lt('pr.dontKnow')}
                   </Button>
                   <Button variant="ghost" size="lg" onClick={() => submit('skip')} disabled={submitting} className="ml-auto text-muted">
-                    Skip
+                    {lt('action.skip')}
                   </Button>
                 </>
               ) : (
                 <Button variant="primary" size="lg" onClick={() => next()} loading={loading}>
-                  Next question <span className="kbd ml-1 border-on-ink/25 bg-on-ink/10 text-on-ink/70 shadow-none">↵</span>
+                  {lt('pr.nextQuestion')} <span className="kbd ml-1 border-on-ink/25 bg-on-ink/10 text-on-ink/70 shadow-none">↵</span>
                 </Button>
               )}
             </div>
             {!reveal && q.type !== 'short' && (
               <p className="kbd-hint mt-2.5 text-[12px] text-faint">
-                Keys: <span className="kbd">{q.type === 'tf' ? 'T' : 'A'}</span>
+                {lt('pr.keys')} <span className="kbd">{q.type === 'tf' ? 'T' : 'A'}</span>
                 {q.type === 'tf' ? (
                   <>
                     {' '}
@@ -400,7 +405,7 @@ export default function Practice() {
                     –<span className="kbd">{'ABCDEFGH'[(q.options?.length ?? 4) - 1]}</span>
                   </>
                 )}{' '}
-                to choose, <span className="kbd">↵</span> to check
+                {lt('pr.toChoose')} <span className="kbd">↵</span> {lt('pr.toCheck')}
               </p>
             )}
             {pool?.toppingUp && <p className="mt-6 text-[12px] text-muted">{lt('practice.writing.bg')}</p>}
@@ -416,7 +421,7 @@ function AccuracyRing({ value }: { value: number | null }) {
   const r = 13;
   const c = 2 * Math.PI * r;
   return (
-    <span className="inline-flex size-9 shrink-0 items-center justify-center" role="img" aria-label={value === null ? 'No answers yet this session' : `${value}% correct this session`}>
+    <span className="inline-flex size-9 shrink-0 items-center justify-center" role="img" aria-label={value === null ? lt('pr.noAnswersSession') : tf('pr.pctSession', { pct: value })}>
       <svg viewBox="0 0 32 32" className="size-9 -rotate-90" aria-hidden>
         <circle cx="16" cy="16" r={r} fill="none" strokeWidth="3.5" className="stroke-line" />
         <circle
@@ -468,8 +473,8 @@ function SessionSummary({
       <div className="mt-2 flex flex-wrap items-end gap-x-6 gap-y-2">
         <div className="num font-serif text-[64px] font-[400] leading-[0.9] tracking-[-0.03em]">{accShown}%</div>
         <p className="max-w-sm pb-1.5 text-[14px] leading-snug text-ink-2">
-          {answered} question{answered === 1 ? '' : 's'} in {minutes} minute{minutes === 1 ? '' : 's'}
-          {bestStreak >= 3 && <> · best run {bestStreak} in a row</>}.
+          {answered} {tn('pr.qWord', answered)} {lt('pr.inWord')} {tn('pr.minWord', minutes)}
+          {bestStreak >= 3 && <>{tf('pr.bestRun', { n: bestStreak })}</>}.
         </p>
       </div>
       <p className="mt-4 max-w-md text-[13px] leading-relaxed text-muted">{lt('practice.recap.help')}</p>
@@ -487,15 +492,15 @@ function SessionSummary({
       )}
       <div className="mt-8 flex flex-wrap gap-2">
         <Button variant="primary" size="lg" onClick={onContinue}>
-          Keep practicing
+          {lt('pr.keepPracticing')}
         </Button>
         {missed.length > 0 && (
           <Button size="lg" onClick={onMistakes}>
-            Review mistakes
+            {lt('pr.reviewMistakes')}
           </Button>
         )}
         <Link to={paths.deck(deckId)} className={btn('ghost', 'lg')}>
-          Done for now
+          {lt('pr.doneForNow')}
         </Link>
       </div>
     </div>

@@ -3,7 +3,7 @@ import { Minus, Plus, ChevronUp, ChevronDown } from 'lucide-react';
 import { TextLayer } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { renderPage, usePdf, type PdfDoc, type PdfSource } from '../pdf';
 import { Spinner } from './ui';
-import { t as lt } from '../i18n';
+import { t as lt, tf } from '../i18n';
 
 /** Lazily rendered page canvas (renders only near the viewport). With textLayer, a pdf.js
  *  text layer sits over the canvas so page text is selectable and readable by screen
@@ -85,7 +85,7 @@ export function PdfPage({
   return (
     <div ref={wrap} className={`pdf-page relative overflow-hidden bg-white ${className}`} style={{ width, height: Math.round(width * (own ?? aspect)) }}>
       <canvas ref={canvas} aria-hidden="true" className={`block transition-opacity duration-300 ${ready ? 'opacity-100' : 'opacity-0'}`} />
-      {textLayer && <div ref={layerBox} className="pdf-text-layer" role="group" aria-label={`Page ${pageNo} text`} />}
+      {textLayer && <div ref={layerBox} className="pdf-text-layer" role="group" aria-label={tf('aria.pageText', { page: pageNo })} />}
     </div>
   );
 }
@@ -189,7 +189,9 @@ export function PdfViewer({
             onChange={(e) => setJump(e.target.value.replace(/\D/g, ''))}
             aria-label={lt('aria.go.to.page')}
           />
-          <span className="num">of {doc?.numPages ?? '–'}</span>
+          <span className="num">
+            {lt('cutter.of')} {doc?.numPages ?? '–'}
+          </span>
           {pageLabel && doc && <span className="hidden text-faint sm:inline">· {pageLabel(current)}</span>}
         </form>
         <div className="flex items-center gap-0.5 border-l border-line pl-3">
@@ -211,7 +213,11 @@ export function PdfViewer({
             <Spinner className="size-5" />
           </div>
         )}
-        {error && <div className="p-10 text-center text-[13px] text-bad">Couldn’t open this PDF. {error}</div>}
+        {error && (
+          <div className="p-10 text-center text-[13px] text-bad">
+            {lt('pdf.cantOpen')} {error}
+          </div>
+        )}
         {doc && (
           <div className="flex flex-col items-center gap-6 px-8 py-8">
             {Array.from({ length: doc.numPages }, (_, i) => (

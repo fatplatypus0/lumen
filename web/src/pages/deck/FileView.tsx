@@ -9,7 +9,7 @@ import { PdfCutter } from '../../components/PdfCutter';
 import { usePdf } from '../../pdf';
 import { useDeck } from './DeckLayout';
 import { StatusText, pageInfo } from './Sources';
-import { t } from '../../i18n';
+import { t, tn, tf } from '../../i18n';
 
 export default function FileView() {
   const { materialId } = useParams();
@@ -35,9 +35,9 @@ export default function FileView() {
   if (missing)
     return (
       <div className="mx-auto max-w-md px-6 py-20 text-center">
-        <h1 className="font-serif text-[26px]">Source not found</h1>
+        <h1 className="font-serif text-[26px]">{t('fv.notFound')}</h1>
         <Link to={paths.sources(deck.id)} className={btn('primary', 'md', 'mt-6')}>
-          Back to sources
+          {t('fv.backToSources')}
         </Link>
       </div>
     );
@@ -66,7 +66,7 @@ export default function FileView() {
               <>
                 <span className="text-faint">·</span>
                 <Link to={paths.file(id, parent.id)} className="hover:text-ink hover:underline">
-                  Cut from {parent.name}
+                  {tf('fv.cutFrom', { name: parent.name })}
                 </Link>
               </>
             )}
@@ -78,14 +78,14 @@ export default function FileView() {
             value={mode}
             onChange={go}
             options={[
-              { value: 'view', label: 'Read' },
-              { value: 'cut', label: 'Cut pages' },
+              { value: 'view', label: t('fv.read') },
+              { value: 'cut', label: t('fv.cutPages') },
             ]}
           />
         )}
         <div className="flex items-center gap-2">
           <a href={`${fileUrl}?download=1`} className={btn('secondary', 'sm')}>
-            Download
+            {t('katana.download')}
           </a>
           {fileIsMissing(material) && (
             <button
@@ -103,17 +103,17 @@ export default function FileView() {
                 }
               }}
             >
-              Restore original file
+              {t('sources.restoreFile')}
             </button>
           )}
           {material.status === 'ready' && (
             <Link to={paths.walk(id, material.id)} className={btn('secondary', 'sm')}>
-              Walkthrough
+              {t('nav.walkthrough')}
             </Link>
           )}
           {material.status === 'ready' && (
             <Link to={paths.practice(id, { file: material.id })} className={btn('primary', 'sm')}>
-              Practice this source
+              {t('sources.practiceThis')}
             </Link>
           )}
         </div>
@@ -122,16 +122,15 @@ export default function FileView() {
       {fresh && mode === 'view' && (
         <div className="no-print flex shrink-0 items-center gap-3 border-b border-line bg-mark/40 px-5 py-2.5 text-[13px]">
           <span className="min-w-0 flex-1">
-            <span className="font-semibold">Cut complete.</span> This file contains only {material.page_count} page{material.page_count === 1 ? '' : 's'}
-            {material.page_from ? ` — pages ${material.page_from}–${material.page_to} of the original` : ''}.
-            {material.study ? ' Questions and flashcards are being written from these pages only.' : ''}
+            <span className="font-semibold">{t('fv.cutComplete')}</span> {t('fv.containsOnly')} {material.page_count} ${tn('fv.pageWord', material.page_count ?? 0)}
+            {material.page_from ? tf('fv.pagesOf', { from: material.page_from ?? '', to: material.page_to ?? '' }) : ''}.{material.study ? t('fv.studyOnly') : ''}
           </span>
           <button onClick={() => go('cut')} className="shrink-0 font-medium underline underline-offset-2">
-            Cut again
+            {t('fv.cutAgain')}
           </button>
           {parent && (
             <Link to={paths.file(id, parent.id)} className="shrink-0 font-medium underline underline-offset-2">
-              Original
+              {t('fv.original')}
             </Link>
           )}
           <button onClick={() => nav(paths.file(id, material.id), { replace: true })} className="rounded p-0.5 hover:bg-mark" aria-label={t('aria.dismiss.2')}>
@@ -170,7 +169,7 @@ function CutMode({ url, material, pageLabel, onDone }: { url: string; material: 
   const [busy, setBusy] = useState(false);
 
   if (error) return <div className="p-10 text-center text-[13px] text-bad">{error}</div>;
-  if (!doc) return <Loading label="Opening PDF…" />;
+  if (!doc) return <Loading label={t('fv.openingPdf')} />;
 
   return (
     <PdfCutter
@@ -189,11 +188,11 @@ function CutMode({ url, material, pageLabel, onDone }: { url: string; material: 
       }}
     >
       <label className="block">
-        <span className="mb-1.5 block text-[12px] text-muted">Name of the new file</span>
+        <span className="mb-1.5 block text-[12px] text-muted">{t('fv.newFileName')}</span>
         <input className="input" placeholder={t('ph.automatic')} value={name} onChange={(e) => setName(e.target.value)} />
       </label>
-      <Toggle checked={study} onChange={setStudy} label="Write questions and flashcards from these pages" />
-      <p className="text-[12px] leading-relaxed text-muted">The original stays untouched. The cut opens as its own file.</p>
+      <Toggle checked={study} onChange={setStudy} label={t('fv.writeFromPages')} />
+      <p className="text-[12px] leading-relaxed text-muted">{t('fv.originalUntouched')}</p>
     </PdfCutter>
   );
 }
@@ -207,10 +206,10 @@ function TextView({ id }: { id: number }) {
   return (
     <div className="flex-1 overflow-auto bg-canvas px-5 py-8">
       <div className="mx-auto max-w-[68ch] space-y-6">
-        {pages.length === 0 && <p className="text-center text-[13px] text-muted">No text extracted yet.</p>}
+        {pages.length === 0 && <p className="text-center text-[13px] text-muted">{t('fv.noText')}</p>}
         {pages.map((p) => (
           <div key={p.page_no} className="whitespace-pre-wrap bg-surface px-10 py-10 font-serif text-[16px] leading-[1.7] text-ink-2 shadow-sm">
-            <div className="num mb-4 font-sans text-[11px] text-faint">Section {p.page_no}</div>
+            <div className="num mb-4 font-sans text-[11px] text-faint">{tf('fv.sectionN', { n: p.page_no })}</div>
             {p.text}
           </div>
         ))}

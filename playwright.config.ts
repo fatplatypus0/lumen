@@ -2,11 +2,6 @@ import { defineConfig, devices } from '@playwright/test';
 
 const PORT = Number(process.env.PORT ?? 4311);
 
-/**
- * Sandboxes without access to Playwright's browser CDN set PW_CHROME_PATH (plus
- * LD_LIBRARY_PATH for that binary's shared libraries) to drive an existing Chromium.
- * CI installs Playwright's own build and leaves both unset.
- */
 const executablePath = process.env.PW_CHROME_PATH;
 
 export default defineConfig({

@@ -1,4 +1,4 @@
-import { useLocale } from '../i18n';
+import { t as mt, tf, tf as mtf, tn, tn as mtn, useLocale } from '../i18n';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, BookOpenCheck, Check, ChevronRight, Crosshair, Layers, PencilLine, RotateCcw } from 'lucide-react';
@@ -12,7 +12,7 @@ import { useTitle } from '../title';
  * dates — each line a single click into the right study session. */
 export default function Today() {
   const { t } = useLocale();
-  useTitle('Today');
+  useTitle(t('nav.today'));
   const [plan, setPlan] = useState<TodayPlan | null>(null);
 
   useEffect(() => {
@@ -41,11 +41,11 @@ export default function Today() {
             title={t('title.nothing.planned.yet')}
             action={
               <Link to={paths.newDeck()} className={btn('primary')}>
-                Create a deck
+                {t('today.createDeck')}
               </Link>
             }
           >
-            Once you have a deck, this page becomes your daily plan — due cards, exam countdowns, and how much to study each day.
+            {t('today.blurb')}
           </Empty>
         </div>
       </div>
@@ -73,16 +73,13 @@ export default function Today() {
           <div className="min-w-0 flex-1">
             <div className="eyebrow">{t('today.plan')}</div>
             <p className="num mt-1 text-[13.5px] text-ink-2">
-              <b className="text-ink">
-                {totals.remaining} item{totals.remaining === 1 ? '' : 's'}
-              </b>{' '}
-              across {plan.decks.filter((d) => deckTasks(d).length > 0).length} deck{plan.decks.filter((d) => deckTasks(d).length > 0).length === 1 ? '' : 's'} · about{' '}
+              <b className="text-ink">{tn('today.item', totals.remaining)}</b> {t('today.across')} {tn('today.deck', plan.decks.filter((d) => deckTasks(d).length > 0).length)} · {t('today.about')}{' '}
               {Math.max(1, Math.round(totals.minutes))} min
-              {totals.done > 0 && <span className="text-muted"> · {totals.done} done so far</span>}
+              {totals.done > 0 && <span className="text-muted"> · {tf('today.doneSoFar', { n: totals.done })}</span>}
             </p>
           </div>
           <Link to={next.tasks[0].to} className={btn('primary', 'sm')}>
-            Start with {next.d.title.length > 24 ? 'this deck' : next.d.title} <ArrowRight className="size-3.5" />
+            {t('today.startWith')} {next.d.title.length > 24 ? t('today.thisDeck') : next.d.title} <ArrowRight className="size-3.5" />
           </Link>
         </div>
       ) : (
@@ -92,14 +89,15 @@ export default function Today() {
             <Check className="draw-check size-5" strokeWidth={2.5} />
           </span>
           <div className="rise min-w-0 flex-1" style={{ animationDelay: '0.1s' }}>
-            <div className="font-serif text-[22px] leading-tight text-ink">Today’s plan is done.</div>
+            <div className="font-serif text-[22px] leading-tight text-ink">{t('today.planDone')}</div>
             <p className="mt-0.5 text-[13px] text-muted">
-              {totals.done > 0 ? `${totals.done} reviews and answers in the book. ` : ''}Spaced repetition does the rest — come back tomorrow, or get ahead now.
+              {totals.done > 0 ? `${tf('today.reviewsInBook', { n: totals.done })} ` : ''}
+              {t('today.spacedRest')}
             </p>
           </div>
           {plan.decks.some((d) => d.questions > 0) && (
             <Link to={paths.practice(plan.decks.find((d) => d.questions > 0)!.id)} className={btn('secondary', 'sm')}>
-              Practice anyway
+              {t('today.practiceAnyway')}
             </Link>
           )}
         </div>
@@ -124,7 +122,7 @@ function Header({ date }: { date: string }) {
         <p className="mt-2 text-[14px] text-muted">{nice}</p>
       </div>
       <Link to={paths.library()} className={btn('secondary')}>
-        Library
+        {t('nav.library')}
       </Link>
     </div>
   );
@@ -144,11 +142,11 @@ interface Task {
 function deckTasks(d: TodayDeck): Task[] {
   const tasks: Task[] = [];
   if (d.reviews_due + d.new_quota > 0) {
-    const bits = [d.reviews_due > 0 ? `${d.reviews_due} due` : '', d.new_quota > 0 ? `${d.new_quota} new` : ''].filter(Boolean).join(' · ');
+    const bits = [d.reviews_due > 0 ? mtf('today.dueN', { n: d.reviews_due }) : '', d.new_quota > 0 ? mtf('today.newN', { n: d.new_quota }) : ''].filter(Boolean).join(' · ');
     tasks.push({
       key: 'cards',
       icon: Layers,
-      label: `Flashcards — ${bits}`,
+      label: mtf('today.taskCards', { bits }),
       count: d.reviews_due + d.new_quota,
       minutes: d.reviews_due * 0.4 + d.new_quota * 0.6,
       to: paths.cards(d.id, { new: d.new_quota }),
@@ -158,7 +156,7 @@ function deckTasks(d: TodayDeck): Task[] {
     tasks.push({
       key: 'savant',
       icon: BookOpenCheck,
-      label: `${d.savant_due} chapter review${d.savant_due === 1 ? '' : 's'}`,
+      label: mtn('today.chapterReview', d.savant_due),
       count: d.savant_due,
       minutes: d.savant_due * 4,
       to: paths.savant(d.id),
@@ -171,7 +169,7 @@ function deckTasks(d: TodayDeck): Task[] {
         ? {
             key: 'practice',
             icon: Crosshair,
-            label: `Target ${d.weak_spots} weak spot${d.weak_spots === 1 ? '' : 's'} — ${practiceLeft} question${practiceLeft === 1 ? '' : 's'}${d.weakest ? ` · ${d.weakest}` : ''}`,
+            label: `${mt('today.target')} ${mtn('today.weakSpot', d.weak_spots)} — ${mtn('today.question', practiceLeft)}${d.weakest ? ` · ${d.weakest}` : ''}`,
             count: practiceLeft,
             minutes: practiceLeft * 0.5,
             to: paths.practice(d.id, { mode: 'weak' }),
@@ -179,7 +177,7 @@ function deckTasks(d: TodayDeck): Task[] {
         : {
             key: 'practice',
             icon: PencilLine,
-            label: `Practice ${practiceLeft} question${practiceLeft === 1 ? '' : 's'}`,
+            label: `${mt('today.practiceWord')} ${mtn('today.question', practiceLeft)}`,
             count: practiceLeft,
             minutes: practiceLeft * 0.5,
             to: paths.practice(d.id),
@@ -189,7 +187,7 @@ function deckTasks(d: TodayDeck): Task[] {
     tasks.push({
       key: 'mistakes',
       icon: RotateCcw,
-      label: `Fix ${d.mistakes} past mistake${d.mistakes === 1 ? '' : 's'}`,
+      label: `${mt('today.fix')} ${mtn('today.mistake', d.mistakes)}`,
       count: d.mistakes,
       minutes: d.mistakes * 0.5,
       to: paths.practice(d.id, { mode: 'mistakes' }),
@@ -218,18 +216,18 @@ function DeckPlan({ d }: { d: TodayDeck }) {
               ) : (
                 <span className="text-[12.5px] text-muted">{examChip(d.days_left)}</span>
               ))}
-            {d.exam_past && <span className="text-[12.5px] text-faint">exam passed</span>}
+            {d.exam_past && <span className="text-[12.5px] text-faint">{mt('today.examPassed')}</span>}
           </div>
           <div className="num mt-1 text-[12.5px] text-muted">
             {d.processing ? (
               <span className="inline-flex items-center gap-1.5">
-                <Spinner className="size-3" /> Preparing questions…
+                <Spinner className="size-3" /> {mt('today.preparingQ')}
               </span>
             ) : (
               <>
-                {done > 0 ? `${done} done today` : 'nothing done yet'}
-                {d.new_remaining > 0 && ` · ${d.new_remaining} card${d.new_remaining === 1 ? '' : 's'} still unseen`}
-                {d.days_left !== null && d.new_remaining > 0 && d.new_quota > 0 && ` · ${d.new_quota}/day keeps pace`}
+                {done > 0 ? mtf('today.doneToday', { n: done }) : mt('today.nothingYet')}
+                {d.new_remaining > 0 && ` · ${mtn('today.cardUnseen', d.new_remaining)}`}
+                {d.days_left !== null && d.new_remaining > 0 && d.new_quota > 0 && ` · ${mtf('today.pace', { n: d.new_quota })}`}
               </>
             )}
           </div>
@@ -255,13 +253,13 @@ function DeckPlan({ d }: { d: TodayDeck }) {
           <Check className="size-3.5 text-ink" strokeWidth={2.5} />
           {d.cards_total + d.questions === 0 ? (
             <span>
-              Nothing to study yet —{' '}
+              {mt('today.nothingStudyYet')}{' '}
               <Link to={paths.sources(d.id)} className="text-ink underline decoration-line underline-offset-2 hover:decoration-ink">
-                add a source
+                {mt('today.addSource')}
               </Link>
             </span>
           ) : (
-            'All clear for today.'
+            mt('today.allClear')
           )}
         </div>
       )}
@@ -269,7 +267,7 @@ function DeckPlan({ d }: { d: TodayDeck }) {
   );
 }
 
-const examChip = (days: number) => (days === 0 ? 'exam today' : days === 1 ? 'exam tomorrow' : `exam in ${days}d`);
+const examChip = (days: number) => (days === 0 ? mt('exam.today') : days === 1 ? mt('exam.tomorrow') : tf('exam.in', { n: days }));
 
 /** Same shape as the loaded page, so nothing jumps when the data lands. */
 function TodaySkeleton() {

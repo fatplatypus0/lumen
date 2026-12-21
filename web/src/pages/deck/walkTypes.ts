@@ -1,3 +1,4 @@
+import { t, tf } from '../../i18n';
 import type { Question, Response, Reveal } from '../../api';
 
 /**
@@ -52,16 +53,16 @@ export interface WalkData {
 export type Phase = 'predict' | 'read' | 'prove' | 'done';
 
 export const TEXT_SIZES = [15, 16, 17, 18, 20];
-const STATE_LABEL: Record<WalkState, string> = { visited: 'read, not checked yet', verified: 'page check passed', shaky: 'check not passed — revisit advised' };
+const STATE_LABEL: Record<WalkState, string> = { visited: 'wt.readNotChecked', verified: 'wt.checkPassed', shaky: 'wt.shakyLabel' };
 export const pageComplete = (p: WalkPage) => p.complete ?? (p.read_only ? p.state === 'visited' || p.state === 'verified' : p.state === 'verified' && p.proof_fresh !== false);
 export const pageNeedsQuestions = (p: WalkPage) => p.coverage === 'none' || p.coverage === 'few';
 export const pageStateLabel = (p: WalkPage) => {
-  if (p.run_state) return `questions in progress — ${p.run_state.correctIds.length + p.run_state.wrongIds.length} of ${p.questions} answered`;
-  if (p.read_only) return p.state ? 'marked read — not tested (no questions)' : 'not visited yet — no questions';
-  const base = p.state === 'verified' && p.proof_fresh === false ? 'check passed earlier — recheck due' : p.state ? STATE_LABEL[p.state] : 'not visited yet';
-  const score = p.total > 0 && (p.state === 'verified' || p.state === 'shaky') ? ` — last score ${p.correct}/${p.total}` : '';
-  const coverage = p.coverage === 'few' ? ` — ${p.questions} of ${p.target_questions} suggested questions` : p.coverage === 'low_text' ? ' — little readable text; coverage unknown' : '';
-  const recheck = p.state === 'verified' && p.proof_fresh !== false && p.next_recheck_at ? ` — next recheck ${dateLabel(p.next_recheck_at)}` : '';
+  if (p.run_state) return tf('wt.runProgress', { n: p.run_state.correctIds.length + p.run_state.wrongIds.length, total: p.questions });
+  if (p.read_only) return p.state ? t('wt.markedRead') : t('wt.noQuestionsR');
+  const base = p.state === 'verified' && p.proof_fresh === false ? t('wt.recheckDue') : p.state ? t(STATE_LABEL[p.state]) : t('wt.notVisited');
+  const score = p.total > 0 && (p.state === 'verified' || p.state === 'shaky') ? tf('wt.lastScore', { ok: p.correct, total: p.total }) : '';
+  const coverage = p.coverage === 'few' ? tf('wt.suggestedFew', { n: p.questions, total: p.target_questions }) : p.coverage === 'low_text' ? t('wt.lowText') : '';
+  const recheck = p.state === 'verified' && p.proof_fresh !== false && p.next_recheck_at ? tf('wt.nextRecheck', { when: dateLabel(p.next_recheck_at) }) : '';
   return `${base}${score}${coverage}${recheck}`;
 };
 export const dateLabel = (iso: string | null) => {

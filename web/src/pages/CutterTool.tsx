@@ -8,7 +8,7 @@ import { PdfCutter } from '../components/PdfCutter';
 import { PdfViewer } from '../components/PdfViewer';
 import { cutPdfBytes, downloadBytes, usePdf } from '../pdf';
 import { useTitle } from '../title';
-import { t, tf } from '../i18n';
+import { t, tf, tn } from '../i18n';
 
 type Result = { bytes: Uint8Array; from: number; to: number; name: string };
 
@@ -52,11 +52,9 @@ export default function CutterTool() {
   if (!file)
     return (
       <div className="mx-auto max-w-2xl px-5 pb-20 pt-16">
-        <div className="eyebrow">Tool</div>
+        <div className="eyebrow">{t('katana.tool')}</div>
         <h1 className="title mt-2">Katana</h1>
-        <p className="mt-3 max-w-lg text-[15px] leading-relaxed text-muted">
-          Keep only the pages you need — from page __ to page __ — then read or download the result. Your file never leaves this browser unless you save it to a deck.
-        </p>
+        <p className="mt-3 max-w-lg text-[15px] leading-relaxed text-muted">{t('katana.blurb')}</p>
         <div
           onDragOver={(e) => {
             e.preventDefault();
@@ -79,8 +77,8 @@ export default function CutterTool() {
           }}
           className={`mt-10 cursor-pointer rounded-xl border border-dashed px-6 py-16 text-center transition ${drag ? 'border-ink bg-surface' : 'border-line-strong bg-surface/60 hover:border-faint hover:bg-surface'}`}
         >
-          <div className="text-[15px] font-medium">Drop a PDF here, or click to choose</div>
-          <div className="mt-1 text-[13px] text-muted">Works with files of any length</div>
+          <div className="text-[15px] font-medium">{t('katana.drop')}</div>
+          <div className="mt-1 text-[13px] text-muted">{t('katana.anyLength')}</div>
           <input ref={input} type="file" accept="application/pdf,.pdf" className="hidden" onChange={(e) => void open(e.target.files?.[0])} />
         </div>
       </div>
@@ -96,19 +94,26 @@ export default function CutterTool() {
           <div className="min-w-0 flex-1">
             <div className="truncate text-[14px] font-medium">{result.name}</div>
             <div className="num text-[12px] text-muted">
-              {result.to - result.from + 1} page{result.to === result.from ? '' : 's'} · pages {result.from}–{result.to} of {file.name} · {(result.bytes.length / 1024).toFixed(0)} KB
+              {tf('katana.result', {
+                n: result.to - result.from + 1,
+                pages: tn('cutter.page', result.to - result.from + 1),
+                from: result.from,
+                to: result.to,
+                file: file.name,
+                kb: (result.bytes.length / 1024).toFixed(0),
+              })}
             </div>
           </div>
           <Button size="sm" variant="ghost" onClick={() => setResult(null)}>
-            Cut again
+            {t('katana.cutAgain')}
           </Button>
           <SaveToDeck result={result} />
           <Button size="sm" variant="primary" onClick={() => downloadBytes(result.bytes, result.name)}>
-            Download
+            {t('katana.download')}
           </Button>
         </div>
         <div className="shrink-0 border-b border-line bg-mark/40 px-5 py-2 text-[13px]">
-          <span className="font-semibold">Cut complete.</span> You’re looking at the new file only.
+          <span className="font-semibold">{t('katana.cutComplete')}</span> {t('katana.newFileOnly')}
         </div>
         <PdfViewer key={`${result.from}-${result.to}-${result.bytes.length}`} src={result.bytes} pageLabel={(n) => `original p. ${result.from + n - 1}`} className="min-h-0 flex-1" />
       </div>
@@ -122,14 +127,16 @@ export default function CutterTool() {
         </button>
         <div className="min-w-0 flex-1 truncate text-[14px] font-medium">{file.name}</div>
         <Button size="sm" variant="ghost" onClick={() => input.current?.click()}>
-          Open another PDF
+          {t('katana.openAnother')}
         </Button>
         <input ref={input} type="file" accept="application/pdf,.pdf" className="hidden" onChange={(e) => void open(e.target.files?.[0])} />
       </div>
       {error ? (
-        <div className="p-10 text-center text-[13px] text-bad">Couldn’t open this PDF. {error}</div>
+        <div className="p-10 text-center text-[13px] text-bad">
+          {t('pdf.cantOpen')} {error}
+        </div>
       ) : !doc ? (
-        <Loading label="Opening PDF…" />
+        <Loading label={t('katana.opening')} />
       ) : (
         <PdfCutter key={file.name} doc={doc} initialFrom={last?.from} initialTo={last?.to} onConfirm={cut} busy={busy} />
       )}
@@ -162,7 +169,7 @@ function SaveToDeck({ result }: { result: Result }) {
         toast(t('toast.saved.to.deck'));
         nav(paths.file(deckId, r.ids[0]));
       } else {
-        form.append('title', title || 'Untitled deck');
+        form.append('title', title || t('nd.untitled'));
         const d = await api<DeckSummary>('/decks', { form });
         nav(paths.deck(d.id));
       }
@@ -175,24 +182,24 @@ function SaveToDeck({ result }: { result: Result }) {
   return (
     <>
       <Button size="sm" onClick={() => setOpen(true)}>
-        Save to deck
+        {t('katana.saveToDeck')}
       </Button>
       <Modal open={open} onClose={() => setOpen(false)} title={t('title.save.to.a.deck')}>
         <div className="space-y-5 p-5">
-          <Select label="Deck" value={deckId} onChange={setDeckId} options={[{ value: 0, label: 'New deck…' }, ...decks.map((d) => ({ value: d.id, label: d.title }))]} />
+          <Select label={t('katana.deck')} value={deckId} onChange={setDeckId} options={[{ value: 0, label: t('katana.newDeckEllipsis') }, ...decks.map((d) => ({ value: d.id, label: d.title }))]} />
           {!deckId && (
             <label className="block">
-              <span className="eyebrow mb-1.5 block">Deck name</span>
+              <span className="eyebrow mb-1.5 block">{t('katana.deckName')}</span>
               <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} />
             </label>
           )}
-          <Toggle checked={study} onChange={setStudy} label="Write questions and flashcards from these pages" />
+          <Toggle checked={study} onChange={setStudy} label={t('katana.studyToggle')} />
           <div className="flex justify-end gap-2 border-t border-line pt-4">
             <Button variant="ghost" onClick={() => setOpen(false)}>
-              Cancel
+              {t('action.cancel')}
             </Button>
             <Button variant="primary" loading={busy} onClick={save}>
-              Save
+              {t('action.save')}
             </Button>
           </div>
         </div>

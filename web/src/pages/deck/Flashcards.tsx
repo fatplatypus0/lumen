@@ -47,9 +47,9 @@ export default function Flashcards() {
             value={tab}
             onChange={setTab}
             options={[
-              { value: 'review', label: 'Review' },
-              { value: 'browse', label: 'All cards' },
-              { value: 'match', label: 'Match' },
+              { value: 'review', label: lt('fc.tabReview') },
+              { value: 'browse', label: lt('fc.tabAll') },
+              { value: 'match', label: lt('fc.tabMatch') },
             ]}
           />
           <Select aria-label={lt('aria.source')} className="w-48 [&_select]:h-8 [&_select]:text-[12.5px]" value={materialId} onChange={setMaterialId} options={scope} />
@@ -267,20 +267,20 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
   if (empty)
     return (
       <Empty icon={<Layers />} title={lt('title.no.flashcards.yet')}>
-        Cards are made automatically from your sources. You can also write your own under “All cards”.
+        {lt('fc.emptyBlurb')}
       </Empty>
     );
   if (!queue) return <Loading />;
   if (!card) {
     const actions = (
       <>
-        <Button onClick={() => load(true)}>Practice all cards anyway</Button>
+        <Button onClick={() => load(true)}>{lt('fc.practiceAll')}</Button>
         <Link to={paths.practice(deckId)} className={btn('primary')}>
-          Go to practice
+          {lt('fc.goPractice')}
         </Link>
         {undoId && (
           <Button variant="ghost" onClick={() => void undo()}>
-            Undo last rating
+            {lt('fc.undoLast')}
           </Button>
         )}
       </>
@@ -294,26 +294,26 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
             <Check className="draw-check size-6" strokeWidth={2.5} />
           </span>
           <div className="rise mt-5 font-serif text-[26px] leading-tight text-ink" style={{ animationDelay: '0.12s' }}>
-            Done — {done} review{done === 1 ? '' : 's'}.
+            {tn('fc.done', done)}
           </div>
           <p className="rise mt-2 max-w-sm text-[13.5px] leading-relaxed text-muted" style={{ animationDelay: '0.2s' }}>
-            Each of these comes back right before you’d forget it. That’s today’s session — anything more is a head start.
+            {lt('fc.doneBlurb')}
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-2">{actions}</div>
         </div>
       );
     return (
       <Empty icon={<CalendarCheck />} title={lt('title.nothing.due.right.now')} action={actions}>
-        Each card comes back right before you would forget it.
+        {lt('fc.noDueBlurb')}
       </Empty>
     );
   }
 
   const ratings: { r: 1 | 2 | 3 | 4; label: string; iv: string; cls: string; hov: string }[] = [
-    { r: 1, label: 'Again', iv: card.intervals.again, cls: 'text-bad', hov: 'hover:border-bad/40 hover:bg-bad-bg' },
-    { r: 2, label: 'Hard', iv: card.intervals.hard, cls: 'text-ink-2', hov: 'hover:border-line-strong hover:bg-sunk' },
-    { r: 3, label: 'Good', iv: card.intervals.good, cls: 'text-good', hov: 'hover:border-good/40 hover:bg-good-bg' },
-    { r: 4, label: 'Easy', iv: card.intervals.easy, cls: 'text-ink', hov: 'hover:border-mark-strong hover:bg-mark/25' },
+    { r: 1, label: lt('fc.again'), iv: card.intervals.again, cls: 'text-bad', hov: 'hover:border-bad/40 hover:bg-bad-bg' },
+    { r: 2, label: lt('fc.hard'), iv: card.intervals.hard, cls: 'text-ink-2', hov: 'hover:border-line-strong hover:bg-sunk' },
+    { r: 3, label: lt('fc.good'), iv: card.intervals.good, cls: 'text-good', hov: 'hover:border-good/40 hover:bg-good-bg' },
+    { r: 4, label: lt('fc.easy'), iv: card.intervals.easy, cls: 'text-ink', hov: 'hover:border-mark-strong hover:bg-mark/25' },
   ];
   const stageBg = STATUS[card.stage] ?? 'bg-line-strong';
 
@@ -321,13 +321,18 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
     <div className="mx-auto max-w-[640px]">
       <div className="num mb-4 flex items-center justify-between text-[12.5px] text-muted">
         <span>
-          {practice ? 'Practice round' : 'Due today'} · <span className="text-ink">{queue.length}</span> left
-          {done > 0 && <> · {done} done</>}
+          {practice ? lt('fc.practiceRound') : lt('fc.dueToday')} · <span className="text-ink">{queue.length}</span> {lt('fc.left')}
+          {done > 0 && (
+            <>
+              {' '}
+              · {done} {lt('fc.doneWord')}
+            </>
+          )}
           {undoId && (
             <>
               {' · '}
               <button type="button" onClick={() => void undo()} className="font-medium text-muted underline decoration-line underline-offset-2 hover:text-ink" title={lt('title.undo.last.rating.u')}>
-                Undo
+                {lt('fc.undo')}
               </button>
             </>
           )}
@@ -339,7 +344,7 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
               title={lt('title.ratings.are.saved.on.this.device.and.sync.when.you.re.back.online')}
             >
               <CloudOff className="size-3 text-muted" />
-              {pending > 0 ? `${pending} to sync` : 'Offline'}
+              {pending > 0 ? tf('fc.toSync', { n: pending }) : lt('settings.offline')}
             </span>
           )}
           <Status label={card.stage} />
@@ -377,28 +382,28 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
               className="pointer-events-none absolute left-4 top-4 z-10 rounded-md bg-good px-2.5 py-1 text-[13px] font-semibold text-on-ink"
               style={{ opacity: Math.min(1, Math.max(0, dx / 90)) }}
             >
-              Good
+              {lt('fc.good')}
             </span>
             <span
               aria-hidden
               className="pointer-events-none absolute right-4 top-4 z-10 rounded-md bg-bad px-2.5 py-1 text-[13px] font-semibold text-on-ink"
               style={{ opacity: Math.min(1, Math.max(0, -dx / 90)) }}
             >
-              Again
+              {lt('fc.again')}
             </span>
           </>
         )}
         <div className={`flip-inner relative h-[340px] ${flipped ? 'flipped' : ''}`}>
           <div className="flip-face absolute inset-0 flex flex-col overflow-hidden rounded-xl border border-line bg-surface p-8 shadow-md" inert={flipped} aria-hidden={flipped || undefined}>
             <span aria-hidden className={`absolute inset-x-0 top-0 h-[2.5px] ${stageBg}`} />
-            <span className="eyebrow">Term</span>
+            <span className="eyebrow">{lt('fc.term')}</span>
             <div className="flex flex-1 items-center justify-center text-center font-serif text-[32px] font-[430] leading-tight tracking-[-0.01em]">
               <span>
                 <Rich text={card.front} />
               </span>
             </div>
             <span id="flashcard-hint" className="text-center text-[12px] text-faint">
-              Click or press <span className="kbd">Space</span> to flip
+              {lt('fc.flipPre')} <span className="kbd">Space</span> {lt('fc.flipPost')}
             </span>
           </div>
           <div
@@ -429,7 +434,7 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
       <div className="mt-5 h-[60px]">
         {!flipped ? (
           <Button variant="primary" size="lg" className="w-full" onClick={() => setFlipped(true)}>
-            Show answer
+            {lt('fc.showAnswer')}
           </Button>
         ) : (
           <div className="grid grid-cols-4 gap-2">
@@ -437,7 +442,7 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
               <button
                 key={b.r}
                 onClick={() => rate(b.r)}
-                title={`${b.label} — next in ${b.iv} (press ${b.r})`}
+                title={tf('fc.nextIn', { label: b.label, iv: b.iv, r: b.r })}
                 className={`group relative flex flex-col items-center gap-0.5 rounded-lg border border-line bg-surface py-2 shadow-xs transition-[color,background-color,border-color,box-shadow,transform] active:scale-[0.96] ${b.hov}`}
               >
                 <span aria-hidden className="kbd absolute right-1.5 top-1.5 hidden px-1 py-0 text-[10px] opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 sm:block">
@@ -450,7 +455,7 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
           </div>
         )}
       </div>
-      {flipped && <div className="touch-hint mt-3 text-center text-[11px] text-faint">or swipe the card — right for Good, left for Again</div>}
+      {flipped && <div className="touch-hint mt-3 text-center text-[11px] text-faint">{lt('fc.swipeHint')}</div>}
     </div>
   );
 }
@@ -493,17 +498,17 @@ function Browse({ deckId, cards, onChange }: { deckId: number; cards: Flashcard[
           onKeyDown={(e) => e.key === 'Enter' && front.trim() && back.trim() && add()}
         />
         <Button variant="primary" onClick={add} disabled={!front.trim() || !back.trim()}>
-          Add card
+          {lt('fc.addCard')}
         </Button>
       </div>
 
       <div className="relative mt-6">
         <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
-        <input className="input pl-8" placeholder={`Search ${cards.length} cards`} value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input className="input pl-8" placeholder={tf('fc.searchCards', { n: cards.length })} value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
 
       <div className="mt-3 border-t border-line">
-        {shown.length === 0 && <p className="py-10 text-center text-[13px] text-muted">No cards match.</p>}
+        {shown.length === 0 && <p className="py-10 text-center text-[13px] text-muted">{lt('fc.noMatch')}</p>}
         {shown.map((c) => (
           <div key={c.id} className={`group grid gap-x-6 gap-y-1 border-b border-line py-3.5 sm:grid-cols-[1fr_1.6fr_auto] ${c.enabled ? '' : 'opacity-45'}`}>
             {editing === c.id ? (
@@ -519,10 +524,10 @@ function Browse({ deckId, cards, onChange }: { deckId: number; cards: Flashcard[
                       setEditing(null);
                     }}
                   >
-                    Save
+                    {lt('action.save')}
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
-                    Cancel
+                    {lt('action.cancel')}
                   </Button>
                 </div>
               </>
@@ -537,8 +542,8 @@ function Browse({ deckId, cards, onChange }: { deckId: number; cards: Flashcard[
                 <div className="flex items-center gap-3 text-[12px]">
                   <Status label={c.stage} className="w-20" />
                   {c.leech && (
-                    <span className="rounded-full border border-bad/30 bg-bad-bg px-2 py-0.5 text-[11px] font-medium text-bad" title={`Failed ${c.lapses} reviews — rewrite it or relearn the idea`}>
-                      Leech
+                    <span className="rounded-full border border-bad/30 bg-bad-bg px-2 py-0.5 text-[11px] font-medium text-bad" title={tn('fc.leechTitle', c.lapses)}>
+                      {lt('fc.leech')}
                     </span>
                   )}
                   <span className="flex gap-2 opacity-100 transition sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
@@ -549,10 +554,10 @@ function Browse({ deckId, cards, onChange }: { deckId: number; cards: Flashcard[
                         setDraft({ front: c.front, back: c.back });
                       }}
                     >
-                      Edit
+                      {lt('fc.edit')}
                     </button>
                     <button className="text-muted hover:text-ink" onClick={() => patch(c.id, { enabled: !c.enabled })}>
-                      {c.enabled ? 'Suspend' : 'Resume'}
+                      {c.enabled ? lt('fc.suspend') : lt('fc.resume')}
                     </button>
                     <button
                       className="text-muted hover:text-bad"
@@ -561,7 +566,7 @@ function Browse({ deckId, cards, onChange }: { deckId: number; cards: Flashcard[
                         await onChange();
                       }}
                     >
-                      Delete
+                      {lt('action.delete')}
                     </button>
                   </span>
                 </div>
@@ -629,7 +634,7 @@ function Match({ deckId, materialId, enough }: { deckId: number; materialId: num
   if (!enough)
     return (
       <Empty icon={<Layers />} title={lt('title.match.needs.at.least.3.cards')}>
-        Pair each term with its definition, against the clock.
+        {lt('fc.matchIntro')}
       </Empty>
     );
   if (!tiles) return <Loading />;
@@ -654,10 +659,19 @@ function Match({ deckId, materialId, enough }: { deckId: number; materialId: num
     <div>
       <div className="num mb-5 flex items-center gap-5 text-[12.5px] text-muted">
         <span className="font-mono text-[22px] font-medium text-ink">{(elapsed + mistakes).toFixed(1)}s</span>
-        {mistakes > 0 && <span className="text-bad">+{mistakes}s penalty</span>}
-        {best && <span>Best {best.toFixed(1)}s</span>}
+        {mistakes > 0 && (
+          <span className="text-bad">
+            +{mistakes}
+            {lt('fc.penalty')}
+          </span>
+        )}
+        {best && (
+          <span>
+            {lt('fc.best')} {best.toFixed(1)}s
+          </span>
+        )}
         <Button size="sm" variant="ghost" className="ml-auto" onClick={newGame}>
-          New round
+          {lt('fc.newRound')}
         </Button>
       </div>
       {finished ? (
@@ -665,11 +679,11 @@ function Match({ deckId, materialId, enough }: { deckId: number; materialId: num
           title={`${(elapsed + mistakes).toFixed(1)} seconds`}
           action={
             <Button variant="primary" onClick={newGame}>
-              Play again
+              {lt('fc.playAgain')}
             </Button>
           }
         >
-          {newBest ? 'A new personal best.' : `Your best is ${best?.toFixed(1)}s.`}
+          {newBest ? lt('fc.newBest') : tf('fc.yourBest', { s: best?.toFixed(1) ?? '' })}
         </Empty>
       ) : (
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">

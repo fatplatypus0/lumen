@@ -11,15 +11,13 @@ import { Search } from 'lucide-react';
 import { api, type DeckSummary } from '../api';
 import { paths } from '../paths';
 import { Modal } from './ui';
-import { t as lt } from '../i18n';
+import { t as lt, tf, useLocale } from '../i18n';
 
 type Item = { key: string; label: string; hint: string; to: string; snippet?: string };
 
 // ---------------------------------------------------------------- content search
 /** A full-text hit from /api/search. Matches are wrapped in \u0001…\u0002 markers. */
 type Hit = { kind: 'page' | 'card' | 'question' | 'concept' | 'guide'; ref: string; deckId: number; deckTitle: string; title: string; snippet: string };
-
-const KIND_LABEL: Record<Hit['kind'], string> = { page: 'Page', card: 'Flashcard', question: 'Question', concept: 'Concept', guide: 'Guide' };
 
 function hitPath(h: Hit): string {
   if (h.kind === 'page') {
@@ -51,6 +49,7 @@ function marked(s: string) {
 const typing = (e: KeyboardEvent) => ['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement)?.tagName);
 
 export function CommandPalette() {
+  const { locale } = useLocale();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [decks, setDecks] = useState<DeckSummary[]>([]);
@@ -112,23 +111,23 @@ export function CommandPalette() {
     const here: Item[] = deckId
       ? (
           [
-            ['Overview', paths.deck(Number(deckId))],
-            ['Savant', paths.savant(Number(deckId))],
-            ['Practice', paths.practice(Number(deckId))],
-            ['Flashcards', paths.cards(Number(deckId))],
-            ['Tests', paths.tests(Number(deckId))],
-            ['Guide', paths.guide(Number(deckId))],
-            ['Sources', paths.sources(Number(deckId))],
+            ['nav.overview', paths.deck(Number(deckId))],
+            ['nav.savant', paths.savant(Number(deckId))],
+            ['nav.practice', paths.practice(Number(deckId))],
+            ['nav.flashcards', paths.cards(Number(deckId))],
+            ['nav.tests', paths.tests(Number(deckId))],
+            ['nav.guide', paths.guide(Number(deckId))],
+            ['nav.sources', paths.sources(Number(deckId))],
           ] as const
-        ).map(([label, to]) => ({ key: `tab-${label}`, label, hint: 'This deck', to }))
+        ).map(([k, to]) => ({ key: k, label: lt(k), hint: lt('palette.hint.thisDeck'), to }))
       : [];
-    const deckItems: Item[] = decks.map((d) => ({ key: `deck-${d.id}`, label: d.title, hint: 'Deck', to: paths.deck(d.id) }));
+    const deckItems: Item[] = decks.map((d) => ({ key: `deck-${d.id}`, label: d.title, hint: lt('palette.hint.deck'), to: paths.deck(d.id) }));
     const actions: Item[] = [
-      { key: 'a-today', label: 'Today', hint: 'Go', to: paths.today() },
-      { key: 'a-lib', label: 'Library', hint: 'Go', to: paths.library() },
-      { key: 'a-new', label: 'New deck', hint: 'Action', to: paths.newDeck() },
-      { key: 'a-cut', label: 'Katana', hint: 'Tool', to: paths.cutter() },
-      { key: 'a-set', label: 'Settings', hint: 'Go', to: paths.settings() },
+      { key: 'a-today', label: lt('nav.today'), hint: lt('palette.hint.go'), to: paths.today() },
+      { key: 'a-lib', label: lt('nav.library'), hint: lt('palette.hint.go'), to: paths.library() },
+      { key: 'a-new', label: lt('nav.newDeck'), hint: lt('palette.hint.action'), to: paths.newDeck() },
+      { key: 'a-cut', label: lt('nav.katana'), hint: lt('palette.hint.tool'), to: paths.cutter() },
+      { key: 'a-set', label: lt('nav.settings'), hint: lt('palette.hint.go'), to: paths.settings() },
     ];
     const all = [...here, ...deckItems, ...actions];
     const q = query.trim().toLowerCase();
@@ -136,12 +135,13 @@ export function CommandPalette() {
     const content: Item[] = hits.map((h) => ({
       key: `hit-${h.kind}-${h.ref}`,
       label: h.title,
-      hint: `${KIND_LABEL[h.kind]} · ${h.deckTitle}`,
+      hint: `${lt(`kind.${h.kind}`)} · ${h.deckTitle}`,
       to: hitPath(h),
       snippet: h.snippet,
     }));
     return [...navItems, ...content];
-  }, [decks, query, loc.pathname, hits]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- locale changes every translated label built above
+  }, [decks, locale, query, loc.pathname, hits]);
 
   const go = useCallback(
     (item: Item | undefined) => {
@@ -200,7 +200,7 @@ export function CommandPalette() {
         </div>
         <div ref={listRef} id="palette-list" role="listbox" aria-label={lt('aria.results')} className="min-h-0 flex-1 overflow-auto p-1.5">
           {items.length === 0 ? (
-            <p className="px-3 py-6 text-center text-[13px] text-muted">Nothing matches “{query}”.</p>
+            <p className="px-3 py-6 text-center text-[13px] text-muted">{tf('palette.noMatch', { query })}</p>
           ) : (
             items.map((item, i) => (
               <button

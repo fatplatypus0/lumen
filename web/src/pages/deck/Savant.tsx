@@ -5,7 +5,7 @@ import { api, type SavantCourseSummary } from '../../api';
 import { paths } from '../../paths';
 import { Button, Loading, Menu, Meter, Select, useToast, ask } from '../../components/ui';
 import { useDeck } from './DeckLayout';
-import { t as lt } from '../../i18n';
+import { t as lt, tf } from '../../i18n';
 
 export const LOOP = [
   { k: 'Guess', d: 'Two or three questions before the lesson. Guessing first, even wrongly, makes the lesson stick.' },
@@ -28,20 +28,20 @@ export function relTime(iso: string | null) {
 function statusLine(c: SavantCourseSummary) {
   switch (c.status) {
     case 'outlining':
-      return 'Finding subtopics…';
+      return lt('sv.finding');
     case 'review':
-      return 'Outline ready — review and start';
+      return lt('sv.outlineReady');
     case 'error':
-      return c.error ?? 'Something went wrong';
+      return c.error ?? lt('sv.somethingWrong');
     case 'active':
-      return c.current ? `Subtopic ${Math.min(c.topics, c.mastered + 1)} of ${c.topics} · ${c.current}` : `${c.mastered} of ${c.topics} mastered`;
+      return c.current ? tf('sv.subtopicOf', { n: Math.min(c.topics, c.mastered + 1), total: c.topics, current: c.current }) : tf('sv.ofMastered', { n: c.mastered, total: c.topics });
     case 'finale':
-      return 'Chapter check';
+      return lt('sv.chapterCheck');
     case 'done':
-      if (c.mode?.startsWith('relearn')) return 'Review session in progress';
-      if (c.relearn_is_due) return `Review ${c.relearn_stage + 1} is due`;
-      if (c.relearn_due) return `Complete · next review ${relTime(c.relearn_due)}`;
-      return 'Complete · all reviews done';
+      if (c.mode?.startsWith('relearn')) return lt('sv.reviewInProgress');
+      if (c.relearn_is_due) return tf('sv.reviewDue', { n: c.relearn_stage + 1 });
+      if (c.relearn_due) return tf('sv.completeNext', { when: relTime(c.relearn_due) });
+      return lt('sv.completeAll');
   }
 }
 
@@ -101,7 +101,7 @@ export default function Savant() {
   };
 
   const remove = async (c: SavantCourseSummary) => {
-    if (!(await ask(`Delete “${c.title}”?`, { body: 'All its Savant progress is removed.', ok: 'Delete', danger: true }))) return;
+    if (!(await ask(tf('sv.deleteAsk', { title: c.title }), { body: lt('sv.deleteBody'), ok: lt('action.delete'), danger: true }))) return;
     await api(`/savant/${c.id}`, { method: 'DELETE' });
     void load();
   };
@@ -110,13 +110,14 @@ export default function Savant() {
     <div className="mx-auto max-w-6xl px-5 pb-10 pt-5 md:px-8">
       <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0">
-          <div className="eyebrow">Savant Mode</div>
+          <div className="eyebrow">{lt('sv.modeTitle')}</div>
           <h2 className="mt-2 max-w-[22ch] font-serif text-[34px] font-[450] leading-[1.1] tracking-[-0.015em]">
-            One subtopic at a time. <span className="hl">Move on only when it’s all right.</span>
+            {lt('sv.h1a')}{' '}
+            <span className="hl">
+              <span className="hl">{lt('sv.h1b')}</span>
+            </span>
           </h2>
-          <p className="mt-3 max-w-[58ch] text-[14px] leading-relaxed text-ink-2">
-            Give Savant a chapter. It breaks the chapter into subtopics, teaches each one, and quizzes you until you’ve got every point right. Then the next one unlocks.
-          </p>
+          <p className="mt-3 max-w-[58ch] text-[14px] leading-relaxed text-ink-2">{lt('sv.heroBlurb')}</p>
 
           <ol className="mt-7 grid gap-px overflow-hidden rounded-xl border border-line bg-line shadow-xs sm:grid-cols-5">
             {LOOP.map((s, i) => (
@@ -130,17 +131,15 @@ export default function Savant() {
 
           <div className="mt-10">
             <div className="flex items-baseline justify-between border-b border-line pb-2">
-              <h3 className="text-[13px] font-semibold">Your chapters</h3>
+              <h3 className="text-[13px] font-semibold">{lt('sv.yourChapters')}</h3>
               <Link to={paths.guide(deck.id)} className="text-[12px] text-muted hover:text-ink">
-                Chapter notes live in Guide →
+                {lt('sv.guideLink')}
               </Link>
             </div>
             {!courses ? (
               <Loading />
             ) : courses.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-line-strong px-5 py-10 text-center text-[13px] leading-relaxed text-muted">
-                No chapters yet. Pick a page range on the right — Savant walks you through it step by step until you can explain it back.
-              </div>
+              <div className="rounded-xl border border-dashed border-line-strong px-5 py-10 text-center text-[13px] leading-relaxed text-muted">{lt('sv.noChapters')}</div>
             ) : (
               <ul className="divide-y divide-line">
                 {courses.map((c) => (
@@ -169,7 +168,7 @@ export default function Savant() {
                           <MoreHorizontal className="size-4" />
                         </button>
                       }
-                      items={[{ label: 'Delete', danger: true, onClick: () => void remove(c) }]}
+                      items={[{ label: lt('action.delete'), danger: true, onClick: () => void remove(c) }]}
                     />
                   </li>
                 ))}
@@ -180,21 +179,21 @@ export default function Savant() {
 
         <aside aria-label={lt('aria.sv.chapter')} className="lg:pt-1">
           <div className="panel p-5 lg:sticky lg:top-6">
-            <div className="text-[15px] font-semibold">Start a chapter</div>
-            <p className="mt-1 text-[12.5px] leading-snug text-muted">Choose a file and the pages for one unit or chapter. Smaller is better: one chapter at a time.</p>
+            <div className="text-[15px] font-semibold">{lt('sv.startChapter')}</div>
+            <p className="mt-1 text-[12.5px] leading-snug text-muted">{lt('sv.startBlurb')}</p>
             {files.length === 0 ? (
               <div className="mt-5 rounded-lg bg-paper p-4 text-[13px] text-ink-2">
-                Add a PDF or some text first.{' '}
+                {lt('sv.addPdfFirst')}{' '}
                 <Link to={paths.sources(deck.id)} className="link">
-                  Go to Sources
+                  {lt('fv.goToSources')}
                 </Link>
               </div>
             ) : (
               <div className="mt-5 space-y-4">
-                <Select label="File" value={file?.id ?? 0} onChange={(v) => setFileId(v)} options={files.map((m) => ({ value: m.id, label: m.name }))} />
+                <Select label={lt('sv.file')} value={file?.id ?? 0} onChange={(v) => setFileId(v)} options={files.map((m) => ({ value: m.id, label: m.name }))} />
                 {file?.kind === 'pdf' && (
                   <div>
-                    <span className="eyebrow mb-1.5 block">Pages</span>
+                    <span className="eyebrow mb-1.5 block">{lt('wk.pagesWord')}</span>
                     <div className="flex items-center gap-2">
                       <input
                         className="input num !w-[72px] text-center"
@@ -203,30 +202,26 @@ export default function Savant() {
                         onChange={(e) => setFrom(e.target.value.replace(/\D/g, ''))}
                         aria-label={lt('aria.from.page.3')}
                       />
-                      <span className="text-muted">to</span>
+                      <span className="text-muted">{lt('sv.to')}</span>
                       <input className="input num !w-[72px] text-center" inputMode="numeric" value={to} onChange={(e) => setTo(e.target.value.replace(/\D/g, ''))} aria-label={lt('aria.to.page.3')} />
-                      <span className="whitespace-nowrap text-[12px] text-muted">of {pc}</span>
+                      <span className="whitespace-nowrap text-[12px] text-muted">
+                        {lt('tt.of')} {pc}
+                      </span>
                     </div>
                     <p className={`mt-1.5 text-[12px] ${rangeOk ? 'text-faint' : 'text-bad'}`}>
-                      {!rangeOk
-                        ? `Choose pages between 1 and ${pc}.`
-                        : off > 0
-                          ? `Original pages ${f + off}–${t + off}. `
-                          : f !== 1 || t !== pc
-                            ? 'Savant will cut these pages into their own file. '
-                            : 'The whole file. '}
-                      {rangeOk && t - f + 1 > 40 ? 'That’s a lot of pages; one chapter works best.' : ''}
+                      {!rangeOk ? tf('sv.choosePages', { max: pc }) : off > 0 ? tf('sv.origPages', { from: f + off, to: t + off }) : f !== 1 || t !== pc ? lt('sv.cutPages') : lt('sv.wholeFile')}
+                      {rangeOk && t - f + 1 > 40 ? lt('sv.lotPages') : ''}
                     </p>
                   </div>
                 )}
                 <label className="block">
-                  <span className="eyebrow mb-1.5 block">Name (optional)</span>
+                  <span className="eyebrow mb-1.5 block">{lt('sv.nameOptional')}</span>
                   <input className="input" placeholder={file ? file.name.replace(/\.pdf$/i, '') : ''} value={title} onChange={(e) => setTitle(e.target.value)} />
                 </label>
                 <Button variant="primary" size="lg" className="w-full" disabled={!file || !rangeOk} loading={busy} onClick={start}>
-                  Find the subtopics
+                  {lt('sv.findSubtopics')}
                 </Button>
-                <p className="text-[11.5px] leading-snug text-faint">You’ll see the outline and can rename, merge or remove subtopics before you begin.</p>
+                <p className="text-[11.5px] leading-snug text-faint">{lt('sv.outlineBlurb')}</p>
               </div>
             )}
           </div>

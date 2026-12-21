@@ -5,7 +5,7 @@ import { api, pct, type RecallFeedback, type RecallStatus } from '../../../api';
 import { Button, Loading } from '../../../components/ui';
 import { SummaryList, type Ctx, type StepOf } from './shared';
 import { TopicHeader } from './ChapterMap';
-import { t } from '../../../i18n';
+import { t, tf } from '../../../i18n';
 
 export function RecallStep({ step, ctx }: { step: StepOf<'recall'>; ctx: Ctx }) {
   // A brain dump is minutes of typing — keep a local draft so a refresh doesn't eat it.
@@ -55,10 +55,10 @@ export function RecallStep({ step, ctx }: { step: StepOf<'recall'>; ctx: Ctx }) 
   return (
     <>
       <TopicHeader ctx={ctx} />
-      <h2 className="font-serif text-[22px]">Without looking back, what do you remember?</h2>
+      <h2 className="font-serif text-[22px]">{t('rc.noLookBack')}</h2>
       <p className="mt-1 text-[13.5px] text-muted">
-        Write down everything you can: terms, ideas, how they connect. Pulling it from memory is what makes it stick.
-        {step.aiAvailable ? ' Then the AI checks it against the lesson and shows you exactly where the holes are.' : ' Then compare with the summary.'}
+        {t('rc.writeEverything')}
+        {step.aiAvailable ? t('rc.thenAI') : t('rc.thenCompare')}
       </p>
       <textarea
         className={`input mt-5 font-serif text-[16px] leading-relaxed ${mode === 'write' ? 'min-h-40' : 'min-h-24 opacity-80'}`}
@@ -79,7 +79,7 @@ export function RecallStep({ step, ctx }: { step: StepOf<'recall'>; ctx: Ctx }) 
         <>
           {error && (
             <div role="alert" className="mt-4 rounded-lg border border-bad/30 bg-bad-bg px-4 py-3 text-[13.5px] leading-relaxed">
-              <div className="font-semibold text-bad">The AI couldn’t check your recall.</div>
+              <div className="font-semibold text-bad">{t('rc.aiCantCheck')}</div>
               <div className="mt-0.5 text-ink-2">{error}</div>
             </div>
           )}
@@ -87,33 +87,33 @@ export function RecallStep({ step, ctx }: { step: StepOf<'recall'>; ctx: Ctx }) 
             {canCheck ? (
               <>
                 <Button variant="primary" size="lg" onClick={() => void check()}>
-                  <Sparkles className="size-4" /> {error ? 'Try again' : feedback ? 'Re-check my recall' : 'Check my recall'}
+                  <Sparkles className="size-4" /> {error ? t('action.tryAgain') : feedback ? t('rc.recheckRecall') : t('rc.checkRecall')}
                 </Button>
                 {feedback && !error ? (
                   <Button variant="ghost" size="lg" onClick={() => setMode('result')}>
-                    Back to my feedback
+                    {t('rc.backFeedback')}
                   </Button>
                 ) : (
                   <Button variant="ghost" size="lg" onClick={() => setMode('summary')}>
-                    {error ? 'Show the summary instead' : 'Just show the summary'}
+                    {error ? t('rc.showSummaryInstead') : t('rc.justSummary')}
                   </Button>
                 )}
-                <span className="ml-1 hidden text-[12px] text-faint sm:inline">Ctrl+Enter to check</span>
+                <span className="ml-1 hidden text-[12px] text-faint sm:inline">{t('rc.ctrlEnter')}</span>
               </>
             ) : (
               <Button variant="primary" size="lg" onClick={() => setMode('summary')}>
-                {text.trim() ? 'Compare with the summary' : 'Show the summary'}
+                {text.trim() ? t('rc.compareSummary') : t('rc.showSummary')}
               </Button>
             )}
           </div>
-          {step.aiAvailable && words > 0 && words < 3 && <p className="mt-2 text-[12.5px] text-muted">Write a little more to get AI feedback on it.</p>}
-          {!step.aiAvailable && <p className="mt-2 text-[12.5px] text-muted">AI feedback on your recall needs an AI provider: add one in Settings → AI providers.</p>}
+          {step.aiAvailable && words > 0 && words < 3 && <p className="mt-2 text-[12.5px] text-muted">{t('rc.writeMore')}</p>}
+          {!step.aiAvailable && <p className="mt-2 text-[12.5px] text-muted">{t('rc.aiProviderNote')}</p>}
         </>
       )}
 
       {mode === 'checking' && (
         <div className="mt-6 rounded-xl border border-line bg-surface">
-          <Loading label="Checking what you remembered against the lesson… (usually 10–30 seconds)" />
+          <Loading label={t('rc.checkingLabel')} />
         </div>
       )}
 
@@ -123,28 +123,28 @@ export function RecallStep({ step, ctx }: { step: StepOf<'recall'>; ctx: Ctx }) 
         <div className="rise mt-8">
           {mode === 'result' ? (
             <details className="group rounded-xl border border-line bg-surface px-5 py-4">
-              <summary className="cursor-pointer select-none text-[13px] font-semibold text-ink-2">Full summary · what you must remember</summary>
+              <summary className="cursor-pointer select-none text-[13px] font-semibold text-ink-2">{t('rc.fullSummary')}</summary>
               <SummaryList items={step.summary} />
             </details>
           ) : (
             <>
-              <div className="eyebrow">Summary · what you must remember</div>
+              <div className="eyebrow">{t('rc.summaryMust')}</div>
               <SummaryList items={step.summary} />
             </>
           )}
           <p className="mt-5 text-[13px] text-muted">
-            The quiz checks {step.points.length} points
+            {t('rc.quizChecks')} {step.points.length} {t('rc.pointsWord')}
             {mode === 'result' && feedback && feedback.counts.correct < feedback.points.length
-              ? ', including everything marked above as missing or wrong.'
+              ? t('rc.includingMissing')
               : `: ${step.points.slice(0, 6).join(', ')}${step.points.length > 6 ? '…' : '.'}`}
           </p>
           <div className="mt-6 flex flex-wrap gap-2">
             <Button variant="primary" size="lg" loading={ctx.busy} onClick={() => ctx.act('recall-done', { text })}>
-              Start the quiz <ArrowRight className="size-4" />
+              {t('rc.startQuiz')} <ArrowRight className="size-4" />
             </Button>
             {step.aiAvailable && (
               <Button variant="secondary" size="lg" onClick={() => setMode('write')}>
-                {mode === 'result' ? 'Add more & re-check' : 'Back to my answer'}
+                {mode === 'result' ? t('rc.addMore') : t('rc.backAnswer')}
               </Button>
             )}
           </div>
@@ -169,7 +169,7 @@ export function RecallReport({ fb }: { fb: RecallFeedback }) {
     <div className="rise mt-8 space-y-6">
       <section className="rounded-xl border border-line bg-surface p-5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <div className="font-serif text-[24px] leading-tight">{fb.counts.correct === fb.points.length ? 'You remembered everything.' : `You recalled ${recalled} of ${fb.points.length} points`}</div>
+          <div className="font-serif text-[24px] leading-tight">{fb.counts.correct === fb.points.length ? t('rc.rememberedAll') : tf('rc.recalledOf', { n: recalled, total: fb.points.length })}</div>
           <div className="num font-mono text-[13px] text-muted">{pct(fb.score)}</div>
         </div>
         <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-sunk" aria-hidden>
@@ -183,7 +183,7 @@ export function RecallReport({ fb }: { fb: RecallFeedback }) {
             .filter((k) => fb.counts[k])
             .map((k) => (
               <span key={k} className="inline-flex items-center gap-1.5">
-                <span className={`size-2 rounded-full ${STATUS[k].bar}`} /> {fb.counts[k]} {STATUS[k].label.toLowerCase()}
+                <span className={`size-2 rounded-full ${STATUS[k].bar}`} /> {fb.counts[k]} {t('rc.status.' + k).toLowerCase()}
               </span>
             ))}
         </div>
@@ -192,16 +192,18 @@ export function RecallReport({ fb }: { fb: RecallFeedback }) {
             <Rich text={fb.overall} />
           </p>
         )}
-        <div className="mt-3 text-[11.5px] text-faint">Checked by {fb.model}</div>
+        <div className="mt-3 text-[11.5px] text-faint">
+          {t('rc.checkedBy')} {fb.model}
+        </div>
       </section>
 
       {fb.errors.length > 0 && (
         <section>
-          <div className="eyebrow">Mistakes in what you wrote</div>
+          <div className="eyebrow">{t('rc.mistakesWrote')}</div>
           <ul className="mt-3 space-y-3">
             {fb.errors.map((e, i) => (
               <li key={i} className="rounded-xl border border-bad/25 bg-surface p-4">
-                <div className="text-[13px] text-muted">You wrote</div>
+                <div className="text-[13px] text-muted">{t('rc.youWrote')}</div>
                 <div className="mt-0.5 font-serif text-[16px] leading-snug text-bad line-through decoration-bad/40">
                   “<Rich text={e.you_wrote} />”
                 </div>
@@ -223,11 +225,11 @@ export function RecallReport({ fb }: { fb: RecallFeedback }) {
       )}
 
       <section>
-        <div className="eyebrow">Point by point</div>
+        <div className="eyebrow">{t('rc.pointByPoint')}</div>
         <ul className="mt-3 divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
           {ORDER.flatMap((k) => fb.points.filter((p) => p.status === k)).map((p) => (
             <li key={p.pointId} className="flex gap-3 px-4 py-3.5">
-              <span className={`mt-0.5 h-fit w-[58px] shrink-0 rounded py-0.5 text-center text-[11px] font-semibold ${STATUS[p.status].pill}`}>{STATUS[p.status].label}</span>
+              <span className={`mt-0.5 h-fit w-[58px] shrink-0 rounded py-0.5 text-center text-[11px] font-semibold ${STATUS[p.status].pill}`}>{t('rc.status.' + p.status)}</span>
               <div className="min-w-0">
                 <div className="text-[14px] font-semibold text-ink">
                   <Rich text={p.label} />
@@ -243,7 +245,7 @@ export function RecallReport({ fb }: { fb: RecallFeedback }) {
 
       {fb.focus && (
         <section className="rounded-xl border border-line border-l-2 border-l-mark-strong bg-surface px-5 py-4 shadow-xs">
-          <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">Before the quiz, focus on</div>
+          <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">{t('rc.focusOn')}</div>
           <p className="mt-1 text-[15px] leading-relaxed text-ink">
             <Rich text={fb.focus} />
           </p>

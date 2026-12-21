@@ -463,6 +463,71 @@ describe('CSP reports endpoint', () => {
   });
 });
 
+// ---------------------------------------------------------------- input validation
+describe('input validation (4xx, never 5xx, strict ids)', () => {
+  const post = (path: string, init: RequestInit = {}) => fetch(base + path, { method: 'POST', headers: { cookie }, ...init });
+
+  it('rejects a truly empty-body materials upload with 400 (no TypeError)', async () => {
+    const create = await fetch(`${base}/api/decks`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie },
+      body: JSON.stringify({ title: 'Validation deck' }),
+    });
+    expect(create.status).toBe(200);
+    const deck = (await create.json()) as { id: number };
+
+    // No content-type, no body at all — the shape that used to500 in incomingFiles().
+    const r = await post(`/api/decks/${deck.id}/materials`);
+    expect(r.status).toBe(400);
+    const body = (await r.json()) as { error?: string };
+    expect(body.error).toContain('No file');
+  });
+
+  it('rejects an empty-body material restore with 400 (no TypeError)', async () => {
+    const deck = (await (await get('/api/decks', true)).json()) as { id: number; title: string }[];
+    const target = deck.find((d) => d.title === 'Validation deck');
+    expect(target).toBeTruthy();
+
+    const fd = new FormData();
+    fd.append('files', new Blob(['hello from the validation suite'], { type: 'text/plain' }), 'note.txt');
+    const up = await post(`/api/decks/${target!.id}/materials`, { body: fd });
+    expect(up.status).toBe(200);
+    const { ids } = (await up.json()) as { ids: number[] };
+    expect(ids.length).toBe(1);
+
+    const r = await post(`/api/materials/${ids[0]}/restore`);
+    expect(r.status).toBe(400);
+    const body = (await r.json()) as { error?: string };
+    expect(body.error).toContain('No file was included');
+  });
+
+  it('rejects non-numeric route ids with 400 (no parseInt coercion)', async () => {
+    for (const path of ['/api/decks/1abc', '/api/decks/-1', '/api/decks/1.5', '/api/decks/0x10']) {
+      const r = await get(path, true);
+      expect(r.status, path).toBe(400);
+      const body = (await r.json()) as { error?: string };
+      expect(body.error, path).toBe('Bad id');
+    }
+    const deck = (await (await get('/api/decks', true)).json()) as { id: number; title: string }[];
+    const target = deck.find((d) => d.title === 'Validation deck')!;
+    // walk sub-params are strict too: digits only, or400
+    const badPage = await post(`/api/decks/${target.id}/walk/1/pages/x/questions`);
+    expect(badPage.status).toBe(400);
+    expect(((await badPage.json()) as { error?: string }).error).toBe('Bad page');
+    const badMat = await get(`/api/decks/${target.id}/walk/abc`, true);
+    expect(badMat.status).toBe(400);
+    expect(((await badMat.json()) as { error?: string }).error).toBe('Bad material id');
+  });
+
+  it('treats a truly empty deck-create body like {} (defaults, not a crash)', async () => {
+    const r = await post('/api/decks');
+    expect(r.status).toBe(200);
+    const body = (await r.json()) as { title?: string; id?: number };
+    expect(body.title).toBe('Untitled deck');
+    expect(typeof body.id).toBe('number');
+  });
+});
+
 // ---------------------------------------------------------------- push test-notification
 describe('push test-notification route', () => {
   it('refuses a test to an endpoint this server never stored', async () => {

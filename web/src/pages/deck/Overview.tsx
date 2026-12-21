@@ -7,7 +7,7 @@ import { paths } from '../../paths';
 import { Info, Meter, Status, btn, stageTone } from '../../components/ui';
 import { useCountUp } from '../../motion';
 import { useDeck } from './DeckLayout';
-import { t } from '../../i18n';
+import { t, tf, tn } from '../../i18n';
 
 interface HistoryItem {
   id: number;
@@ -42,13 +42,13 @@ export default function Overview() {
   const headline =
     s.questions.total === 0
       ? preparing
-        ? 'Lumen is reading your sources.'
-        : 'Add a source to get started.'
+        ? t('ov.statusReading')
+        : t('ov.statusAdd')
       : s.questions.seen === 0
-        ? 'Ready when you are.'
+        ? t('ov.statusReady')
         : s.mastery >= 0.85
-          ? 'You know this material.'
-          : `${toLearn} of ${s.concepts.length} concepts still to learn.`;
+          ? t('ov.statusKnown')
+          : tf('ov.toLearn', { n: toLearn, total: s.concepts.length });
 
   const setExam = async (v: string) => {
     await api(`/decks/${id}`, { method: 'PATCH', body: { exam_date: v || null } });
@@ -69,10 +69,12 @@ export default function Overview() {
       <OnboardCard show={s.questions.total > 0 && s.questions.seen === 0} deckId={id} />
       {errors.length > 0 && (
         <div className="mb-6 rounded-lg border border-bad/25 bg-bad-bg px-4 py-3 text-[13px]">
-          <span className="font-medium text-bad">Couldn’t process {errors.length === 1 ? 'a source' : `${errors.length} sources`}.</span>{' '}
+          <span className="font-medium text-bad">
+            {t('ov.cantProcess')} {errors.length === 1 ? t('ov.aSource') : tf('ov.nSources', { n: errors.length })}.
+          </span>{' '}
           <span className="text-ink-2">{errors.map((m) => `${m.name}: ${m.error}`).join(' · ')}</span>{' '}
           <Link to={paths.sources(id)} className="link">
-            Manage sources
+            {t('ov.manageSources')}
           </Link>
         </div>
       )}
@@ -81,11 +83,11 @@ export default function Overview() {
         <div className="mb-8 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-mark-strong/50 bg-mark/25 px-5 py-4">
           <Zap aria-hidden className="size-5 shrink-0 text-ink" strokeWidth={2} />
           <div className="min-w-0 flex-1">
-            <div className="text-[15px] font-semibold text-ink">{daysLeft === 0 ? 'Exam day is here.' : `Exam in ${daysLeft} day${daysLeft === 1 ? '' : 's'}.`}</div>
-            <p className="mt-0.5 text-[12.5px] text-ink-2">Switch to exam-day mode — your weakest material first, rapid-fire, nothing new.</p>
+            <div className="text-[15px] font-semibold text-ink">{daysLeft === 0 ? t('ov.examToday') : tn('ov.examIn', daysLeft)}</div>
+            <p className="mt-0.5 text-[12.5px] text-ink-2">{t('ov.examBlurb')}</p>
           </div>
           <Link to={paths.practice(id, { mode: 'cram' })} className={btn('primary', 'md')}>
-            Exam-day mode
+            {t('ov.examCta')}
           </Link>
         </div>
       )}
@@ -94,10 +96,10 @@ export default function Overview() {
         {/* readiness */}
         <section>
           <div className="eyebrow flex items-center gap-1.5">
-            Readiness
-            <Info label="What readiness means">
-              How much of this deck you’d get right <b>today</b>: what you’ve mastered, discounted by how much has faded since you last reviewed it. It drops when you stay away — that’s your memory’s
-              normal forgetting. Reviewing brings it back up and makes it fade slower each time.
+            {t('ov.readiness')}
+            <Info label={t('ov.readinessInfo')}>
+              {t('ov.readinessBody1')} <b>{t('ov.todayWord')}</b>
+              {t('ov.readinessBody2')}
             </Info>
           </div>
           <div className="mt-2 flex flex-wrap items-end gap-x-6 gap-y-2">
@@ -109,7 +111,7 @@ export default function Overview() {
               <div className="text-[17px] font-medium leading-snug">{headline}</div>
               {s.questions.seen > 0 && (
                 <div className="mt-1 text-[13.5px] text-muted">
-                  {s.week.answered} answered this week{s.week.accuracy !== null && <> at {pct(s.week.accuracy)} accuracy</>}.
+                  {s.week.accuracy !== null ? tf('ov.answeredAt', { n: s.week.answered, pct: pct(s.week.accuracy) }) : tf('ov.answeredWeek', { n: s.week.answered })}
                 </div>
               )}
             </div>
@@ -117,32 +119,32 @@ export default function Overview() {
           <Meter value={s.mastery} className="mt-6 max-w-xl" height="h-1.5" />
           {s.questions.seen > 0 && s.readiness.now > 0 && (
             <p className="mt-3 max-w-xl text-[12.5px] text-muted">
-              If you stopped studying today, you’d remember about <b className="num text-ink-2">{pct(s.readiness.now)}</b> of it right now
+              {t('ov.retain1')} <b className="num text-ink-2">{pct(s.readiness.now)}</b> {t('ov.retain2')}
               {s.readiness.at_exam !== null && (
                 <>
                   {' '}
-                  and <b className="num text-ink-2">{pct(s.readiness.at_exam)}</b> by exam day
+                  {t('ov.retainAnd')} <b className="num text-ink-2">{pct(s.readiness.at_exam)}</b> {t('ov.retainExamDay')}
                 </>
               )}
-              . Reviews below keep that curve up.
+              {t('ov.retainTail')}
             </p>
           )}
 
           <div className="mt-7 flex flex-wrap gap-2">
             <Link to={paths.practice(id)} className={btn('primary', 'lg')}>
-              {s.questions.seen ? 'Continue practice' : 'Start practice'}
+              {s.questions.seen ? t('ov.continuePractice') : t('ov.startPractice')}
             </Link>
             <Link to={paths.cards(id)} className={btn('secondary', 'lg')}>
               {s.cards.due ? (
                 <>
-                  Review flashcards <span className="num rounded bg-mark px-1.5 text-[12px] font-semibold">{s.cards.due}</span>
+                  {t('ov.reviewCards')} <span className="num rounded bg-mark px-1.5 text-[12px] font-semibold">{s.cards.due}</span>
                 </>
               ) : (
-                'Flashcards'
+                t('nav.flashcards')
               )}
             </Link>
             <Link to={paths.tests(id)} className={btn('ghost', 'lg')}>
-              Take a practice test
+              {t('ov.takeTest')}
             </Link>
           </div>
         </section>
@@ -150,30 +152,30 @@ export default function Overview() {
         {/* exam */}
         <aside aria-label={t('aria.exam.date')} className="rounded-xl border border-line bg-surface p-5 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="eyebrow">Exam date</span>
+            <span className="eyebrow">{t('ov.examDate')}</span>
             {deck.exam_date && (
               <button className="inline-flex min-h-6 items-center rounded px-1 text-[12px] text-muted hover:text-ink" onClick={() => setExam('')}>
-                Clear
+                {t('action.clear')}
               </button>
             )}
           </div>
           <input type="date" className="input mt-2.5" value={deck.exam_date ?? ''} onChange={(e) => setExam(e.target.value)} aria-label={t('aria.exam.date')} />
           {daysLeft === null ? (
-            <p className="mt-3 text-[12.5px] leading-relaxed text-muted">Set a date and Lumen will suggest how much to practice each day.</p>
+            <p className="mt-3 text-[12.5px] leading-relaxed text-muted">{t('ov.examHelper')}</p>
           ) : daysLeft < 0 ? (
-            <p className="mt-3 text-[12.5px] text-muted">That date has passed.</p>
+            <p className="mt-3 text-[12.5px] text-muted">{t('ov.examPassed')}</p>
           ) : (
             <div className="mt-4">
               <div className="flex items-baseline gap-1.5">
                 <span className="num font-serif text-[34px] leading-none">{daysLeft}</span>
-                <span className="text-[13px] text-muted">day{daysLeft === 1 ? '' : 's'} to go</span>
+                <span className="text-[13px] text-muted">{tn('ov.dayToGo', daysLeft)}</span>
               </div>
               {perDay && (
                 <>
                   <div className="mt-4 flex justify-between text-[12.5px]">
-                    <span className="text-muted">Today</span>
+                    <span className="text-muted">{t('nav.today')}</span>
                     <span className="num text-ink">
-                      {s.today} / {perDay} questions
+                      {s.today} / {perDay} {t('lib.questions')}
                     </span>
                   </div>
                   <Meter value={s.today / perDay} tone={s.today >= perDay ? 'good' : 'ink'} className="mt-1.5" />
@@ -187,15 +189,15 @@ export default function Overview() {
       {/* stat strip */}
       <div className="mt-12 grid grid-cols-2 border-y border-line md:grid-cols-4">
         {[
-          ['Streak', `${s.streak}`, s.streak === 1 ? 'day' : 'days'],
-          ['Accuracy · 7 days', s.week.accuracy === null ? '—' : pct(s.week.accuracy), ''],
-          ['Questions seen', `${s.questions.seen}`, `of ${s.questions.total}${s.questions.retired ? ` · ${s.questions.retired} retired` : ''}`],
-          ['Cards due', `${s.cards.due}`, `of ${s.cards.total}`],
+          [t('ov.streak'), `${s.streak}`, tn('ov.streakDay', s.streak)],
+          [t('ov.accuracy7d'), s.week.accuracy === null ? '—' : pct(s.week.accuracy), ''],
+          [t('ov.questionsSeen'), `${s.questions.seen}`, `${tf('ov.of', { n: s.questions.total })}${s.questions.retired ? tf('ov.retired', { n: s.questions.retired }) : ''}`],
+          [t('ov.cardsDue'), `${s.cards.due}`, tf('ov.of', { n: s.cards.total })],
         ].map(([label, value, unit], i) => (
           <div key={label} className={`px-5 py-5 ${i % 2 ? 'border-l border-line' : ''} ${i >= 2 ? 'border-t border-line md:border-t-0' : ''} ${i === 2 ? 'md:border-l' : ''}`}>
             <div className="eyebrow">{label}</div>
             <div className="mt-2 flex items-baseline gap-1.5">
-              {label === 'Streak' && s.streak > 0 && <Flame aria-hidden className="size-[18px] self-center text-mark-strong" strokeWidth={2} />}
+              {label === t('ov.streak') && s.streak > 0 && <Flame aria-hidden className="size-[18px] self-center text-mark-strong" strokeWidth={2} />}
               <span className="num font-serif text-[28px] font-[500] leading-none tracking-[-0.015em]">{value}</span>
               {unit && <span className="text-[12.5px] text-muted">{unit}</span>}
             </div>
@@ -207,13 +209,12 @@ export default function Overview() {
         <section>
           <div className="flex items-baseline justify-between gap-4">
             <h2 className="flex items-center gap-2 font-serif text-[22px]">
-              Concepts
-              <Info label="How concept mastery works">
-                Each bar is one idea from your sources, scored by your answers — and it <b>decays over time</b> until you review again, so yesterday’s 90% can be today’s 70%. Weakest first, because
-                that’s where the next mark is.
+              {t('ov.concepts')}
+              <Info label={t('ov.masteryInfo')}>
+                {t('ov.masteryBody1')} <b>{t('ov.decays')}</b> {t('ov.masteryBody2')}
               </Info>
             </h2>
-            <span className="text-[12.5px] text-muted">Weakest first</span>
+            <span className="text-[12.5px] text-muted">{t('ov.weakestFirst')}</span>
           </div>
           {concepts.length > 8 && (
             <input
@@ -226,9 +227,9 @@ export default function Overview() {
             />
           )}
           {concepts.length === 0 ? (
-            <p className="mt-4 text-[13.5px] text-muted">{preparing ? 'Concepts will appear as soon as your sources are processed.' : 'No concepts yet.'}</p>
+            <p className="mt-4 text-[13.5px] text-muted">{preparing ? t('ov.conceptsPending') : t('ov.noConcepts')}</p>
           ) : filtered.length === 0 ? (
-            <p className="mt-4 text-[13.5px] text-muted">No concepts match “{conceptQuery}”.</p>
+            <p className="mt-4 text-[13.5px] text-muted">{tf('ov.noMatch', { q: conceptQuery })}</p>
           ) : (
             <div className="mt-4 border-t border-line">
               {visibleConcepts.map((c) => (
@@ -250,13 +251,13 @@ export default function Overview() {
                     to={paths.practice(id, { concept: c.id })}
                     className="justify-self-end text-[12.5px] font-medium text-muted transition hover:text-ink focus-visible:opacity-100 sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100"
                   >
-                    Practice →
+                    {t('ov.practiceArrow')}
                   </Link>
                 </div>
               ))}
               {!showAllConcepts && !conceptQuery && filtered.length > visibleConcepts.length && (
                 <button type="button" onClick={() => setShowAllConcepts(true)} className="mt-3 text-[12.5px] font-medium text-muted hover:text-ink">
-                  Show all {filtered.length} concepts →
+                  {tf('ov.showAll', { n: filtered.length })}
                 </button>
               )}
             </div>
@@ -267,9 +268,9 @@ export default function Overview() {
           {weak.length > 0 && (
             <section className="rounded-xl border border-line bg-surface p-5 shadow-xs">
               <h2 className="flex items-center gap-2 font-serif text-[22px]">
-                <Crosshair aria-hidden className="size-4.5 text-mark-strong" strokeWidth={2} /> Weak spots
+                <Crosshair aria-hidden className="size-4.5 text-mark-strong" strokeWidth={2} /> {t('ov.weakSpots')}
               </h2>
-              <p className="mt-1 text-[12.5px] leading-relaxed text-muted">Concepts you’ve practiced that aren’t sticking — the highest-leverage place to spend your next session.</p>
+              <p className="mt-1 text-[12.5px] leading-relaxed text-muted">{t('ov.weakBlurb')}</p>
               <ul className="mt-4 space-y-3">
                 {weak.slice(0, 3).map((w) => (
                   <li key={w.id}>
@@ -284,54 +285,56 @@ export default function Overview() {
                 ))}
               </ul>
               <Link to={paths.practice(id, { mode: 'weak' })} className={`${btn('secondary', 'sm')} mt-4`}>
-                Drill them all
+                {t('ov.drillAll')}
               </Link>
             </section>
           )}
           {s.questions.mistakes > 0 && (
             <section className="rounded-xl border border-line bg-surface p-5 shadow-xs">
-              <h2 className="font-serif text-[22px]">Clear your error log</h2>
+              <h2 className="font-serif text-[22px]">{t('ov.errorLog')}</h2>
               <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
-                <b className="num text-ink">{s.questions.mistakes}</b> question{s.questions.mistakes === 1 ? '' : 's'} you got wrong on the last try. Turning errors into corrects is the highest-value
-                practice there is — most people never go back.
+                <b className="num text-ink">{s.questions.mistakes}</b> {tn('ov.mistakeQ', s.questions.mistakes)} {t('ov.mistakeTail')}
               </p>
               <Link to={paths.practice(id, { mode: 'mistakes' })} className={`${btn('secondary', 'sm')} mt-3`}>
-                Fix them now
+                {t('ov.fixThem')}
               </Link>
             </section>
           )}
           {s.calibration.n >= 10 && (
             <section className="rounded-xl border border-line bg-surface p-5 shadow-xs">
-              <h2 className="font-serif text-[22px]">Do you know what you know?</h2>
-              <p className="mt-1 text-[12.5px] leading-relaxed text-muted">From {s.calibration.n} confidence-rated answers in Savant Mode.</p>
+              <h2 className="font-serif text-[22px]">{t('ov.calibTitle')}</h2>
+              <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
+                {t('ov.from')} {s.calibration.n} {t('ov.confRated')}
+              </p>
               <dl className="mt-4 space-y-3">
                 <div className="flex items-baseline justify-between text-[13px]">
-                  <dt className="text-muted">When you felt sure</dt>
-                  <dd className="num font-semibold">{s.calibration.sure.accuracy === null ? '—' : pct(s.calibration.sure.accuracy)} right</dd>
+                  <dt className="text-muted">{t('ov.feltSure')}</dt>
+                  <dd className="num font-semibold">
+                    {s.calibration.sure.accuracy === null ? '—' : pct(s.calibration.sure.accuracy)} {t('ov.right')}
+                  </dd>
                 </div>
                 <div className="flex items-baseline justify-between text-[13px]">
-                  <dt className="text-muted">When you felt unsure</dt>
-                  <dd className="num font-semibold">{s.calibration.unsure.accuracy === null ? '—' : pct(s.calibration.unsure.accuracy)} right</dd>
+                  <dt className="text-muted">{t('ov.feltUnsure')}</dt>
+                  <dd className="num font-semibold">
+                    {s.calibration.unsure.accuracy === null ? '—' : pct(s.calibration.unsure.accuracy)} {t('ov.right')}
+                  </dd>
                 </div>
               </dl>
               <p className="mt-3 border-t border-line pt-3 text-[12.5px] leading-relaxed text-ink-2">
-                {s.calibration.gap === null
-                  ? 'Rate a few more answers to see how well-calibrated you are.'
-                  : s.calibration.gap >= 0.25
-                    ? 'Well calibrated: your confidence is a reliable signal. Trust it when deciding what to review.'
-                    : s.calibration.gap >= 0.1
-                      ? 'Fairly calibrated, but “sure” still misses sometimes — double-check the ideas you feel only mostly sure about.'
-                      : 'Your confidence barely predicts your accuracy — feeling sure isn’t evidence here. Let the questions, not the feeling, decide what you review.'}
+                {s.calibration.gap === null ? t('ov.calibLow') : s.calibration.gap >= 0.25 ? t('ov.calibGood') : s.calibration.gap >= 0.1 ? t('ov.calibMid') : t('ov.calibBad')}
                 {s.calibration.confidentMissRate !== null && s.calibration.confidentMissRate >= 0.4 && (
-                  <> {pct(s.calibration.confidentMissRate)} of your misses felt sure — those get re-taught immediately and re-tested the next day.</>
+                  <>
+                    {' '}
+                    {pct(s.calibration.confidentMissRate)} {t('ov.missSureTail')}
+                  </>
                 )}
               </p>
             </section>
           )}
           <section>
-            <h2 className="font-serif text-[22px]">Recent answers</h2>
+            <h2 className="font-serif text-[22px]">{t('ov.recentAnswers')}</h2>
             {history.length === 0 ? (
-              <p className="mt-3 text-[13.5px] text-muted">Nothing yet. Your answers will show up here.</p>
+              <p className="mt-3 text-[13.5px] text-muted">{t('ov.noAnswers')}</p>
             ) : (
               <ul className="mt-4 space-y-3">
                 {history.map((h) => (
@@ -347,9 +350,9 @@ export default function Overview() {
           </section>
           <section>
             <div className="flex items-baseline justify-between">
-              <h2 className="font-serif text-[22px]">Sources</h2>
+              <h2 className="font-serif text-[22px]">{t('nav.sources')}</h2>
               <Link to={paths.sources(id)} className="text-[12.5px] text-muted hover:text-ink">
-                Manage
+                {t('action.manage')}
               </Link>
             </div>
             <ul className="mt-3 border-t border-line">
@@ -357,7 +360,7 @@ export default function Overview() {
                 <li key={m.id}>
                   <Link to={paths.file(id, m.id)} className="flex items-center gap-3 border-b border-line py-2.5 text-[13px] hover:text-ink">
                     <span className="min-w-0 flex-1 truncate text-ink-2">{m.name}</span>
-                    <span className="num shrink-0 text-[12px] text-faint">{m.page_count ? `${m.page_count} pp.` : 'text'}</span>
+                    <span className="num shrink-0 text-[12px] text-faint">{m.page_count ? `${m.page_count} pp.` : t('ov.textUnit')}</span>
                   </Link>
                 </li>
               ))}
@@ -397,12 +400,12 @@ function OnboardCard({ show, deckId }: { show: boolean; deckId: number }) {
       <button type="button" onClick={dismiss} aria-label={t('aria.dismiss.3')} className="absolute right-3 top-3 rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink">
         <X className="size-4" />
       </button>
-      <div className="eyebrow">How Lumen works</div>
+      <div className="eyebrow">{t('ov.howWorks')}</div>
       <div className="mt-3 grid gap-5 sm:grid-cols-3">
         {[
-          ['1 · Learn', 'Savant teaches the material chapter by chapter and checks you understood each piece.'],
-          ['2 · Practice', 'Questions adapt to your mistakes. Getting it wrong here is the fastest way to learn it.'],
-          ['3 · Remember', 'Flashcards come back right before you’d forget — a few minutes daily beats cramming.'],
+          [t('ov.how1h'), t('ov.how1d')],
+          [t('ov.how2h'), t('ov.how2d')],
+          [t('ov.how3h'), t('ov.how3d')],
         ].map(([head, d]) => (
           <div key={head}>
             <div className="text-[13.5px] font-semibold">{head}</div>
@@ -412,10 +415,10 @@ function OnboardCard({ show, deckId }: { show: boolean; deckId: number }) {
       </div>
       <div className="mt-4 flex flex-wrap gap-2">
         <Link to={paths.savant(deckId)} className={btn('primary', 'sm')} onClick={dismiss}>
-          Start with Savant
+          {t('ov.startSavant')}
         </Link>
         <Link to={paths.practice(deckId)} className={btn('ghost', 'sm')} onClick={dismiss}>
-          Jump straight to practice
+          {t('ov.jumpPractice')}
         </Link>
       </div>
     </div>
