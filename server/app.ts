@@ -125,12 +125,13 @@ app.use(
 
 // ---------------------------------------------------------------- security headers
 // Everything Lumen serves is same-origin by design (app shell + /api), so the policy can be tight.
-// blob: is needed for PDF previews and the OCR/tesseract workers; 'unsafe-inline' for styles only
-// (React style attributes and the runtime theme <style>). Scripts stay strict: bundled files only.
+// blob: is needed for PDF previews and the OCR/tesseract workers. Styles stay strict too —
+// themes are static [data-theme] CSS and React paints style props through the CSSOM, so no
+// 'unsafe-inline' anywhere. Scripts: bundled files only.
 const CSP = [
   "default-src 'self'",
   "script-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
+  "style-src 'self'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
   "media-src 'self' blob:",
@@ -194,6 +195,14 @@ app.use((req, res, next) => {
 });
 
 app.use(express.json({ limit: '5mb' }));
+// body-parser only populates req.body for a parseable JSON body; an empty request (or one
+// multer will handle per-route later) leaves it undefined. Normalise so every handler can
+// read properties safely — malformed input must surface as a 4xx from validation, never a
+// TypeError500 deep inside a handler.
+app.use((req, _res, next) => {
+  if (req.body === undefined) req.body = {};
+  next();
+});
 // Vercel hands every request a short-lived OIDC token (header), which @vercel/blob uses to reach a Blob store
 // connected via BLOB_STORE_ID. Keep the freshest one in the environment so background work started by an
 // earlier request still finds a valid token.
@@ -263,9 +272,23 @@ const int = (v: unknown) => {
   const n = parseInt(String(v), 10);
   return Number.isFinite(n) ? n : NaN;
 };
+/**
+ * Route parameters are identifiers, not numbers-with-a-prefix: `parseInt('1abc')` would
+ * silently address deck 1, and `-1`/`1.5`/`''` are never valid. Strict digits only.
+ */
 const idParam = (req: Request) => {
-  const n = int(req.params.id);
-  if (!Number.isFinite(n)) throw new HttpError(400, 'Bad id');
+  const raw = String(req.params.id ?? '');
+  if (!/^\d+$/.test(raw)) throw new HttpError(400, 'Bad id');
+  const n = Number(raw);
+  if (!Number.isSafeInteger(n)) throw new HttpError(400, 'Bad id');
+  return n;
+};
+/** Same strictness for the other path params (`:materialId`, `:page`). */
+const pathInt = (v: unknown, what: string) => {
+  const raw = String(v ?? '');
+  if (!/^\d+$/.test(raw)) throw new HttpError(400, `Bad ${what}`);
+  const n = Number(raw);
+  if (!Number.isSafeInteger(n)) throw new HttpError(400, `Bad ${what}`);
   return n;
 };
 // ---------------------------------------------------------------- session (sign-in) & cloud uploads
@@ -1074,6 +1097,13 @@ app.post(
   upload.array('files', 20),
   h(async (req) => {
     const d = getDeck(idParam(req));
+    // Nothing attached (no files, no cloud blob refs, no pasted text) is a client mistake,
+    // not a no-op: say so instead of returning an empty success.
+    const hasBlobs = typeof req.body.blobs === 'string' && req.body.blobs.length > 0;
+    const hasText = typeof req.body.text === 'string' && req.body.text.trim().length > 0;
+    if (!req.files?.length && !hasBlobs && !hasText) {
+      throw new HttpError(400, 'No file was included. Add a PDF, document, or pasted text.');
+    }
     const ids = await addMaterials(d.id, req);
     return { ids };
   }),
@@ -1389,7 +1419,7 @@ app.get(
   '/api/decks/:id/walk/:materialId',
   h((req) => {
     const d = getDeck(idParam(req));
-    const w = getWalkthrough(d.id, int(req.params.materialId));
+    const w = getWalkthrough(d.id, pathInt(req.params.materialId, 'material id'));
     if (!w) throw new HttpError(404, 'Source not found');
     return w;
   }),
@@ -1398,7 +1428,7 @@ app.post(
   '/api/decks/:id/walk/:materialId/synthesis',
   h((req) => {
     const d = getDeck(idParam(req));
-    const mid = int(req.params.materialId);
+    const mid = pathInt(req.params.materialId, 'material id');
     const b = req.body ?? {};
     if (b.action === 'start') return startWalkSynthesis(d.id, mid);
     if (b.action === 'finish') return finishWalkSynthesis(d.id, mid, b.runId, b.questionIds);
@@ -1409,21 +1439,21 @@ app.post(
   '/api/decks/:id/walk/:materialId/pages/:page/questions',
   h(async (req) => {
     const d = getDeck(idParam(req));
-    return generateWalkPageQuestions(d.id, int(req.params.materialId), int(req.params.page));
+    return generateWalkPageQuestions(d.id, pathInt(req.params.materialId, 'material id'), pathInt(req.params.page, 'page'));
   }),
 );
 app.post(
   '/api/decks/:id/walk/:materialId/pages/:page/alternatives',
   h(async (req) => {
     const d = getDeck(idParam(req));
-    return generateWalkAlternatives(d.id, int(req.params.materialId), int(req.params.page));
+    return generateWalkAlternatives(d.id, pathInt(req.params.materialId, 'material id'), pathInt(req.params.page, 'page'));
   }),
 );
 app.post(
   '/api/decks/:id/walk/:materialId/progress',
   h((req) => {
     const d = getDeck(idParam(req));
-    const mid = int(req.params.materialId);
+    const mid = pathInt(req.params.materialId, 'material id');
     const b = req.body ?? {};
     const action = typeof b.action === 'string' ? b.action : '';
     if (action === 'reset') return resetWalkthrough(d.id, mid);

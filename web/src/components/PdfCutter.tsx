@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { PdfDoc } from '../pdf';
 import { PdfPage } from './PdfViewer';
 import { Button } from './ui';
-import { t as lt } from '../i18n';
+import { t as lt, tf, tn } from '../i18n';
 
 /** Two-handle slider over 1..total. */
 function RangeSlider({ total, from, to, onChange }: { total: number; from: number; to: number; onChange: (a: number, b: number) => void }) {
@@ -52,7 +52,7 @@ function RangeSlider({ total, from, to, onChange }: { total: number; from: numbe
             key={w}
             type="button"
             role="slider"
-            aria-label={w === 'from' ? 'Start page' : 'End page'}
+            aria-label={w === 'from' ? lt('pc.startPage') : lt('pc.endPage')}
             aria-valuemin={1}
             aria-valuemax={total}
             aria-valuenow={w === 'from' ? from : to}
@@ -79,10 +79,10 @@ export function PdfCutter({
   initialFrom = 1,
   initialTo,
   onConfirm,
-  confirmLabel = 'Cut and open',
+  confirmLabel = lt('cutter.cutAndOpen'),
   busy,
   pageLabel,
-  heading = 'Choose the pages to keep',
+  heading = lt('cutter.heading'),
   children,
 }: {
   doc: PdfDoc;
@@ -126,10 +126,10 @@ export function PdfCutter({
   const f = parseInt(fromText, 10);
   const t = parseInt(toText, 10);
   const error = useMemo(() => {
-    if (!fromText || !toText) return 'Enter both page numbers.';
-    if (f < 1) return 'Pages start at 1.';
-    if (t > total || f > total) return `This PDF has ${total} page${total === 1 ? '' : 's'}.`;
-    if (f > t) return 'The first page must come before the last.';
+    if (!fromText || !toText) return lt('pc.errBoth');
+    if (f < 1) return lt('pc.errStart1');
+    if (t > total || f > total) return tf('pc.errCount', { n: total });
+    if (f > t) return lt('pc.errOrder');
     return null;
   }, [fromText, toText, f, t, total]);
 
@@ -154,11 +154,11 @@ export function PdfCutter({
   };
 
   const presets = [
-    { label: 'All', a: 1, b: total },
+    { label: lt('cutter.all'), a: 1, b: total },
     ...(total > 1
       ? [
-          { label: 'First half', a: 1, b: Math.ceil(total / 2) },
-          { label: 'Second half', a: Math.ceil(total / 2) + 1, b: total },
+          { label: lt('cutter.firstHalf'), a: 1, b: Math.ceil(total / 2) },
+          { label: lt('cutter.secondHalf'), a: Math.ceil(total / 2) + 1, b: total },
         ]
       : []),
   ];
@@ -169,12 +169,12 @@ export function PdfCutter({
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
       <aside aria-label={lt('aria.cutter.panel')} className="flex shrink-0 flex-col border-b border-line bg-surface lg:w-[340px] lg:border-b-0 lg:border-r">
         <div className="flex-1 overflow-auto p-6">
-          <div className="eyebrow">Cut pages</div>
+          <div className="eyebrow">{lt('cutter.cutPages')}</div>
           <h2 className="mt-1.5 font-serif text-[24px] leading-tight">{heading}</h2>
 
           <div className="mt-6 grid grid-cols-[1fr_auto_1fr] items-end gap-3">
             <label>
-              <span className="mb-1.5 block text-[12px] text-muted">From page</span>
+              <span className="mb-1.5 block text-[12px] text-muted">{lt('cutter.fromPage')}</span>
               <input
                 className="input num h-12 text-center font-mono text-[20px]"
                 inputMode="numeric"
@@ -184,9 +184,9 @@ export function PdfCutter({
                 aria-label={lt('aria.from.page')}
               />
             </label>
-            <span className="pb-3.5 text-[13px] text-faint">to</span>
+            <span className="pb-3.5 text-[13px] text-faint">{lt('cutter.to')}</span>
             <label>
-              <span className="mb-1.5 block text-[12px] text-muted">To page</span>
+              <span className="mb-1.5 block text-[12px] text-muted">{lt('cutter.toPage')}</span>
               <input
                 className="input num h-12 text-center font-mono text-[20px]"
                 inputMode="numeric"
@@ -205,11 +205,11 @@ export function PdfCutter({
               <span className="text-bad">{error}</span>
             ) : (
               <span className="text-ink-2">
-                Keeping{' '}
+                {lt('cutter.keeping')}{' '}
                 <span className="hl num font-semibold text-ink">
-                  {count} of {total}
+                  {count} {lt('cutter.of')} {total}
                 </span>{' '}
-                page{total === 1 ? '' : 's'}
+                {tn('cutter.page', total)}
                 {pageLabel && (
                   <span className="text-muted">
                     {' '}
@@ -236,9 +236,7 @@ export function PdfCutter({
             })}
           </div>
 
-          <p className="mt-5 text-[12.5px] leading-relaxed text-muted">
-            {anchor !== null ? <span className="text-ink">Start set at page {anchor}. Now click the last page.</span> : <>Click a page to start, then another page to end. Shift-click to extend.</>}
-          </p>
+          <p className="mt-5 text-[12.5px] leading-relaxed text-muted">{anchor !== null ? <span className="text-ink">{tf('cutter.anchorSet', { anchor })}</span> : <>{lt('cutter.hint')}</>}</p>
 
           {children && <div className="mt-6 space-y-4 border-t border-line pt-5">{children}</div>}
         </div>
@@ -266,14 +264,14 @@ export function PdfCutter({
                 ref={(el) => void (thumbs.current[i] = el)}
                 onClick={(e) => onThumb(n, e.shiftKey)}
                 className="group flex flex-col items-center gap-2 outline-offset-4"
-                title={`Page ${n}`}
+                title={tf('cutter.pageN', { n })}
                 aria-pressed={inRange}
               >
                 <div className={`relative rounded-[3px] transition ${inRange ? 'ring-[3px] ring-mark-strong' : 'opacity-40 grayscale group-hover:opacity-75'} ${anchor === n ? 'ring-ink' : ''}`}>
                   <PdfPage doc={doc} pageNo={n} width={108} aspect={aspect} rootMargin="400px" className="rounded-[3px] shadow-[0_1px_3px_rgba(var(--sh),calc(0.15*var(--sh-k)))]" />
                   {edge && (
                     <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 rounded bg-ink px-1.5 py-px text-[10px] font-semibold uppercase tracking-wider text-on-ink">
-                      {from === to ? 'Only' : n === from ? 'Start' : 'End'}
+                      {from === to ? lt('cutter.badge.only') : n === from ? lt('cutter.badge.start') : lt('cutter.badge.end')}
                     </span>
                   )}
                 </div>

@@ -108,30 +108,21 @@ export function Reminders({ publicKey }: { publicKey: string | null }) {
   };
 
   if (!supported) {
-    return (
-      <p className="max-w-2xl text-[13.5px] leading-relaxed text-muted">
-        This browser doesn’t support push notifications, so reminders aren’t available here. Everywhere else (Chrome, Edge, Firefox, Safari 16.4+, and installed apps) they work.
-      </p>
-    );
+    return <p className="max-w-2xl text-[13.5px] leading-relaxed text-muted">{lt('rem.noPush')}</p>;
   }
 
   const on = !!sub && permission === 'granted';
   return (
     <div className="max-w-2xl space-y-4">
       <p className="text-[13.5px] leading-relaxed text-ink-2">
-        One quiet nudge a day at the time you choose — <b>only when there’s work waiting</b> (due cards, new cards, Savant re-checks). No streaks, no guilt trips; when the plan is done, you hear
-        nothing.
+        {lt('rem.pitch.pre')} <b>{lt('rem.pitch.bold')}</b> {lt('rem.pitch.post')}
       </p>
-      {permission === 'denied' && (
-        <div className="rounded-lg border border-line bg-sunk px-4 py-3 text-[13px] text-ink-2">
-          Notifications are blocked for this site. Allow them in your browser’s address-bar settings (the lock icon), then reload.
-        </div>
-      )}
+      {permission === 'denied' && <div className="rounded-lg border border-line bg-sunk px-4 py-3 text-[13px] text-ink-2">{lt('rem.blocked')}</div>}
       <div className="flex flex-wrap items-center gap-3">
         {on ? (
           <>
             <Button variant="secondary" onClick={() => void disable()} disabled={busy}>
-              <BellOff className="size-3.5" /> Reminders on — turn off
+              <BellOff className="size-3.5" /> {lt('rem.on')}
             </Button>
             <Button variant="ghost" onClick={() => void test()} disabled={busy}>
               {lt('reminders.send.test')}
@@ -139,11 +130,11 @@ export function Reminders({ publicKey }: { publicKey: string | null }) {
           </>
         ) : (
           <Button variant="primary" onClick={() => void enable()} disabled={busy}>
-            <Bell className="size-3.5" /> Turn on reminders
+            <Bell className="size-3.5" /> {lt('rem.turnOn')}
           </Button>
         )}
         <label className="flex items-center gap-2 text-[13px] text-ink-2">
-          At
+          {lt('rem.at')}
           <select className="input h-9 w-28" aria-label={lt('aria.reminder.time')} value={time} onChange={(e) => void changeTime(e.target.value)} disabled={!on}>
             {TIMES.map((t) => (
               <option key={t} value={t}>
@@ -152,7 +143,11 @@ export function Reminders({ publicKey }: { publicKey: string | null }) {
             ))}
           </select>
         </label>
-        {on && <span className="text-[12.5px] text-muted">local time · {ZONE}</span>}
+        {on && (
+          <span className="text-[12.5px] text-muted">
+            {lt('rem.localTime')} {ZONE}
+          </span>
+        )}
       </div>
     </div>
   );

@@ -110,12 +110,12 @@ export default function Tour() {
         <p className="mt-1.5 text-[13.5px] leading-relaxed text-muted">{lt(step.body)}</p>
         <div className="mt-3.5 flex items-center justify-between gap-2">
           <Button variant="ghost" size="sm" onClick={finish} data-tour-skip>
-            Skip
+            {lt('action.skip')}
           </Button>
           <div className="flex gap-1.5">
             {index > 0 && (
               <Button variant="ghost" size="sm" onClick={() => setIndex(index - 1)} data-tour-back>
-                Back
+                {lt('action.back')}
               </Button>
             )}
             <Button variant="primary" size="sm" onClick={() => (last ? finish() : setIndex(index + 1))} data-tour-next>

@@ -242,25 +242,25 @@ export function QuizRunner({
       <div className="flex items-center gap-3">
         <span className="eyebrow">{title}</span>
         <span className="num text-[12px] text-muted">
-          {idx + 1} of {questions.length}
+          {idx + 1} {t('tt.of')} {questions.length}
         </span>
         <span className="h-1.5 w-24 overflow-hidden rounded-full bg-line" role="progressbar" aria-label={t('aria.questions.answered')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pctDone}>
           <span className="block h-full rounded-full bg-mark-strong transition-[width] duration-500" style={{ width: `${pctDone}%` }} />
         </span>
         <button type="button" onClick={exit} className="ml-auto text-[12.5px] font-medium text-muted underline decoration-line underline-offset-2 transition hover:text-ink">
-          Exit
+          {t('wk.exit')}
         </button>
       </div>
       <div key={q.id} className="rise mt-4">
         {recallActive ? (
           <div>
             <p className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.09em] text-mark-strong">
-              <Sparkles className="size-4" strokeWidth={2} aria-hidden /> From memory first
+              <Sparkles className="size-4" strokeWidth={2} aria-hidden /> {t('wk.fromMemoryFirst')}
             </p>
             <h2 className="mt-3 font-serif text-[25px] font-[430] leading-[1.3] tracking-[-0.01em] text-ink md:text-[27px]">
               <Rich text={q.stem} />
             </h2>
-            <p className="mt-2 text-[13.5px] text-muted">Say the answer in your own words before you see the choices.</p>
+            <p className="mt-2 text-[13.5px] text-muted">{t('wk.sayAnswer')}</p>
             <RecallScoringNotice />
             <textarea
               data-recall
@@ -273,10 +273,10 @@ export function QuizRunner({
             />
             <div className="mt-3 flex flex-wrap items-center gap-3">
               <Button variant="primary" size="lg" disabled={recall.trim().length < 3} onClick={proceedFromRecall}>
-                Show the choices
+                {t('wk.showChoices')}
               </Button>
               <button type="button" onClick={proceedFromRecall} className="text-[12.5px] font-medium text-muted underline decoration-line underline-offset-2 transition hover:text-ink">
-                I don’t know — show choices
+                {t('wk.dontKnowChoices')}
               </button>
             </div>
           </div>
@@ -285,7 +285,7 @@ export function QuizRunner({
             <QuestionView q={q} deckId={deckId} response={response} onChange={changeResponse} reveal={reveal} animate />
             {reveal && recallFirst && q.type !== 'short' && recall.trim() && (
               <p className="mt-3 text-[13px] text-muted">
-                Your ungraded recall: <span className="text-ink-2">“{recall}”</span>
+                {t('wk.ungradedRecall')} <span className="text-ink-2">“{recall}”</span>
               </p>
             )}
           </>
@@ -294,7 +294,7 @@ export function QuizRunner({
       {onReport && q && (
         <div className="mt-3">
           <button type="button" onClick={() => onReport(q)} className="text-[12px] font-medium text-faint underline decoration-line underline-offset-2 transition hover:text-ink">
-            Report this question
+            {t('wk.reportQ')}
           </button>
         </div>
       )}
@@ -302,14 +302,14 @@ export function QuizRunner({
         <div className="mt-5 flex flex-wrap items-center gap-2">
           {!reveal ? (
             <Button variant="primary" size="lg" disabled={!isAnswered(q, response)} loading={busy} onClick={() => void check()}>
-              Check answer{' '}
+              {t('pr.checkAnswer')}{' '}
               <span aria-hidden className="kbd ml-1 border-on-ink/25 bg-on-ink/10 text-on-ink/70 shadow-none">
                 ↵
               </span>
             </Button>
           ) : (
             <Button variant="primary" size="lg" onClick={advance} loading={busy}>
-              {idx + 1 < questions.length ? 'Next question' : 'Finish'}{' '}
+              {idx + 1 < questions.length ? t('pr.nextQuestion') : t('wk.finish')}{' '}
               <span aria-hidden className="kbd ml-1 border-on-ink/25 bg-on-ink/10 text-on-ink/70 shadow-none">
                 ↵
               </span>

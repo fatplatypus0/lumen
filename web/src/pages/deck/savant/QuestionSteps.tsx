@@ -1,3 +1,4 @@
+import { t, tn, tf } from '../../../i18n';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Rich } from '../../../components/Rich';
@@ -20,34 +21,32 @@ export function PretestStep({ step, ctx }: { step: StepOf<'pretest'>; ctx: Ctx }
       {step.index === 0 && !a.reveal && (
         <div className="mb-7 flex flex-wrap items-start gap-4 rounded-xl border border-line bg-surface px-5 py-4 shadow-xs">
           <div className="min-w-0 flex-1">
-            <div className="text-[14px] font-semibold">Guess first.</div>
-            <p className="mt-0.5 max-w-[56ch] text-[13px] leading-snug text-ink-2">
-              {step.total} quick questions before the lesson. They don’t count, so wrong guesses are fine. Trying first makes the lesson stick better.
-            </p>
+            <div className="text-[14px] font-semibold">{t('qs.guessFirst')}</div>
+            <p className="mt-0.5 max-w-[56ch] text-[13px] leading-snug text-ink-2">{tf('qs.quickBlurb', { n: step.total })}</p>
           </div>
           <Button variant="secondary" size="sm" onClick={() => ctx.act('test-out')} disabled={ctx.busy}>
-            I already know this, test me
+            {t('qs.testMe')}
           </Button>
         </div>
       )}
       <div className="mb-3 text-[12px] text-muted">
-        Guess {step.index + 1} of {step.total}
+        {t('qs.guessWord')} {step.index + 1} {t('tt.of')} {step.total}
       </div>
       <QuestionView q={step.item.question} deckId={ctx.deckId} response={a.response} onChange={a.setResponse} reveal={a.reveal} />
-      {a.reveal && !a.reveal.correct && <p className="mt-3 text-[13px] text-muted">Good, that’s exactly what the lesson will clear up.</p>}
+      {a.reveal && !a.reveal.correct && <p className="mt-3 text-[13px] text-muted">{t('qs.goodMiss')}</p>}
       <div className="mt-8 flex flex-wrap items-center gap-2">
         {!a.reveal ? (
           <>
             <Button variant="primary" size="lg" disabled={!isAnswered(step.item.question, a.response)} loading={a.sending} onClick={() => a.submit()}>
-              Check my guess <Kbd dark>↵</Kbd>
+              {t('qs.checkGuess')} <Kbd dark>↵</Kbd>
             </Button>
             <Button variant="ghost" size="lg" onClick={() => a.submit({ giveUp: true })} disabled={a.sending}>
-              No idea
+              {t('qs.noIdea')}
             </Button>
           </>
         ) : (
           <Button variant="primary" size="lg" onClick={next}>
-            {last ? 'Start the lesson' : 'Next guess'} <Kbd dark>↵</Kbd>
+            {last ? t('qs.startLesson') : t('qs.nextGuess')} <Kbd dark>↵</Kbd>
           </Button>
         )}
       </div>
@@ -70,7 +69,7 @@ export function QuestionStep({ step, ctx }: { step: StepOf<'question'>; ctx: Ctx
     onEnter: () => (r ? next() : void a.submit({ confidence: 'sure' })),
     onShiftEnter: () => void a.submit({ confidence: 'unsure' }),
   });
-  const title = step.mode === 'quiz' ? null : step.mode === 'fixup' ? 'Chapter check · fix-up' : 'Review session';
+  const title = step.mode === 'quiz' ? null : step.mode === 'fixup' ? t('qs.fixupTitle') : t('qs.reviewSession');
   const answered = step.answered + (r ? 1 : 0);
   return (
     <>
@@ -79,22 +78,22 @@ export function QuestionStep({ step, ctx }: { step: StepOf<'question'>; ctx: Ctx
       ) : (
         <header className="mb-8">
           <div className="eyebrow">{title}</div>
-          <h1 className="mt-1.5 font-serif text-[28px] font-[450] leading-tight">{step.mode === 'fixup' ? 'Fix what you missed' : 'Keep it fresh'}</h1>
-          <p className="mt-1 text-[13px] text-muted">
-            {step.mode === 'fixup' ? 'A new question on each point you missed, until all are right.' : 'One question per point. Anything you miss comes back until it’s right.'}
-          </p>
+          <h1 className="mt-1.5 font-serif text-[28px] font-[450] leading-tight">{step.mode === 'fixup' ? t('qs.fixMissed') : t('qs.keepFresh')}</h1>
+          <p className="mt-1 text-[13px] text-muted">{step.mode === 'fixup' ? t('qs.fixupBlurb') : t('qs.retainBlurb')}</p>
         </header>
       )}
 
       <div className="mb-6">
         <div className="flex items-center gap-3 text-[12.5px]">
-          <span className="font-semibold">Round {step.round}</span>
+          <span className="font-semibold">
+            {t('qs.round')} {step.round}
+          </span>
           <span className="num text-muted">
-            {Math.min(answered + (r ? 0 : 1), step.total)} of {step.total}
+            {Math.min(answered + (r ? 0 : 1), step.total)} {t('tt.of')} {step.total}
           </span>
           {step.mode === 'quiz' && step.points > 0 && (
             <span className="num ml-auto text-muted">
-              <span className="text-ink">{step.pointsOk}</span>/{step.points} points secure
+              <span className="text-ink">{step.pointsOk}</span>/{step.points} {t('qs.pointsSecure')}
             </span>
           )}
         </div>
@@ -103,15 +102,18 @@ export function QuestionStep({ step, ctx }: { step: StepOf<'question'>; ctx: Ctx
 
       {(it.fromEarlier || (step.mode !== 'quiz' && it.topicTitle)) && (
         <div className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-[11.5px] text-muted">
-          <RotateCcw className="size-3" /> {it.fromEarlier ? `From earlier · ${cleanTitle(it.fromEarlier)}` : cleanTitle(it.topicTitle ?? '')}
+          <RotateCcw className="size-3" /> {it.fromEarlier ? tf('qs.fromEarlier', { topic: cleanTitle(it.fromEarlier) }) : cleanTitle(it.topicTitle ?? '')}
         </div>
       )}
       {it.hint && !r && (
         <div className="mb-5 flex items-center gap-3 rounded-lg border border-mark-strong/50 bg-mark/40 px-4 py-2.5 text-[13px]">
-          <span className="min-w-0 flex-1">This point has been tricky ({it.point.misses} misses). Have a look at the source first if you like.</span>
+          <span className="min-w-0 flex-1">
+            {t('qs.trickyHead')}
+            {it.point.misses} {t('qs.trickyTail')}
+          </span>
           {it.hint.page && (
             <Link to={paths.file(ctx.deckId, it.hint.materialId, { page: it.hint.page })} className="shrink-0 font-medium underline underline-offset-2" target="_blank">
-              Open p. {it.hint.page + ctx.offset}
+              {t('qs.openP')} {it.hint.page + ctx.offset}
             </Link>
           )}
         </div>
@@ -122,17 +124,21 @@ export function QuestionStep({ step, ctx }: { step: StepOf<'question'>; ctx: Ctx
         <div className="mt-5 space-y-2">
           {r?.confidentMiss && (
             <div className="rise rounded-lg bg-bad-bg px-4 py-3 text-[13.5px] text-ink-2">
-              <b className="text-bad">Confident miss.</b> These are worth slowing down for: read the explanation once more. Mistakes you were sure about tend to stick once corrected.
+              <b className="text-bad">{t('qs.confidentMiss')}</b> {t('qs.confidentMissBody')}
             </div>
           )}
           {r?.luckyGuess && (
             <div className="rise rounded-lg border border-line bg-surface px-4 py-3 text-[13.5px] text-ink-2 shadow-xs">
-              <b>Right, but you weren’t sure.</b> This point will come back for a quick check later so it’s solid.
+              <b>{t('qs.rightUnsure')}</b> {t('qs.rightUnsureBody')}
             </div>
           )}
           {r && !r.correct && (
             <p className="text-[13px] text-muted">
-              You’ll get a <b className="text-ink-2">new question</b> on “{r.point.label}” in the next round.{r.point.misses >= 2 ? ' Savant will explain it a different way first.' : ''}
+              {t('qs.youWillGet')} <b className="text-ink-2">{t('qs.newQuestion')}</b>
+              {t('qs.onLabel')}
+              {r.point.label}
+              {t('qs.nextRound')}
+              {r.point.misses >= 2 ? t('qs.differentWay') : ''}
             </p>
           )}
         </div>
@@ -142,24 +148,24 @@ export function QuestionStep({ step, ctx }: { step: StepOf<'question'>; ctx: Ctx
         {!r ? (
           <>
             <Button variant="primary" size="lg" disabled={!isAnswered(it.question, a.response)} loading={a.sending} onClick={() => a.submit({ confidence: 'sure' })}>
-              Check, I’m sure <Kbd dark>↵</Kbd>
+              {t('qs.checkSure')} <Kbd dark>↵</Kbd>
             </Button>
             <Button variant="secondary" size="lg" disabled={!isAnswered(it.question, a.response) || a.sending} onClick={() => a.submit({ confidence: 'unsure' })}>
-              Check, not sure
+              {t('qs.checkUnsure')}
             </Button>
             <Button variant="ghost" size="lg" onClick={() => a.submit({ giveUp: true })} disabled={a.sending} className="ml-auto text-muted">
-              I don’t know
+              {t('qs.dontKnow')}
             </Button>
           </>
         ) : (
           <Button variant="primary" size="lg" onClick={next}>
-            {r.roundComplete ? (r.roundPassed ? (step.mode === 'quiz' ? 'Finish subtopic' : 'Finish') : 'See round results') : 'Next question'} <Kbd dark>↵</Kbd>
+            {r.roundComplete ? (r.roundPassed ? (step.mode === 'quiz' ? t('qs.finishSubtopic') : t('wk.finish')) : t('qs.seeResults')) : t('pr.nextQuestion')} <Kbd dark>↵</Kbd>
           </Button>
         )}
       </div>
       {!r && it.question.type !== 'short' && (
         <p className="kbd-hint mt-4 text-[12px] text-faint">
-          Keys: <span className="kbd">{it.question.type === 'tf' ? 'T' : 'A'}</span>
+          {t('qs.keys')} <span className="kbd">{it.question.type === 'tf' ? 'T' : 'A'}</span>
           {it.question.type === 'tf' ? (
             <>
               {' '}
@@ -170,7 +176,8 @@ export function QuestionStep({ step, ctx }: { step: StepOf<'question'>; ctx: Ctx
               –<span className="kbd">{'ABCDEFGH'[(it.question.options?.length ?? 4) - 1]}</span>
             </>
           )}{' '}
-          to choose · <span className="kbd">↵</span> sure · <span className="kbd">⇧↵</span> not sure
+          {t('qs.toChoose')} <span className="kbd">↵</span>
+          {t('qs.sureDot')} <span className="kbd">⇧↵</span> {t('qs.notSure')}
         </p>
       )}
     </>
@@ -194,18 +201,20 @@ export function ReteachStep({ step, ctx }: { step: StepOf<'reteach'>; ctx: Ctx }
     <>
       {ctx.current && <TopicHeader ctx={ctx} />}
       <div className="rounded-xl border border-line bg-surface p-6">
-        <div className="eyebrow">Let’s look at this differently</div>
+        <div className="eyebrow">{t('qs.lookDifferently')}</div>
         <div className="mt-1.5 text-[15px] font-semibold">{step.label}</div>
-        <div className="mt-0.5 text-[12.5px] text-muted">Missed {step.misses} times. Here’s a fresh explanation before your next try.</div>
+        <div className="mt-0.5 text-[12.5px] text-muted">
+          {t('qs.missedHead')} {step.misses} {t('qs.missedTail')}
+        </div>
         <div className="prose-doc mt-4 !text-[16px] [&_p]:my-2.5">{md(step.markdown)}</div>
         {step.page && (
           <Link to={paths.file(ctx.deckId, step.materialId, { page: step.page })} className="mt-3 inline-flex items-center gap-1.5 text-[12.5px] font-medium text-muted hover:text-ink" target="_blank">
-            <BookOpen className="size-3.5" /> Open the source, p. {step.page + ctx.offset}
+            <BookOpen className="size-3.5" /> {t('qs.openSourceP')} {step.page + ctx.offset}
           </Link>
         )}
       </div>
       <Button variant="primary" size="lg" className="mt-6" loading={ctx.busy} onClick={() => ctx.act('reteach-done', { pointId: step.pointId })}>
-        Got it, try a new question <Kbd dark>↵</Kbd>
+        {t('qs.gotIt')} <Kbd dark>↵</Kbd>
       </Button>
     </>
   );
@@ -217,22 +226,27 @@ export function RoundReview({ step, ctx }: { step: StepOf<'round-review'>; ctx: 
   const pts = new Set(step.missed.map((m) => m.label)).size;
   return (
     <>
-      {step.mode === 'quiz' ? <TopicHeader ctx={ctx} /> : <div className="eyebrow mb-6">{step.mode === 'fixup' ? 'Chapter check · fix-up' : 'Review session'}</div>}
+      {step.mode === 'quiz' ? <TopicHeader ctx={ctx} /> : <div className="eyebrow mb-6">{step.mode === 'fixup' ? t('qs.fixupTitle') : t('qs.reviewSession')}</div>}
       <div className="flex items-baseline gap-3">
         <h2 className="font-serif text-[28px] leading-tight">
-          Round {step.round}: <span className="num">{step.correct}</span> of <span className="num">{step.total}</span>
+          {t('qs.round')} {step.round}: <span className="num">{step.correct}</span> {t('tt.of')} <span className="num">{step.total}</span>
         </h2>
       </div>
       <p className="mt-1.5 text-[14px] text-ink-2">
-        Not yet. {pts} point{pts === 1 ? '' : 's'} to go. Read why below; next round you’ll get a <b>new</b> question on each.
-        {step.unsure > 0 ? ` Plus a quick re-check of ${step.unsure} you weren’t sure about.` : ''}
+        {t('qs.notYetDot')} {pts} {tn('qs.pointWord', pts)} {t('qs.toGo')} <b>{t('qs.newWord')}</b> {t('qs.questionEach')}
+        {step.unsure > 0 ? tf('qs.recheckOf', { n: step.unsure }) : ''}
       </p>
       <ul className="mt-6 space-y-3">
         {step.missed.map((m, i) => (
           <li key={i} className="rounded-xl border border-line bg-surface p-5">
             <div className="flex items-center gap-2">
               <span className="rounded bg-mark px-1.5 py-0.5 text-[11.5px] font-semibold">{m.label}</span>
-              {m.misses >= 2 && <span className="text-[11.5px] text-muted">missed {m.misses}×, a fresh explanation comes first</span>}
+              {m.misses >= 2 && (
+                <span className="text-[11.5px] text-muted">
+                  {t('qs.missedX')} {m.misses}
+                  {t('qs.freshFirst')}
+                </span>
+              )}
             </div>
             <div className="mt-2.5 font-serif text-[17px] leading-snug">
               <Rich text={m.stem} />
@@ -240,14 +254,14 @@ export function RoundReview({ step, ctx }: { step: StepOf<'round-review'>; ctx: 
             <div className="mt-3 grid gap-1 text-[13.5px]">
               {m.yours && (
                 <div>
-                  <span className="text-muted">You: </span>
+                  <span className="text-muted">{t('qs.youLabel')} </span>
                   <span className="text-bad line-through decoration-bad/40">
                     <Rich text={m.yours} />
                   </span>
                 </div>
               )}
               <div>
-                <span className="text-muted">Answer: </span>
+                <span className="text-muted">{t('qs.answerLabel')} </span>
                 <span className="font-medium text-good">
                   <Rich text={m.answer} />
                 </span>
@@ -258,14 +272,14 @@ export function RoundReview({ step, ctx }: { step: StepOf<'round-review'>; ctx: 
             </p>
             {m.page && (
               <Link to={paths.file(ctx.deckId, step.materialId, { page: m.page })} className="mt-2 inline-block text-[12px] text-muted hover:text-ink">
-                Source p. {m.page + ctx.offset} →
+                {t('qs.sourceP')} {m.page + ctx.offset} →
               </Link>
             )}
           </li>
         ))}
       </ul>
       <Button variant="primary" size="lg" className="mt-7" loading={ctx.busy} onClick={() => ctx.act('next-round')}>
-        {toLesson ? 'Read the lesson' : `Start round ${step.round + 1}`} <ArrowRight className="size-4" />
+        {toLesson ? t('qs.readLesson') : tf('qs.startRound', { n: step.round + 1 })} <ArrowRight className="size-4" />
       </Button>
     </>
   );
@@ -283,16 +297,14 @@ export function FinaleQuestion({ step, ctx }: { step: StepOf<'finale-question'>;
   return (
     <>
       <header className="mb-8">
-        <div className="eyebrow">Chapter check</div>
-        <h1 className="mt-1.5 font-serif text-[28px] font-[450] leading-tight">Everything, mixed together</h1>
-        <p className="mt-1 max-w-[60ch] text-[13px] text-muted">
-          Like a real test: no feedback until the end, and questions from every subtopic in mixed order. Anything you miss gets fixed afterwards.
-        </p>
+        <div className="eyebrow">{t('sv.chapterCheck')}</div>
+        <h1 className="mt-1.5 font-serif text-[28px] font-[450] leading-tight">{t('qs.everythingMixed')}</h1>
+        <p className="mt-1 max-w-[60ch] text-[13px] text-muted">{t('qs.realTestBlurb')}</p>
       </header>
       <div className="mb-6">
         <div className="flex text-[12.5px]">
           <span className="num text-muted">
-            {step.index + 1} of {step.total}
+            {step.index + 1} {t('tt.of')} {step.total}
           </span>
         </div>
         <Meter value={step.index / step.total} className="mt-2" />
@@ -300,10 +312,10 @@ export function FinaleQuestion({ step, ctx }: { step: StepOf<'finale-question'>;
       <QuestionView q={step.item.question} deckId={ctx.deckId} response={a.response} onChange={a.setResponse} reveal={null} />
       <div className="mt-8 flex items-center gap-2">
         <Button variant="primary" size="lg" disabled={!isAnswered(step.item.question, a.response)} loading={a.sending} onClick={send}>
-          {step.index + 1 >= step.total ? 'Submit and see results' : 'Submit answer'} <Kbd dark>↵</Kbd>
+          {step.index + 1 >= step.total ? t('qs.submitResults') : t('qs.submitAnswer')} <Kbd dark>↵</Kbd>
         </Button>
         <Button variant="ghost" size="lg" className="ml-auto text-muted" disabled={a.sending} onClick={async () => (await a.submit({ giveUp: true })) && void ctx.load()}>
-          I don’t know
+          {t('qs.dontKnow')}
         </Button>
       </div>
     </>
@@ -316,21 +328,21 @@ export function FinaleResults({ step, ctx }: { step: StepOf<'finale-results'>; c
   const list = step.results.filter((r) => filter === 'all' || !r.reveal.correct);
   return (
     <>
-      <div className="eyebrow">Chapter check · results</div>
+      <div className="eyebrow">{t('qs.checkResults')}</div>
       <div className="mt-3 flex items-end gap-4">
         <div className="num font-serif text-[56px] leading-none">
           {step.correct}
           <span className="text-faint">/{step.total}</span>
         </div>
-        <div className="pb-1.5 text-[14px] text-ink-2">{missed ? `${missed} to fix, then the chapter is done.` : 'Perfect. You know this chapter.'}</div>
+        <div className="pb-1.5 text-[14px] text-ink-2">{missed ? tf('qs.toFix', { n: missed }) : t('qs.perfectChapter')}</div>
       </div>
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <Button variant="primary" size="lg" loading={ctx.busy} onClick={() => ctx.act('fixup')}>
-          {missed ? `Fix the ${missed} I missed` : 'Finish the chapter'} <ArrowRight className="size-4" />
+          {missed ? tf('qs.fixMissedN', { n: missed }) : t('qs.finishChapter')} <ArrowRight className="size-4" />
         </Button>
         {missed > 0 && (
           <button className="text-[12.5px] text-muted underline decoration-line-strong underline-offset-2 hover:text-ink" onClick={() => setFilter(filter === 'all' ? 'missed' : 'all')}>
-            {filter === 'all' ? 'Show only missed' : 'Show all answers'}
+            {filter === 'all' ? t('qs.showOnlyMissed') : t('qs.showAll')}
           </button>
         )}
       </div>

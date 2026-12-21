@@ -26,7 +26,7 @@ import {
 import { api, session, type DeckSummary, type Settings } from '../api';
 import { tf, useLocale } from '../i18n';
 import { paths } from '../paths';
-import { deckEmoji, groupDecks } from '../subjects';
+import { deckEmoji, groupDecks, subjectName } from '../subjects';
 import { Loading, btn } from './ui';
 import { ErrorBoundary } from './ErrorBoundary';
 import { ThemeMenu } from './ThemePicker';
@@ -143,14 +143,14 @@ function modelFamily(id: string): string {
 // ---------------------------------------------------------------- sidebar
 
 const DECK_SECTION_LABELS: Record<string, string> = {
-  savant: 'Savant',
-  practice: 'Practice',
-  cards: 'Flashcards',
-  walk: 'Walkthrough',
-  tests: 'Tests',
-  insights: 'Insights',
-  guide: 'Guide',
-  sources: 'Sources',
+  savant: 'navsec.savant',
+  practice: 'navsec.practice',
+  cards: 'navsec.cards',
+  walk: 'navsec.walk',
+  tests: 'navsec.tests',
+  insights: 'navsec.insights',
+  guide: 'navsec.guide',
+  sources: 'navsec.sources',
 };
 
 function SideItem({
@@ -207,6 +207,7 @@ function SideItem({
 
 /** A deck in the quick-switcher (shown when not inside a deck): cover, mastery bar, due badges. */
 function DeckRow({ d, collapsed, onNavigate }: { d: DeckSummary; collapsed: boolean; onNavigate?: () => void }) {
+  const { t } = useLocale();
   const pct = Math.round((d.mastery ?? 0) * 100);
   const due = d.cardsDue + d.savantDue;
   if (collapsed)
@@ -235,18 +236,18 @@ function DeckRow({ d, collapsed, onNavigate }: { d: DeckSummary; collapsed: bool
           </span>
           {d.processing ? (
             <span className="inline-flex items-center gap-1 text-[10.5px] text-faint">
-              <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-mark-strong" /> Preparing
+              <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-mark-strong" /> {t('side.preparing')}
             </span>
           ) : (
-            <span className="num text-[10.5px] text-faint">{d.questions ? `${pct}%` : 'New'}</span>
+            <span className="num text-[10.5px] text-faint">{d.questions ? `${pct}%` : t('side.new')}</span>
           )}
           {d.cardsDue > 0 && (
-            <span className="num rounded bg-mark px-1 text-[10px] font-semibold text-ink" title={`${d.cardsDue} flashcards due`}>
+            <span className="num rounded bg-mark px-1 text-[10px] font-semibold text-ink" title={tf('side.cardsDue', { n: d.cardsDue })}>
               {d.cardsDue}
             </span>
           )}
           {d.savantDue > 0 && (
-            <span className="num rounded bg-mark px-1 text-[10px] font-semibold text-ink" title={`${d.savantDue} lessons to re-check in Savant`}>
+            <span className="num rounded bg-mark px-1 text-[10px] font-semibold text-ink" title={tf('side.savantDue', { n: d.savantDue })}>
               {d.savantDue}
             </span>
           )}
@@ -350,7 +351,7 @@ function SidebarContent({
               <div className="mx-3 my-2 border-t border-line" />
             ) : (
               <div className="flex items-baseline justify-between px-2.5 pb-1 pt-3">
-                <span className="text-[11px] font-medium uppercase tracking-[0.09em] text-faint">Your decks</span>
+                <span className="text-[11px] font-medium uppercase tracking-[0.09em] text-faint">{t('side.yourDecks')}</span>
                 {deckList.length > 0 && <span className="num text-[11px] text-faint">{deckList.length}</span>}
               </div>
             )}
@@ -358,9 +359,9 @@ function SidebarContent({
               !collapsed && (
                 <div className="px-3 py-5 text-center">
                   <BookOpen className="mx-auto size-5 text-faint" strokeWidth={1.5} aria-hidden />
-                  <p className="mt-2 text-[12.5px] font-medium text-muted">No decks yet</p>
+                  <p className="mt-2 text-[12.5px] font-medium text-muted">{t('side.noDecks')}</p>
                   <p className="mt-0.5 text-[11.5px] leading-snug text-faint">
-                    Create one above — or open Library <br /> and try the sample chapter.
+                    {t('side.createHint1')} <br /> {t('side.createHint2')}
                   </p>
                 </div>
               )
@@ -386,10 +387,10 @@ function SidebarContent({
                             <span aria-hidden className="text-[13px] leading-none">
                               {g.subject.emoji}
                             </span>
-                            <span className="text-[12px] font-semibold text-ink-2">{g.subject.name}</span>
+                            <span className="text-[12px] font-semibold text-ink-2">{subjectName(g.subject.name)}</span>
                             <span className="ml-auto flex items-center gap-1.5">
                               {g.due > 0 && (
-                                <span className="num rounded bg-mark px-1 text-[10px] font-semibold text-ink" title={`${g.due} cards due across this subject`}>
+                                <span className="num rounded bg-mark px-1 text-[10px] font-semibold text-ink" title={tf('side.cardsDueSubject', { n: g.due })}>
                                   {g.due}
                                 </span>
                               )}
@@ -411,7 +412,7 @@ function SidebarContent({
               <div className="mx-3 my-2 border-t border-line" />
             ) : (
               <div className="truncate px-2.5 pb-1 pt-3 text-[11px] font-medium uppercase tracking-[0.09em] text-faint" title={deckSummary?.title}>
-                {deckSummary?.title ?? 'This deck'}
+                {deckSummary?.title ?? t('side.thisDeck')}
               </div>
             )}
             {sections.map((s) => (
@@ -437,8 +438,8 @@ function SidebarContent({
             className={`flex items-center gap-2.5 px-2.5 py-1.5 text-[11.5px] text-faint ${collapsed ? 'justify-center px-0' : ''}`}
             title={
               settings.ai
-                ? `AI: ${settings.llm_model}${settings.providers.filter((p) => p.usable).length > 1 ? ` (+${settings.providers.filter((p) => p.usable).length - 1} more)` : ''}`
-                : 'Working offline — add AI in Settings'
+                ? `AI: ${settings.llm_model}${settings.providers.filter((p) => p.usable).length > 1 ? tf('lay.moreN', { n: settings.providers.filter((p) => p.usable).length - 1 }) : ''}`
+                : t('lay.offlineAI')
             }
           >
             <span className={`size-1.5 shrink-0 rounded-full ${settings.ai ? 'bg-good' : 'bg-faint'}`} />
@@ -530,16 +531,16 @@ export function Layout() {
   const seg = loc.pathname.split('/').filter(Boolean);
   const contextLabel =
     seg[0] === 'deck'
-      ? (DECK_SECTION_LABELS[seg[2] ?? ''] ?? 'Overview')
+      ? t(DECK_SECTION_LABELS[seg[2] ?? ''] ?? 'nav.overview')
       : seg[0] === 'library'
-        ? 'Library'
+        ? t('nav.library')
         : seg[0] === 'new'
-          ? 'New deck'
+          ? t('nav.newDeck')
           : seg[0] === 'cutter'
             ? 'Katana'
             : seg[0] === 'settings'
-              ? 'Settings'
-              : 'Today';
+              ? t('nav.settings')
+              : t('nav.today');
 
   const openPalette = () => window.dispatchEvent(new Event('lumen-palette'));
 
@@ -553,7 +554,7 @@ export function Layout() {
           mainRef.current?.focus();
         }}
       >
-        Skip to content
+        {t('side.skipToContent')}
       </a>
 
       {/* Sidebar (desktop) — collapses to an icon rail; on smaller screens it becomes a drawer. */}
@@ -617,7 +618,7 @@ export function Layout() {
               <ThemeMenu />
               <Link to={paths.newDeck()} className={`${btn('primary', 'sm')} lg:hidden`} aria-label={t('aria.new.deck')}>
                 <Plus className="size-3.5" strokeWidth={2.5} />
-                <span className="hidden sm:inline">New deck</span>
+                <span className="hidden sm:inline">{t('nav.newDeck')}</span>
               </Link>
             </div>
           </div>

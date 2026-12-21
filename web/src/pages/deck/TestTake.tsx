@@ -7,7 +7,7 @@ import { Button, Loading, Segmented, btn, useToast, ask } from '../../components
 import { QuestionView, isAnswered } from '../../components/QuestionView';
 import { useDeck } from './DeckLayout';
 import { useCountUp, useMainScrolled } from '../../motion';
-import { t as lt } from '../../i18n';
+import { t as lt, tf } from '../../i18n';
 
 export default function TestTake() {
   const { testId } = useParams();
@@ -83,9 +83,9 @@ export default function TestTake() {
   const blocker = useBlocker(timedInProgress && !submitting);
   useEffect(() => {
     if (blocker.state !== 'blocked') return;
-    void ask('Leave the test?', {
-      body: 'The timer keeps running while you’re away. Your answers so far are saved on this device, so you can come back and finish.',
-      ok: 'Leave anyway',
+    void ask(lt('tt.leaveAsk'), {
+      body: lt('tt.leaveBody'),
+      ok: lt('tt.leaveOk'),
     }).then((yes) => (yes ? blocker.proceed() : blocker.reset()));
   }, [blocker]);
   useEffect(() => {
@@ -98,10 +98,10 @@ export default function TestTake() {
   if (loadError)
     return (
       <div className="mx-auto max-w-md px-6 py-24 text-center">
-        <h1 className="title">Couldn’t open this test.</h1>
+        <h1 className="title">{lt('tt.cantOpen')}</h1>
         <p className="mt-3 text-[13.5px] text-muted">{loadError}</p>
         <Link to={paths.tests(deck.id)} className={btn('primary', 'md', 'mt-6')}>
-          Back to tests
+          {lt('tt.backToTests')}
         </Link>
       </div>
     );
@@ -118,11 +118,11 @@ export default function TestTake() {
     return (
       <div className="mx-auto max-w-[760px] px-5 pb-10 pt-6">
         <Link to={paths.tests(deck.id)} className="inline-flex items-center gap-1.5 text-[13px] text-muted hover:text-ink">
-          <ArrowLeft className="size-3.5" /> All tests
+          <ArrowLeft className="size-3.5" /> {lt('tt.allTests')}
         </Link>
         <div className="mt-6 flex flex-wrap items-end gap-x-8 gap-y-4 border-b border-line pb-8">
           <div>
-            <div className="eyebrow">Score</div>
+            <div className="eyebrow">{lt('tt.score')}</div>
             <div className={`num mt-1 font-serif text-[80px] leading-[0.9] tracking-[-0.03em] ${score >= 80 ? 'text-good' : score >= 60 ? 'text-ink' : 'text-bad'}`}>
               {scoreShown}
               <span className="text-[40px] text-faint">%</span>
@@ -130,33 +130,33 @@ export default function TestTake() {
           </div>
           <div className="num pb-2 text-[14px] leading-relaxed text-ink-2">
             <div>
-              <span className="font-semibold text-good">{correct}</span> correct · <span className="font-semibold text-bad">{test.results.length - correct - blank}</span> wrong
+              <span className="font-semibold text-good">{correct}</span> {lt('tt.correct')} · <span className="font-semibold text-bad">{test.results.length - correct - blank}</span> {lt('tt.wrong')}
               {blank > 0 && (
                 <>
                   {' '}
-                  · <span className="font-semibold">{blank}</span> blank
+                  · <span className="font-semibold">{blank}</span> {lt('tt.blank')}
                 </>
               )}
             </div>
             <div className="mt-3 flex gap-2">
               <Link to={paths.practice(deck.id)} className={btn('primary', 'sm')}>
-                Practice weak spots
+                {lt('tt.practiceWeak')}
               </Link>
               <Link to={paths.tests(deck.id)} className={btn('secondary', 'sm')}>
-                New test
+                {lt('tests.newTest')}
               </Link>
             </div>
           </div>
         </div>
         <div className="mt-6 flex items-center justify-between">
-          <h2 className="font-serif text-[22px]">Review</h2>
+          <h2 className="font-serif text-[22px]">{lt('tt.review')}</h2>
           <Segmented
             size="sm"
             value={filter}
             onChange={setFilter}
             options={[
-              { value: 'all', label: `All ${test.questions.length}` },
-              { value: 'wrong', label: `Missed ${test.results.length - correct}` },
+              { value: 'all', label: tf('tt.filterAll', { n: test.questions.length }) },
+              { value: 'wrong', label: tf('tt.filterMissed', { n: test.results.length - correct }) },
             ]}
           />
         </div>
@@ -172,7 +172,7 @@ export default function TestTake() {
                   deckId={deck.id}
                   response={r?.response ?? null}
                   onChange={() => {}}
-                  reveal={r ? ({ ...r, feedback: r.unanswered ? 'Not answered.' : r.feedback } as Reveal) : null}
+                  reveal={r ? ({ ...r, feedback: r.unanswered ? lt('tt.notAnswered') : r.feedback } as Reveal) : null}
                 />
               </div>
             );
@@ -185,7 +185,7 @@ export default function TestTake() {
   // ---------------- taking
   const left = deadline ? Math.max(0, Math.floor((deadline - now) / 1000)) : null;
   const confirmSubmit = async () => {
-    if (answered < test.questions.length && !(await ask('Submit anyway?', { body: `${test.questions.length - answered} question(s) are unanswered.`, ok: 'Submit' }))) return;
+    if (answered < test.questions.length && !(await ask(lt('tt.submitAsk'), { body: tf('tt.unanswered', { n: test.questions.length - answered }), ok: lt('tt.submit') }))) return;
     void submit();
   };
   const jump = (n: number) => {
@@ -201,7 +201,7 @@ export default function TestTake() {
       <div className={`sticky top-0 z-20 border-b border-line bg-paper/95 backdrop-blur transition-shadow duration-300 ${scrolled ? 'shadow-sm' : ''}`}>
         <div className="mx-auto flex max-w-[760px] items-center gap-3 px-5 py-3 sm:gap-4">
           <span className="num text-[13px] text-ink-2">
-            <span className="font-semibold text-ink">{answered}</span> of {test.questions.length} answered
+            <span className="font-semibold text-ink">{answered}</span> {lt('tt.of')} {test.questions.length} {lt('tt.answered')}
           </span>
           {test.questions.length > 5 && (
             <button
@@ -211,7 +211,7 @@ export default function TestTake() {
               aria-label={lt('aria.question.navigator')}
               className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[12.5px] font-medium transition ${navOpen ? 'bg-sunk text-ink' : 'text-muted hover:text-ink'}`}
             >
-              <LayoutGrid className="size-3.5" /> <span className="hidden sm:inline">Questions</span>
+              <LayoutGrid className="size-3.5" /> <span className="hidden sm:inline">{lt('tt.questionsNav')}</span>
             </button>
           )}
           {left !== null && (
@@ -220,7 +220,7 @@ export default function TestTake() {
             </span>
           )}
           <Button variant="primary" size="sm" className={left === null ? 'ml-auto' : ''} loading={submitting} onClick={confirmSubmit}>
-            Submit
+            {lt('tt.submit')}
           </Button>
         </div>
         {navOpen && (
@@ -234,7 +234,7 @@ export default function TestTake() {
                       key={q.id}
                       type="button"
                       onClick={() => jump(i + 1)}
-                      aria-label={`Question ${i + 1}${ok ? ', answered' : ', unanswered'}`}
+                      aria-label={`Question ${i + 1}${ok ? lt('tt.commaAnswered') : lt('tt.commaUnanswered')}`}
                       className={`num size-8 rounded-md border text-[12px] font-medium transition ${ok ? 'border-ink/20 bg-ink text-on-ink' : 'border-line-strong bg-surface text-muted hover:border-ink hover:text-ink'}`}
                     >
                       {i + 1}
@@ -244,7 +244,7 @@ export default function TestTake() {
               </div>
               {answered < test.questions.length && (
                 <button type="button" onClick={jumpUnanswered} className="mt-2.5 text-[12.5px] font-medium text-muted hover:text-ink">
-                  Jump to first unanswered →
+                  {lt('tt.jumpUnanswered')}
                 </button>
               )}
             </div>
@@ -262,7 +262,7 @@ export default function TestTake() {
         ))}
         <div className="mt-8 flex justify-end">
           <Button variant="primary" size="lg" loading={submitting} onClick={confirmSubmit}>
-            Submit test
+            {lt('tt.submitTest')}
           </Button>
         </div>
       </div>

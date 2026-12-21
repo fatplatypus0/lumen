@@ -5,6 +5,8 @@
  * Pure display logic — it never writes to the database. A deck's own emoji
  * always wins; only the untouched default (📘) is replaced by the subject's.
  */
+import { t } from './i18n';
+
 export interface SubjectInfo {
   name: string;
   emoji: string;
@@ -38,12 +40,37 @@ const RULES: Rule[] = [
   { name: 'Energy', emoji: '⚡', stems: ['energy'] },
 ];
 
+const LABELS: Record<string, string> = {
+  Sport: 'subject.sport',
+  Biology: 'subject.biology',
+  Chemistry: 'subject.chemistry',
+  Physics: 'subject.physics',
+  Mathematics: 'subject.mathematics',
+  Agriculture: 'subject.agriculture',
+  English: 'subject.english',
+  Amharic: 'subject.amharic',
+  ICT: 'subject.ict',
+  Geography: 'subject.geography',
+  Civics: 'subject.civics',
+  History: 'subject.history',
+  Economics: 'subject.economics',
+  Health: 'subject.health',
+  Energy: 'subject.energy',
+  Other: 'subject.other',
+};
+
+/** Display label for a subject name: known subjects translate, unknown ones pass through. */
+export function subjectName(name: string): string {
+  const key = LABELS[name];
+  return key ? t(key) : name;
+}
+
 export function subjectForTitle(title: string): SubjectInfo {
   const raw = title.toLowerCase();
   const tokens = raw.split(/[^\p{L}\p{N}]+/gu).filter(Boolean);
   for (const r of RULES) {
     if (r.phrases?.some((p) => raw.includes(p))) return { name: r.name, emoji: r.emoji };
-    if (tokens.some((t) => r.stems.some((s) => t.startsWith(s)))) return { name: r.name, emoji: r.emoji };
+    if (tokens.some((tok) => r.stems.some((s) => tok.startsWith(s)))) return { name: r.name, emoji: r.emoji };
   }
   return OTHER_SUBJECT;
 }

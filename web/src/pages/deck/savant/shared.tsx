@@ -1,3 +1,4 @@
+import { t } from '../../../i18n';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Md, Rich } from '../../../components/Rich';
@@ -20,7 +21,7 @@ export const PHASES = [
 export const REVIEWING = { current: false };
 export type Review = { topicId: number; tab: 0 | 1 | 2 };
 export const phaseIndex = (p: SavantTopic['phase']) => (p === 'pretest' ? 0 : p === 'lesson' ? 1 : p === 'recall' ? 2 : p === 'done' ? 4 : 3);
-export const cleanTitle = (t: string) => t.replace(/^\d+(\.\d+)*\.?\s+/, '');
+export const cleanTitle = (title: string) => title.replace(/^\d+(\.\d+)*\.?\s+/, '');
 export const md = (s: string) => <Md components={{ a: ({ children }) => <span>{children}</span> }}>{s}</Md>;
 
 export interface Ctx {
@@ -74,11 +75,11 @@ export function OfflineNote({ ctx }: { ctx: Ctx }) {
   if (!ctx.offline) return null;
   return (
     <p className="mt-6 text-[12px] text-faint">
-      Made without AI (no provider was available).{' '}
+      {t('sv.noAI')}{' '}
       <Link to={paths.settings()} className="underline hover:text-ink">
-        Add an AI provider
+        {t('sv.addAIProvider')}
       </Link>{' '}
-      for written lessons and better questions.
+      {t('sv.forLessons')}
     </p>
   );
 }

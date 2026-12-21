@@ -104,7 +104,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       <Screen title={t('title.can.t.reach.lumen')}>
         <p className="text-[14px] leading-relaxed text-ink-2">{t('error.server.down')}</p>
         <Button variant="primary" className="mt-6 w-full justify-center" onClick={() => void load()}>
-          Try again
+          {t('action.tryAgain')}
         </Button>
       </Screen>
     );
@@ -169,7 +169,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
       <p className="text-[13.5px] text-muted">{t('auth.signin.blurb')}</p>
       <form onSubmit={submit} className="mt-5 space-y-3">
         <label className="block">
-          <span className="sr-only">Password</span>
+          <span className="sr-only">{t('auth.password')}</span>
           <div className="relative">
             <Lock className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
             <input

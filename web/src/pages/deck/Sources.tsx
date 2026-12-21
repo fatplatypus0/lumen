@@ -1,4 +1,4 @@
-import { useLocale, tn, tf } from '../../i18n';
+import { useLocale, t as mt, tn, tf } from '../../i18n';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { FilePlus2, MoreHorizontal } from 'lucide-react';
@@ -9,23 +9,23 @@ import { UploadList, appendUploads, useUploads } from '../../components/UploadLi
 import { useDeck } from './DeckLayout';
 
 export function StatusText({ m }: { m: Material }) {
-  if (m.status === 'ready') return <span className="text-ink-2">Ready</span>;
-  if (m.status === 'stored') return <span className="text-muted">Kept, not studied</span>;
-  if (m.status === 'error') return <span className="text-bad">Failed</span>;
+  if (m.status === 'ready') return <span className="text-ink-2">{mt('sources.statusReady')}</span>;
+  if (m.status === 'stored') return <span className="text-muted">{mt('sources.statusStored')}</span>;
+  if (m.status === 'error') return <span className="text-bad">{mt('sources.statusFailed')}</span>;
   return (
     <span className="inline-flex items-center gap-1.5 text-ink-2">
       <Spinner className="size-3" />
-      {m.status === 'generating' ? `Writing questions ${Math.round(m.progress * 100)}%` : m.status === 'extracting' ? 'Reading pages' : 'Queued'}
+      {m.status === 'generating' ? tf('sources.writingQ', { pct: Math.round(m.progress * 100) }) : m.status === 'extracting' ? mt('sources.readingPages') : mt('sources.queued')}
     </span>
   );
 }
 
 export function pageInfo(m: Material) {
-  if (m.kind === 'pptx') return `${m.page_count ?? '?'} slide${m.page_count === 1 ? '' : 's'}`;
-  if (m.kind === 'docx') return 'Word document';
-  if (m.kind !== 'pdf') return 'Text';
-  const n = `${m.page_count ?? '?'} page${m.page_count === 1 ? '' : 's'}`;
-  return m.page_from && m.page_to ? `${n} · original pp. ${m.page_from}–${m.page_to}` : n;
+  if (m.kind === 'pptx') return `${m.page_count ?? '?'} ${tn('sources.slides', m.page_count ?? 0)}`;
+  if (m.kind === 'docx') return mt('sources.wordDoc');
+  if (m.kind !== 'pdf') return mt('sources.text');
+  const n = `${m.page_count ?? '?'} ${tn('sources.pages', m.page_count ?? 0)}`;
+  return m.page_from && m.page_to ? `${n} ${tf('sources.originalPp', { from: m.page_from, to: m.page_to })}` : n;
 }
 
 export default function Sources() {
@@ -131,52 +131,54 @@ export default function Sources() {
       <div className="hidden md:block">
         <Toggle
           checked={!!m.study}
-          onChange={(v) => act(() => api(`/materials/${m.id}`, { method: 'PATCH', body: { study: v } }), v ? 'This source will be studied' : 'Excluded from studying')}
-          label={<span className="text-[12.5px] text-muted">Study</span>}
+          onChange={(v) => act(() => api(`/materials/${m.id}`, { method: 'PATCH', body: { study: v } }), v ? t('sources.studied') : t('sources.excluded'))}
+          label={<span className="text-[12.5px] text-muted">{t('sources.study')}</span>}
         />
       </div>
       <div className="flex items-center gap-1">
         <Link to={paths.file(id, m.id)} className="rounded-md px-2 py-1 text-[12.5px] font-medium text-ink-2 hover:bg-sunk">
-          Open
+          {t('aria.open')}
         </Link>
         {m.status === 'ready' && (
           <Link to={paths.walk(id, m.id)} className="rounded-md px-2 py-1 text-[12.5px] font-medium text-ink-2 hover:bg-sunk">
-            Walkthrough
+            {t('nav.walkthrough')}
           </Link>
         )}
         {m.kind === 'pdf' && (
           <Link to={paths.file(id, m.id, { cut: true })} className="rounded-md px-2 py-1 text-[12.5px] font-medium text-ink-2 hover:bg-sunk">
-            Cut
+            {t('sources.cut')}
           </Link>
         )}
         <Menu
           trigger={
-            <button className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink" aria-label={`More for ${m.name}`}>
+            <button className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink" aria-label={tf('sources.moreFor', { name: m.name })}>
               <MoreHorizontal className="size-4" />
             </button>
           }
           items={[
-            ...(m.status === 'ready' ? [{ label: 'Practice this source', onClick: () => nav(paths.practice(id, { file: m.id })) }] : []),
+            ...(m.status === 'ready' ? [{ label: t('sources.practiceThis'), onClick: () => nav(paths.practice(id, { file: m.id })) }] : []),
             ...(fileIsMissing(m)
               ? [
                   {
-                    label: 'Restore original file',
+                    label: t('sources.restoreFile'),
                     onClick: () =>
                       void (async () => {
                         const f = await pickFile('application/pdf');
-                        if (f) await act(() => restoreOriginalFile(m.id, f), 'Original file restored');
+                        if (f) await act(() => restoreOriginalFile(m.id, f), t('sources.fileRestored'));
                       })(),
                   },
                 ]
               : []),
-            { label: 'Download', onClick: () => (window.location.href = `/api/materials/${m.id}/file?download=1`) },
-            ...(m.status === 'ready' || m.status === 'error' ? [{ label: 'Re-process', onClick: () => act(() => api(`/materials/${m.id}/retry`, { body: {} }), 'Re-processing') }] : []),
+            { label: t('katana.download'), onClick: () => (window.location.href = `/api/materials/${m.id}/file?download=1`) },
+            ...(m.status === 'ready' || m.status === 'error'
+              ? [{ label: t('sources.reprocess'), onClick: () => act(() => api(`/materials/${m.id}/retry`, { body: {} }), t('sources.reprocessing')) }]
+              : []),
             {
-              label: 'Delete',
+              label: t('action.delete'),
               danger: true,
               onClick: async () => {
-                if (await ask(`Delete “${m.name}”?`, { body: 'Its questions and cards are removed too.', ok: 'Delete', danger: true }))
-                  void act(() => api(`/materials/${m.id}`, { method: 'DELETE' }), 'Source deleted');
+                if (await ask(tf('action.deleteAsk', { name: m.name }), { body: t('sources.deleteBody'), ok: t('action.delete'), danger: true }))
+                  void act(() => api(`/materials/${m.id}`, { method: 'DELETE' }), t('sources.deleted'));
               },
             },
           ]}
@@ -189,19 +191,19 @@ export default function Sources() {
     <div className="mx-auto max-w-6xl px-5 pb-24 pt-10 md:px-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 className="font-serif text-[28px] leading-tight">Sources</h2>
-          <p className="mt-1.5 text-[14px] text-muted">Cut a long PDF down to the pages you need. Cuts appear under the file they came from.</p>
+          <h2 className="font-serif text-[28px] leading-tight">{t('nav.sources')}</h2>
+          <p className="mt-1.5 text-[14px] text-muted">{t('sources.blurb')}</p>
         </div>
         <Button variant="primary" onClick={() => setAdding(true)}>
-          Add sources
+          {t('title.add.sources')}
         </Button>
       </div>
 
       <div className="mt-8">
         <div className={`${deck.materials.length === 0 ? 'hidden' : 'hidden md:grid'} grid-cols-[1fr_190px_120px_auto] gap-x-6 border-b border-ink pb-2`}>
-          <span className="eyebrow">Name</span>
-          <span className="eyebrow">Status</span>
-          <span className="eyebrow">Use</span>
+          <span className="eyebrow">{t('settings.name')}</span>
+          <span className="eyebrow">{t('sources.colStatus')}</span>
+          <span className="eyebrow">{t('sources.colUse')}</span>
           <span className="eyebrow w-[118px]" />
         </div>
         {deck.materials.length === 0 && (
@@ -210,12 +212,11 @@ export default function Sources() {
             title={t('title.everything.starts.with.a.source')}
             action={
               <Button variant="primary" onClick={() => setAdding(true)}>
-                Add sources
+                {t('title.add.sources')}
               </Button>
             }
           >
-            Add PDFs, lecture slides (.pptx), Word documents (.docx), pasted notes or text files — questions, flashcards and the study guide are all built from these pages, and every answer cites the
-            page it came from.
+            {t('sources.emptyBlurb')}
           </Empty>
         )}
         {roots.map((m) => [row(m, false), ...kids(m.id).map((c) => row(c, true))])}
@@ -225,11 +226,11 @@ export default function Sources() {
         <div className="space-y-5 p-5">
           <UploadList uploads={uploads} compact />
           <details className="group">
-            <summary className="cursor-pointer list-none text-[13px] font-medium text-muted hover:text-ink">+ Paste text</summary>
+            <summary className="cursor-pointer list-none text-[13px] font-medium text-muted hover:text-ink">{t('sources.pasteText')}</summary>
             <textarea className="input mt-2 min-h-32 font-serif text-[15px]" value={text} onChange={(e) => setText(e.target.value)} placeholder={t('ph.at.least.200.characters')} />
           </details>
           <div className="border-t border-line pt-4">
-            <p className="eyebrow mb-2">From a link</p>
+            <p className="eyebrow mb-2">{t('sources.fromLink')}</p>
             <div className="flex gap-2">
               <input
                 className="input min-w-0 flex-1"
@@ -241,24 +242,24 @@ export default function Sources() {
                 }}
               />
               <Button variant="ghost" loading={linkBusy} disabled={!link.trim()} onClick={() => void importFromLink()}>
-                Import
+                {t('sources.import')}
               </Button>
             </div>
-            <p className="mt-1.5 text-[12.5px] text-muted">Articles become a text source; YouTube videos need captions on.</p>
+            <p className="mt-1.5 text-[12.5px] text-muted">{t('sources.linkHint')}</p>
           </div>
           <div className="border-t border-line pt-4">
-            <p className="eyebrow mb-2">From Anki</p>
+            <p className="eyebrow mb-2">{t('sources.fromAnki')}</p>
             <Button variant="ghost" loading={ankiBusy} onClick={() => void importAnki()}>
-              Import an .apkg deck…
+              {t('sources.importApkg')}
             </Button>
-            <p className="mt-1.5 text-[12.5px] text-muted">Cards keep their due dates and intervals; suspended and duplicate cards are skipped.</p>
+            <p className="mt-1.5 text-[12.5px] text-muted">{t('sources.ankiHint')}</p>
           </div>
           <div className="flex justify-end gap-2 border-t border-line pt-4">
             <Button variant="ghost" onClick={() => setAdding(false)}>
-              Cancel
+              {t('action.cancel')}
             </Button>
             <Button variant="primary" loading={busy} disabled={(uploads.items.length === 0 && text.trim().length < 200) || (uploads.items.length > 0 && !uploads.valid)} onClick={add}>
-              Add and process
+              {t('sources.addProcess')}
             </Button>
           </div>
         </div>

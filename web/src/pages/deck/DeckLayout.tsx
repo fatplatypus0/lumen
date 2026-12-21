@@ -5,7 +5,7 @@ import { api, isBusy, type DeckDetail } from '../../api';
 import { paths } from '../../paths';
 import { Indeterminate, Loading, Menu, Skeleton, btn, useToast, ask } from '../../components/ui';
 import { useTitle } from '../../title';
-import { t } from '../../i18n';
+import { t, tf } from '../../i18n';
 
 const SECTIONS: Record<string, string> = {
   savant: 'Savant',
@@ -60,10 +60,10 @@ export default function DeckLayout() {
   if (error && !deck)
     return (
       <div className="mx-auto max-w-md px-6 py-24 text-center">
-        <h1 className="title">Deck not found</h1>
+        <h1 className="title">{t('deck.notFound')}</h1>
         <p className="mt-3 text-muted">{error}</p>
         <Link to={paths.library()} className={btn('primary', 'md', 'mt-6')}>
-          Back to library
+          {t('error.back')}
         </Link>
       </div>
     );
@@ -132,7 +132,7 @@ export default function DeckLayout() {
                 )}
               </div>
               <Link to={paths.sources(id)} className={btn('secondary', 'sm', 'hidden sm:inline-flex')}>
-                Add sources
+                {t('title.add.sources')}
               </Link>
               <Menu
                 trigger={
@@ -141,15 +141,15 @@ export default function DeckLayout() {
                   </button>
                 }
                 items={[
-                  { label: 'Rename', onClick: () => setRenaming(true) },
+                  { label: t('action.rename'), onClick: () => setRenaming(true) },
                   {
-                    label: 'Delete deck',
+                    label: t('deck.delete'),
                     danger: true,
                     onClick: async () => {
                       if (
-                        !(await ask(`Delete \u201c${deck.title}\u201d?`, {
-                          body: 'All its sources, questions, cards and progress are removed.',
-                          ok: 'Delete deck',
+                        !(await ask(tf('action.deleteAsk', { name: deck.title }), {
+                          body: t('deck.deleteBody'),
+                          ok: t('deck.delete'),
                           danger: true,
                         }))
                       )
@@ -181,10 +181,13 @@ export default function DeckLayout() {
         {busy.length > 0 && !viewer && (
           <div className="no-print border-b border-line bg-surface">
             <div className="mx-auto flex max-w-6xl items-center gap-3 px-5 py-2.5 text-[12.5px] text-ink-2 md:px-8">
-              <span className="font-medium">Preparing your deck</span>
+              <span className="font-medium">{t('deck.preparing')}</span>
               <span className="truncate text-muted">
                 {busy
-                  .map((m) => `${m.name} — ${m.status === 'generating' ? `writing questions ${Math.round(m.progress * 100)}%` : m.status === 'extracting' ? 'reading pages' : 'queued'}`)
+                  .map(
+                    (m) =>
+                      `${m.name} — ${m.status === 'generating' ? tf('deck.writingQ', { pct: Math.round(m.progress * 100) }) : m.status === 'extracting' ? t('deck.readingPages') : t('deck.queued')}`,
+                  )
                   .join(' · ')}
               </span>
             </div>
@@ -204,5 +207,5 @@ export default function DeckLayout() {
 /** "All sources" + each studied, ready source. */
 export function useScopeOptions() {
   const { deck } = useDeck();
-  return [{ value: 0, label: 'All sources' }, ...deck.materials.filter((m) => m.study && m.status === 'ready').map((m) => ({ value: m.id, label: m.name }))];
+  return [{ value: 0, label: t('deck.allSources') }, ...deck.materials.filter((m) => m.study && m.status === 'ready').map((m) => ({ value: m.id, label: m.name }))];
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { TextLayer } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { loadPdf, type PdfDoc } from '../pdf';
+import { tf } from '../i18n';
 
 /**
  * Renders one exact page of a PDF (the material's own file) to a canvas —
@@ -133,8 +134,8 @@ export function PdfPageView({
         style={{ width: sheetW ? `${Math.round(sheetW)}px` : '100%' }}
         className={ready ? 'relative mx-auto overflow-hidden rounded-md bg-white shadow-[0_2px_18px_rgba(30,25,15,0.16)] ring-1 ring-line' : 'hidden'}
       >
-        <canvas ref={canvasRef} className="block" aria-label={`PDF page ${page}`} />
-        <div ref={layerRef} className="pdf-text-layer" role="group" aria-label={`Page ${page} text`} />
+        <canvas ref={canvasRef} className="block" aria-label={tf('aria.pdfPage', { page })} />
+        <div ref={layerRef} className="pdf-text-layer" role="group" aria-label={tf('aria.pageText', { page })} />
       </div>
     </div>
   );

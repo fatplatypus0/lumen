@@ -1,3 +1,4 @@
+import { t, tn, tf } from '../../i18n';
 import { pageRanges, type PlanningPage } from './walkPlanning';
 
 /** Optional, visit-only goals and honest page-range milestones; these are not inferred chapters. */
@@ -30,23 +31,25 @@ export function WalkthroughPlanner({
   return (
     <details className="shrink-0 border-b border-line bg-surface px-4 py-2 md:px-5">
       <summary className="cursor-pointer text-[12.5px] font-medium text-ink-2">
-        Session plan · {worked}/{goal} pages worked this visit{weak ? ` · ${weak} to revisit` : ''}
-        {worked >= goal ? ' · goal reached' : ''}
+        {t('wk.sessionPlan')}
+        {worked}/{goal} {t('wk.workedVisit')}
+        {weak ? tf('wk.toRevisit', { n: weak }) : ''}
+        {worked >= goal ? t('wk.goalReached') : ''}
       </summary>
       <div className="flex flex-wrap items-end gap-x-4 gap-y-3 pb-1 pt-3 text-[12.5px] text-muted">
         <label className="flex flex-col gap-1">
-          Pages to work this visit
+          {t('wk.pagesToWork')}
           <select value={goal} onChange={(e) => onGoal(Number(e.target.value))} className="rounded-md border border-line bg-surface px-2 py-1.5 text-ink">
             {[5, 10, 20].map((n) => (
               <option key={n} value={n}>
-                {n} pages
+                {tn('wk.pagesN', n)}
               </option>
             ))}
           </select>
         </label>
         {ranges.length > 0 && (
           <label className="flex min-w-0 flex-col gap-1">
-            Page range (not chapters)
+            {t('wk.pageRange')}
             <select
               value={range?.index ?? 0}
               disabled={locked}
@@ -55,27 +58,26 @@ export function WalkthroughPlanner({
             >
               {ranges.map((r) => (
                 <option key={r.index} value={r.index}>
-                  Pages {r.start}–{r.end} · {r.passed}/{r.total} passed · {r.readOnly} read only
+                  {t('wk.pagesWord')} {r.start}–{r.end} · {r.passed}/{r.total} {t('wk.passed')} · {r.readOnly} {t('wk.readOnly')}
                 </option>
               ))}
             </select>
           </label>
         )}
         <button type="button" disabled={locked || !weak} onClick={onWeak} className="rounded-md border border-line px-2.5 py-1.5 font-medium text-ink disabled:opacity-40">
-          Review weak pages ({weak})
+          {t('wk.reviewWeak')}
+          {weak})
         </button>
         <button type="button" onClick={onReset} className="px-1 py-1.5 underline underline-offset-2">
-          Reset visit count
+          {t('wk.resetVisit')}
         </button>
         <button type="button" disabled={locked} onClick={onResetWalk} className="px-1 py-1.5 underline underline-offset-2 disabled:opacity-40 md:hidden">
-          Reset walk progress
+          {t('wk.resetWalkProgress')}
         </button>
-        <span className="basis-full">
-          A page counts once after a check is finished or a question-free page is marked read. This visit count resets when you leave; saved page progress is unchanged.
-        </span>
+        <span className="basis-full">{t('wk.visitBlurb')}</span>
         {worked >= goal && (
           <span className="basis-full font-medium text-good" role="status">
-            Visit goal reached — you can stop or keep going.
+            {t('wk.visitReached')}
           </span>
         )}
       </div>

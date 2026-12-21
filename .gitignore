@@ -15,3 +15,6 @@ coverage
 /.sweep*
 /.bench*
 /.pragmas*
+/.scroll-probe*
+/.extract*
+/.i18n-*

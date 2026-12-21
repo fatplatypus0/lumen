@@ -1,3 +1,4 @@
+import { t as lt, tf } from '../../../i18n';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, BookOpen, History } from 'lucide-react';
@@ -33,8 +34,8 @@ export function TopicReview({ ctx, review }: { ctx: Ctx; review: Review }) {
   if (!topic) return null;
 
   const isCurrent = topic.status === 'current';
-  const liveLabel = PHASES[Math.min(phaseIndex(topic.phase), 3)].label;
-  const backLabel = isCurrent ? `Back to ${liveLabel}` : ctx.current ? `Back to ${cleanTitle(ctx.current.title)}` : 'Back';
+  const liveLabel = lt('sv.phase.' + PHASES[Math.min(phaseIndex(topic.phase), 3)].id);
+  const backLabel = isCurrent ? tf('tr.backToPhase', { phase: liveLabel }) : ctx.current ? tf('tr.backToTitle', { title: cleanTitle(ctx.current.title) }) : lt('action.back');
   const tab = review.tab;
   const avail = (i: number) => !!data && (i === 0 ? data.guesses !== null : i === 1 ? !!data.lesson : !!data.recall);
   const prev = tab > 0 && avail(tab - 1) ? ((tab - 1) as 0 | 1) : null;
@@ -50,7 +51,7 @@ export function TopicReview({ ctx, review }: { ctx: Ctx; review: Review }) {
         right={
           data?.page_from ? (
             <Link to={paths.file(ctx.deckId, ctx.materialId, { page: data.page_from })} className="inline-flex items-center gap-1.5 text-[12.5px] text-muted hover:text-ink">
-              <BookOpen className="size-3.5" /> Source {pages}
+              <BookOpen className="size-3.5" /> {lt('ls.source')} {pages}
             </Link>
           ) : null
         }
@@ -58,8 +59,10 @@ export function TopicReview({ ctx, review }: { ctx: Ctx; review: Review }) {
       <div className="mb-8 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-xs">
         <History className="size-4 shrink-0 text-muted" />
         <p className="min-w-0 flex-1 text-[13px] leading-snug text-ink-2">
-          <span className="font-semibold text-ink">Looking back at {PHASES[tab].label}.</span>{' '}
-          {isCurrent ? `Your place in ${liveLabel} is saved, including anything you’d typed.` : 'You’ve mastered this subtopic. This is just for review.'}
+          <span className="font-semibold text-ink">
+            {lt('tr.lookingBackAt')} {lt('sv.phase.' + PHASES[tab].id)}.
+          </span>{' '}
+          {isCurrent ? tf('tr.placeSaved', { phase: liveLabel }) : lt('tr.masteredReview')}
         </p>
         <Button variant="primary" size="sm" onClick={() => ctx.openReview(null)}>
           {backLabel} <ArrowRight className="size-3.5" />
@@ -82,18 +85,18 @@ export function TopicReview({ ctx, review }: { ctx: Ctx; review: Review }) {
             </div>
             {data.model && (
               <p className="mt-8 text-[12px] text-faint">
-                Written by {data.model}
-                {pages ? `, only from ${pages}` : ''}
+                {lt('ls.writtenBy')} {data.model}
+                {pages ? tf('ls.onlyFrom', { pages }) : ''}
               </p>
             )}
           </>
         ) : (
-          <ReviewEmpty>{data.testedOut ? 'You’re testing out of this subtopic, so the lesson opens only if you miss something.' : 'There’s no lesson to show yet.'}</ReviewEmpty>
+          <ReviewEmpty>{data.testedOut ? lt('tr.testingOut') : lt('tr.noLesson')}</ReviewEmpty>
         )
       ) : data.recall ? (
         <RecallLookBack recall={data.recall} />
       ) : (
-        <ReviewEmpty>You haven’t done the recall step for this subtopic.</ReviewEmpty>
+        <ReviewEmpty>{lt('tr.noRecall')}</ReviewEmpty>
       )}
 
       {data && (
@@ -123,13 +126,13 @@ export function ReviewEmpty({ children }: { children: ReactNode }) {
 
 export function GuessReview({ data, ctx }: { data: SavantReview; ctx: Ctx }) {
   const g = data.guesses ?? [];
-  if (!g.length) return <ReviewEmpty>{data.testedOut ? 'No guesses here: you chose “I already know this, test me”.' : 'No guesses were saved for this subtopic.'}</ReviewEmpty>;
+  if (!g.length) return <ReviewEmpty>{data.testedOut ? lt('tr.noGuessesTested') : lt('tr.noGuessesSaved')}</ReviewEmpty>;
   const right = g.filter((x) => x.reveal.correct).length;
   return (
     <>
-      <h2 className="font-serif text-[22px]">Your guesses before the lesson</h2>
+      <h2 className="font-serif text-[22px]">{lt('tr.guessesBefore')}</h2>
       <p className="mt-1 text-[13.5px] text-muted">
-        {right} of {g.length} right. These never counted. Compare what you guessed with what you know now.
+        {right} {lt('tt.of')} {g.length} {lt('tr.neverCounted')}
       </p>
       <div className="mt-6 space-y-6">
         {g.map((x, i) => (
@@ -146,15 +149,15 @@ export function RecallLookBack({ recall }: { recall: NonNullable<SavantReview['r
   const fb = recall.feedback && recall.feedback.text === recall.text ? recall.feedback : null;
   return (
     <>
-      <h2 className="font-serif text-[22px]">What you remembered</h2>
+      <h2 className="font-serif text-[22px]">{lt('tr.whatRemembered')}</h2>
       {recall.text ? (
         <blockquote className="mt-4 whitespace-pre-wrap rounded-xl border border-line bg-surface px-5 py-4 font-serif text-[16px] leading-relaxed text-ink-2">{recall.text}</blockquote>
       ) : (
-        <p className="mt-2 text-[13.5px] text-muted">You didn’t write anything down for this one.</p>
+        <p className="mt-2 text-[13.5px] text-muted">{lt('tr.nothingWritten')}</p>
       )}
       {fb && <RecallReport fb={fb} />}
       <div className="mt-8">
-        <div className="eyebrow">Summary · what you must remember</div>
+        <div className="eyebrow">{lt('rc.summaryMust')}</div>
         <SummaryList items={recall.summary} />
       </div>
     </>

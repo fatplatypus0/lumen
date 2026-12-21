@@ -3,7 +3,7 @@ import { Check, Lock, Sparkles } from 'lucide-react';
 import { type SavantTopic, type SavantView } from '../../../api';
 import { Meter } from '../../../components/ui';
 import { PHASES, cleanTitle, phaseIndex, type Ctx } from './shared';
-import { t as lt } from '../../../i18n';
+import { t as lt, tf } from '../../../i18n';
 
 export function ChapterMap({ view, ctx }: { view: SavantView; ctx: Ctx }) {
   const { course, topics } = view;
@@ -11,7 +11,15 @@ export function ChapterMap({ view, ctx }: { view: SavantView; ctx: Ctx }) {
   const finale = course.status === 'finale' || course.status === 'done';
   const pages = (t: SavantTopic) => (t.page_from ? `p. ${t.page_from + ctx.offset}${t.page_to && t.page_to !== t.page_from ? `–${t.page_to + ctx.offset}` : ''}` : '');
   const phaseLabel = (t: SavantTopic) =>
-    t.phase === 'pretest' ? 'Guess first' : t.phase === 'lesson' ? 'Lesson' : t.phase === 'recall' ? 'Recall' : t.phase === 'review' ? `Round ${t.round} review` : `Round ${Math.max(1, t.round)}`;
+    t.phase === 'pretest'
+      ? lt('cm.guessFirst')
+      : t.phase === 'lesson'
+        ? lt('sv.phase.lesson')
+        : t.phase === 'recall'
+          ? lt('sv.phase.recall')
+          : t.phase === 'review'
+            ? tf('cm.roundReview', { n: t.round })
+            : tf('cm.roundN', { n: Math.max(1, t.round) });
 
   return (
     <>
@@ -23,16 +31,16 @@ export function ChapterMap({ view, ctx }: { view: SavantView; ctx: Ctx }) {
           ))}
         </div>
         <div className="mt-2 text-[12px] text-muted">
-          {mastered} of {topics.length} subtopics mastered
+          {mastered} {lt('tt.of')} {topics.length} {lt('cm.subtopicsMastered')}
         </div>
       </div>
 
       <nav className="hidden lg:block" aria-label={lt('aria.chapter.map')}>
         <div className="sticky top-6">
-          <div className="eyebrow">Chapter map</div>
+          <div className="eyebrow">{lt('cm.chapterMap')}</div>
           <div className="mt-2 flex items-baseline justify-between text-[12.5px]">
             <span className="text-ink-2">
-              <span className="num font-semibold text-ink">{mastered}</span> / {topics.length} mastered
+              <span className="num font-semibold text-ink">{mastered}</span> / {topics.length} {lt('cm.masteredWord')}
             </span>
           </div>
           <Meter value={mastered / Math.max(1, topics.length)} className="mt-2" />
@@ -54,7 +62,7 @@ export function ChapterMap({ view, ctx }: { view: SavantView; ctx: Ctx }) {
                       <button
                         type="button"
                         className={`text-left text-[13px] leading-snug underline-offset-2 hover:underline ${isCur ? 'font-semibold text-ink' : ctx.review?.topicId === t.id ? 'font-semibold text-ink' : 'text-ink-2'}`}
-                        title={isCur ? 'Back to where you are' : 'Look back at this subtopic'}
+                        title={isCur ? lt('cm.backToWhere') : lt('cm.lookBackThis')}
                         onClick={() => ctx.openReview(isCur ? null : { topicId: t.id, tab: 1 })}
                       >
                         {t.title}
@@ -66,18 +74,18 @@ export function ChapterMap({ view, ctx }: { view: SavantView; ctx: Ctx }) {
                       {isCur ? (
                         <span className="text-ink-2">
                           {phaseLabel(t)}
-                          {t.points > 0 && t.round > 0 ? ` · ${t.pointsOk}/${t.points} points` : ''}
+                          {t.points > 0 && t.round > 0 ? tf('cm.pointsLine', { ok: t.pointsOk, total: t.points }) : ''}
                         </span>
                       ) : t.status === 'mastered' ? (
                         t.verified ? (
                           <span className="inline-flex items-center gap-1 text-good">
-                            <Check className="size-3" strokeWidth={2.5} /> Verified on a later day
+                            <Check className="size-3" strokeWidth={2.5} /> {lt('cm.verifiedLater')}
                           </span>
                         ) : (
-                          `Mastered${t.round > 1 ? ` in ${t.round} rounds` : ''} · verify tomorrow`
+                          `${lt('cm.masteredWord2')}${t.round > 1 ? tf('cm.inNRounds', { n: t.round }) : ''} ${lt('cm.verifyTomorrow')}`
                         )
                       ) : (
-                        `${pages(t)} · ~${t.questions} questions`
+                        tf('cm.pagesQuestions', { pages: pages(t), n: t.questions })
                       )}
                     </div>
                     {isCur && t.points > 0 && t.round > 0 && <Meter value={t.pointsOk / t.points} className="mt-1.5" tone="mark" />}
@@ -94,8 +102,8 @@ export function ChapterMap({ view, ctx }: { view: SavantView; ctx: Ctx }) {
                 {course.status === 'done' ? <Check className="size-3" strokeWidth={2.5} /> : <Sparkles className="size-2.5" />}
               </span>
               <div className={`text-[13px] ${finale ? 'font-semibold text-ink' : 'text-muted'}`}>
-                Chapter check
-                <div className="mt-0.5 text-[11.5px] font-normal text-faint">Mixed questions, then spaced reviews until it sticks</div>
+                {lt('sv.chapterCheck')}
+                <div className="mt-0.5 text-[11.5px] font-normal text-faint">{lt('cm.mixedBlurb')}</div>
               </div>
             </li>
           </ol>
@@ -120,7 +128,7 @@ export function TopicHeader({ ctx, topic, right }: { ctx: Ctx; topic?: SavantTop
     <header className="mb-8">
       <div className="flex items-center gap-3">
         <div className="eyebrow">
-          Subtopic {t.idx + 1} of {ctx.topics.length}
+          {lt('fin.subtopic')} {t.idx + 1} {lt('tt.of')} {ctx.topics.length}
         </div>
         <div className="ml-auto">{right}</div>
       </div>
@@ -140,7 +148,15 @@ export function TopicHeader({ ctx, topic, right }: { ctx: Ctx; topic?: SavantTop
                   type="button"
                   disabled={!clickable}
                   aria-current={i === selected ? 'step' : undefined}
-                  title={ahead ? `Finish ${PHASES[liveTab].label} first` : isLive && viewing !== null ? 'Back to where you are' : back && i !== selected ? `Look back at ${p.label}` : undefined}
+                  title={
+                    ahead
+                      ? tf('cm.finishFirst', { phase: lt('sv.phase.' + PHASES[liveTab].id) })
+                      : isLive && viewing !== null
+                        ? lt('cm.backToWhere')
+                        : back && i !== selected
+                          ? tf('cm.lookBackAt', { phase: lt('sv.phase.' + p.id) })
+                          : undefined
+                  }
                   onClick={() => ctx.openReview(isLive ? null : { topicId: t.id, tab: i as 0 | 1 | 2 })}
                   className={`relative inline-flex h-7 items-center gap-1 rounded-full px-3 font-medium transition-colors disabled:cursor-default ${
                     i === selected
@@ -156,7 +172,7 @@ export function TopicHeader({ ctx, topic, right }: { ctx: Ctx; topic?: SavantTop
                 >
                   {done && !isLive && <Check className="size-3" strokeWidth={2.5} />}
                   {ahead && <Lock className="size-2.5" />}
-                  {p.label}
+                  {lt('sv.phase.' + p.id)}
                   {isLive && viewing !== null && <span className="ml-0.5 size-1.5 rounded-full bg-mark-strong" aria-label={lt('aria.you.are.here')} />}
                 </button>
                 {i < PHASES.length - 1 && <span className="h-px w-3 bg-line-strong" />}

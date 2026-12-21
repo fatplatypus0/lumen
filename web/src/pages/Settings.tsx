@@ -16,7 +16,6 @@ const PRESETS = [
   { name: 'DeepSeek', url: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
   { name: 'Ollama', url: 'http://localhost:11434/v1', model: 'llama3.1' },
 ];
-const ROLE = ['First choice', 'Second choice', 'Third choice'];
 
 interface Draft {
   key: string; // stable React key
@@ -47,13 +46,13 @@ const toDraft = (p: ProviderView): Draft => ({
 const payload = (d: Draft[]) => d.map(({ id, name, base_url, model, light_model, api_key, clear_key, enabled }) => ({ id, name, base_url, model, light_model, api_key, clear_key, enabled }));
 const ago = (t: number) => {
   const s = Math.round((Date.now() - t) / 1000);
-  return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
+  return s < 60 ? tf('set.agoS', { n: s }) : s < 3600 ? tf('set.agoMin', { n: Math.round(s / 60) }) : tf('set.agoH', { n: Math.round(s / 3600) });
 };
 const isLocal = (u: string) => /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)/i.test(u);
 
 export default function SettingsPage() {
   const { locale, setLocale, t } = useLocale();
-  useTitle('Settings');
+  useTitle(t('nav.settings'));
   const toast = useToast();
   const [s, setS] = useState<Settings | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
@@ -111,7 +110,7 @@ export default function SettingsPage() {
       window.dispatchEvent(new Event('lumen-settings'));
       setTests({});
       setChain({ busy: false });
-      toast(r.providers.length ? `Saved — ${r.providers.filter((p) => p.usable).length} provider${r.providers.length === 1 ? '' : 's'} ready` : 'Saved');
+      toast(r.providers.length ? tf('set.savedProviders', { n: r.providers.filter((p) => p.usable).length, s: r.providers.length === 1 ? '' : 's' }) : t('set.saved'));
     } catch (e) {
       toast((e as Error).message, 'err');
     } finally {
@@ -123,7 +122,7 @@ export default function SettingsPage() {
     setTests((prev) => ({ ...prev, [d.key]: { busy: true } }));
     try {
       const r = await api<{ reply: string; ms: number }>('/settings/test', { body: { id: d.id, name: d.name, base_url: d.base_url, model: d.model, api_key: d.clear_key ? '' : d.api_key } });
-      setTests((prev) => ({ ...prev, [d.key]: { busy: false, ok: true, text: `Connected in ${(r.ms / 1000).toFixed(1)}s` } }));
+      setTests((prev) => ({ ...prev, [d.key]: { busy: false, ok: true, text: tf('settings.connectedIn', { s: (r.ms / 1000).toFixed(1) }) } }));
     } catch (e) {
       setTests((prev) => ({ ...prev, [d.key]: { busy: false, ok: false, text: (e as Error).message } }));
     }
@@ -148,7 +147,7 @@ export default function SettingsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="title">{t('settings.title')}</h1>
         <Button variant="ghost" size="sm" onClick={() => window.dispatchEvent(new CustomEvent('lumen:tour-start'))} data-tour-replay>
-          Replay the tour
+          {t('settings.replayTour')}
         </Button>
       </div>
 
@@ -156,7 +155,9 @@ export default function SettingsPage() {
         <section className="mt-10" id="backup">
           <div className="flex items-center justify-between border-b border-ink pb-2">
             <h2 className="eyebrow">{t('settings.backup')}</h2>
-            <span className="text-[12px] text-muted">Last backup: {backupAgo(s.backup?.lastBackupAt)}</span>
+            <span className="text-[12px] text-muted">
+              {t('settings.lastBackup')} {backupAgo(s.backup?.lastBackupAt)}
+            </span>
           </div>
           <div className="pt-6">
             <p className="max-w-xl text-[14px] leading-relaxed text-ink-2">
@@ -169,7 +170,8 @@ export default function SettingsPage() {
             </div>
             {s.backup?.autoBackup && (
               <p className="mt-3 text-[12px] text-faint" data-testid="auto-backup-status">
-                Automatic backups: on — newest {s.backup.autoBackup.keep} kept in <span className="font-mono">{s.backup.autoBackup.dir}</span> (last: {backupAgo(s.backup.autoBackup.lastAt)}).
+                {t('settings.autoBackup.pre')} {s.backup.autoBackup.keep} {t('settings.autoBackup.mid')} <span className="font-mono">{s.backup.autoBackup.dir}</span> {t('settings.autoBackup.last')}{' '}
+                {backupAgo(s.backup.autoBackup.lastAt)}).
               </p>
             )}
             <p className="mt-3 text-[12px] text-faint">{t('settings.download.help')}</p>
@@ -212,7 +214,7 @@ export default function SettingsPage() {
           <h2 className="eyebrow">{t('settings.ai.providers')}</h2>
           <span className="flex items-center gap-1.5 text-[12px] text-muted">
             <span className={`size-1.5 rounded-full ${s.ai ? 'bg-good' : 'bg-faint'}`} />
-            {s.ai ? `AI · ${s.llm_model}` : 'Offline'}
+            {s.ai ? `AI · ${s.llm_model}` : t('settings.offline')}
           </span>
         </div>
 
@@ -224,7 +226,7 @@ export default function SettingsPage() {
 
         {s.env_provider && drafts.length === 0 && (
           <div className="mb-4 rounded-lg border border-line bg-sunk px-4 py-3 text-[12.5px] text-ink-2">
-            Using <b>{s.env_provider.name}</b> · <span className="font-mono">{s.env_provider.model}</span> from your hosting settings. Providers you add here take its place.
+            {t('settings.using')} <b>{s.env_provider.name}</b> · <span className="font-mono">{s.env_provider.model}</span> {t('settings.envProviderTail')}
           </div>
         )}
 
@@ -248,23 +250,23 @@ export default function SettingsPage() {
                     aria-expanded={expanded}
                   >
                     <div className="flex flex-wrap items-baseline gap-x-2">
-                      <span className="text-[14px] font-medium">{d.name || 'Untitled'}</span>
-                      <span className="text-[11.5px] uppercase tracking-[0.08em] text-faint">{ROLE[i]}</span>
+                      <span className="text-[14px] font-medium">{d.name || t('settings.untitled')}</span>
+                      <span className="text-[11.5px] uppercase tracking-[0.08em] text-faint">{t('set.role.' + i)}</span>
                     </div>
                     <div className="truncate font-mono text-[12px] text-muted">
                       {d.model}
-                      {d.key_hint && !d.clear_key && !d.api_key ? ` · ${d.key_hint}` : d.api_key ? ' · new key' : !isLocal(d.base_url) ? ' · no key' : ''}
+                      {d.key_hint && !d.clear_key && !d.api_key ? ` · ${d.key_hint}` : d.api_key ? t('settings.newKey') : !isLocal(d.base_url) ? t('settings.noKey') : ''}
                     </div>
                   </button>
                   <HealthPill d={d} h={h} />
                   <div className="flex items-center">
-                    <IconBtn label="Move up" disabled={i === 0} onClick={() => move(i, -1)}>
+                    <IconBtn label={t('settings.moveUp')} disabled={i === 0} onClick={() => move(i, -1)}>
                       <ArrowUp className="size-3.5" />
                     </IconBtn>
-                    <IconBtn label="Move down" disabled={i === drafts.length - 1} onClick={() => move(i, 1)}>
+                    <IconBtn label={t('settings.moveDown')} disabled={i === drafts.length - 1} onClick={() => move(i, 1)}>
                       <ArrowDown className="size-3.5" />
                     </IconBtn>
-                    <IconBtn label="Remove provider" onClick={() => setDrafts((all) => all.filter((x) => x.key !== d.key))}>
+                    <IconBtn label={t('settings.removeProvider')} onClick={() => setDrafts((all) => all.filter((x) => x.key !== d.key))}>
                       <Trash2 className="size-3.5" />
                     </IconBtn>
                   </div>
@@ -284,49 +286,54 @@ export default function SettingsPage() {
                       ))}
                     </div>
                     <div className="grid gap-3 sm:grid-cols-[1fr_1.4fr]">
-                      <Field label="Name">
-                        <input className="input" value={d.name} onChange={(e) => update(d.key, { name: e.target.value })} aria-label={`Provider ${i + 1} name`} />
+                      <Field label={t('settings.name')}>
+                        <input className="input" value={d.name} onChange={(e) => update(d.key, { name: e.target.value })} aria-label={tf('settings.providerNameAria', { n: i + 1 })} />
                       </Field>
-                      <Field label="Model">
-                        <input className="input font-mono text-[12.5px]" value={d.model} onChange={(e) => update(d.key, { model: e.target.value })} aria-label={`Provider ${i + 1} model`} />
+                      <Field label={t('settings.model')}>
+                        <input
+                          className="input font-mono text-[12.5px]"
+                          value={d.model}
+                          onChange={(e) => update(d.key, { model: e.target.value })}
+                          aria-label={tf('settings.providerModelAria', { n: i + 1 })}
+                        />
                       </Field>
                     </div>
-                    <Field label="Base URL">
+                    <Field label={t('settings.baseUrl')}>
                       <input
                         className="input font-mono text-[12.5px]"
                         value={d.base_url}
                         onChange={(e) => update(d.key, { base_url: e.target.value })}
                         placeholder="https://api.openai.com/v1"
-                        aria-label={`Provider ${i + 1} base URL`}
+                        aria-label={tf('settings.providerUrlAria', { n: i + 1 })}
                       />
                     </Field>
-                    <Field label="Light model (optional)" hint="A cheaper model for quick tasks — answer grading, re-teach, explanations — so they don't spend the main model's quota.">
+                    <Field label={t('settings.lightModel')} hint={t('settings.lightModelHint')}>
                       <input
                         className="input font-mono text-[12.5px]"
                         value={d.light_model}
                         onChange={(e) => update(d.key, { light_model: e.target.value })}
                         placeholder="e.g. gemini-3.5-flash-lite"
-                        aria-label={`Provider ${i + 1} light model`}
+                        aria-label={tf('settings.providerLightAria', { n: i + 1 })}
                       />
                     </Field>
-                    <Field label="API key">
+                    <Field label={t('settings.apiKey')}>
                       <input
                         className="input font-mono text-[12.5px]"
                         type="password"
                         autoComplete="off"
                         value={d.api_key}
                         onChange={(e) => update(d.key, { api_key: e.target.value, clear_key: false })}
-                        placeholder={d.key_hint && !d.clear_key ? `Saved (${d.key_hint}) — leave blank to keep` : isLocal(d.base_url) ? 'Not needed for local servers' : 'sk-…'}
-                        aria-label={`Provider ${i + 1} API key`}
+                        placeholder={d.key_hint && !d.clear_key ? tf('set.savedHint', { hint: d.key_hint }) : isLocal(d.base_url) ? t('set.notNeededLocal') : 'sk-…'}
+                        aria-label={tf('settings.providerKeyAria', { n: i + 1 })}
                       />
                       {d.key_hint && !d.clear_key && (
                         <button className="mt-1.5 text-[12px] text-muted hover:text-bad" onClick={() => update(d.key, { clear_key: true, api_key: '' })}>
-                          Remove saved key
+                          {t('settings.removeSavedKey')}
                         </button>
                       )}
                     </Field>
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
-                      <Toggle checked={d.enabled} onChange={(v) => update(d.key, { enabled: v })} label="Use this provider" />
+                      <Toggle checked={d.enabled} onChange={(v) => update(d.key, { enabled: v })} label={t('settings.useProvider')} />
                       <div className="ml-auto flex items-center gap-3">
                         {testState && !testState.busy && (
                           <span className={`flex max-w-[340px] items-center gap-1 text-[12px] ${testState.ok ? 'text-good' : 'text-bad'}`}>
@@ -337,13 +344,13 @@ export default function SettingsPage() {
                           </span>
                         )}
                         <Button size="sm" loading={testState?.busy} disabled={!d.base_url || !d.model || !hasKey} onClick={() => test(d)}>
-                          Test
+                          {t('settings.test')}
                         </Button>
                       </div>
                     </div>
-                    {h?.lastError && !t && (
+                    {h?.lastError && !testState && (
                       <p className="text-[12px] text-muted">
-                        Last error {h.lastErrorAt ? ago(h.lastErrorAt) : ''}: <span className="text-ink-2">{h.lastError}</span>
+                        {t('settings.lastError')} {h.lastErrorAt ? ago(h.lastErrorAt) : ''}: <span className="text-ink-2">{h.lastError}</span>
                       </p>
                     )}
                   </div>
@@ -359,30 +366,32 @@ export default function SettingsPage() {
             className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-line-strong py-3.5 text-[13px] font-medium text-muted transition hover:border-faint hover:bg-surface hover:text-ink"
           >
             <Plus className="size-4" />
-            {drafts.length === 0 ? 'Add a provider' : `Add another provider (${drafts.length} of ${max})`}
+            {drafts.length === 0 ? t('settings.addProvider') : tf('settings.addAnotherProvider', { n: drafts.length, max })}
           </button>
         )}
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
           <Button variant="ghost" onClick={testChain} loading={chain.busy} disabled={dirty || !s.ai}>
-            Test all providers
+            {t('settings.testAll')}
           </Button>
           <div className="flex items-center gap-3">
             {dirty && <span className="text-[12px] text-muted">{t('settings.unsaved')}</span>}
             {dirty && (
               <Button variant="ghost" onClick={() => adopt(s)}>
-                Discard
+                {t('settings.discard')}
               </Button>
             )}
             <Button variant="primary" loading={busy} disabled={!dirty} onClick={save}>
-              Save changes
+              {t('settings.saveChanges')}
             </Button>
           </div>
         </div>
 
         {chain.result && (
           <div className="rise mt-4 rounded-xl border border-line bg-surface p-4">
-            <div className={`text-[13.5px] font-medium ${chain.result.ok ? 'text-good' : 'text-bad'}`}>{chain.result.ok ? `Answered by ${chain.result.served_by}` : 'Every provider failed'}</div>
+            <div className={`text-[13.5px] font-medium ${chain.result.ok ? 'text-good' : 'text-bad'}`}>
+              {chain.result.ok ? tf('settings.answeredBy', { by: chain.result.served_by ?? '' }) : t('settings.everyFailed')}
+            </div>
             <AttemptList attempts={chain.result.attempts} />
             {!chain.result.ok && !chain.result.attempts.length && <p className="mt-1 text-[12.5px] text-muted">{chain.result.error}</p>}
           </div>
@@ -404,10 +413,17 @@ export default function SettingsPage() {
                       {a.ok ? (
                         <>
                           <b className="font-medium text-ink">{a.servedBy}</b>
-                          {failed.length > 0 && <span className="text-muted"> after {failed.map((f) => `${f.provider} (${shortErr(f.error)})`).join(', ')}</span>}
+                          {failed.length > 0 && (
+                            <span className="text-muted">
+                              {' '}
+                              {t('settings.after')} {failed.map((f) => `${f.provider} (${shortErr(f.error)})`).join(', ')}
+                            </span>
+                          )}
                         </>
                       ) : (
-                        <span className="text-bad">All failed — {failed.map((f) => `${f.provider}: ${shortErr(f.error)}`).join(', ')}</span>
+                        <span className="text-bad">
+                          {t('settings.allFailedDash')} {failed.map((f) => `${f.provider}: ${shortErr(f.error)}`).join(', ')}
+                        </span>
                       )}
                     </span>
                     <span className="num shrink-0 text-faint">{ago(a.at)}</span>
@@ -432,7 +448,7 @@ export default function SettingsPage() {
                 window.location.assign('/');
               }}
             >
-              Sign out
+              {t('settings.signOut')}
             </Button>
           </div>
         </section>
@@ -449,12 +465,12 @@ function HealthPill({ d, h }: { d: Draft; h?: ProviderView['health'] }) {
   if (!d.id || !h) return <span className="hidden text-[12px] text-faint sm:inline">{t('settings.not.saved')}</span>;
   const recentFail = h.lastErrorAt && (!h.lastOkAt || h.lastErrorAt > h.lastOkAt);
   const [dot, text] = h.cooling
-    ? ['bg-mark-strong', 'Taking a break']
+    ? ['bg-mark-strong', t('set.takingBreak')]
     : recentFail
-      ? ['bg-bad', 'Last request failed']
+      ? ['bg-bad', t('set.lastFailed')]
       : h.lastOkAt
-        ? ['bg-good', h.last_served ? `In use · ${((h.lastLatencyMs ?? 0) / 1000).toFixed(1)}s` : 'Healthy']
-        : ['bg-faint', 'Ready'];
+        ? ['bg-good', h.last_served ? tf('set.inUse', { t: ((h.lastLatencyMs ?? 0) / 1000).toFixed(1) }) : t('set.healthy')]
+        : ['bg-faint', t('set.ready')];
   return (
     <span className="hidden items-center gap-1.5 whitespace-nowrap text-[12px] text-muted sm:flex" title={h.lastError ?? undefined}>
       <span className={`size-1.5 rounded-full ${dot}`} />
@@ -472,7 +488,7 @@ function AttemptList({ attempts }: { attempts: Attempt[] }) {
           <span className="font-medium">{a.provider}</span>
           <span className="font-mono text-[11.5px] text-muted">{a.model}</span>
           <span className="min-w-0 flex-1 truncate text-muted" title={a.error}>
-            {a.ok ? `answered in ${(a.ms / 1000).toFixed(1)}s` : a.error}
+            {a.ok ? tf('settings.answeredIn', { s: (a.ms / 1000).toFixed(1) }) : a.error}
           </span>
         </li>
       ))}
@@ -506,7 +522,7 @@ function DailyGoalsSection({ goals, onSaved }: { goals: Goals; onSaved: (g: Goal
       onSaved(r.goals);
       toast(t('toast.daily.goals.saved'), 'ok');
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Could not save your goals.', 'err');
+      toast(e instanceof Error ? e.message : t('set.goalsFail'), 'err');
     } finally {
       setBusy(false);
     }
@@ -516,15 +532,15 @@ function DailyGoalsSection({ goals, onSaved }: { goals: Goals; onSaved: (g: Goal
       <div className="flex items-center justify-between border-b border-ink pb-2">
         <h2 className="eyebrow">{t('settings.daily.goals')}</h2>
         <Button size="sm" variant="primary" loading={busy} onClick={save}>
-          Save
+          {t('action.save')}
         </Button>
       </div>
       <p className="mt-3 text-[13px] text-faint">{t('settings.goals.help')}</p>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <Field label="New cards per day" hint="0 = don’t introduce any new cards">
+        <Field label={t('settings.newCardsPerDay')} hint={t('settings.newCardsHint')}>
           <input className="input" type="number" min={0} max={500} value={newPerDay} placeholder="Auto" onChange={(e) => setNewPerDay(e.target.value)} aria-label={t('aria.new.cards.per.day')} />
         </Field>
-        <Field label="Practice questions per day" hint="0 = no practice sessions">
+        <Field label={t('settings.practicePerDay')} hint={t('settings.practiceHint')}>
           <input
             className="input"
             type="number"

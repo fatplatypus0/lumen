@@ -8,16 +8,16 @@ import { t, tf, tn } from '../i18n';
 export const refreshSettings = () => window.dispatchEvent(new Event('lumen-settings'));
 
 export function backupAgo(iso: string | null | undefined) {
-  if (!iso) return 'never';
+  if (!iso) return t('backup.ago.never');
   const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
-  if (m < 1) return 'just now';
-  if (m < 60) return `${m} min ago`;
+  if (m < 1) return t('backup.ago.justNow');
+  if (m < 60) return tf('backup.ago.min', { m });
   const h = Math.round(m / 60);
-  return h < 24 ? `${h} h ago` : `${Math.round(h / 24)} d ago`;
+  return h < 24 ? tf('backup.ago.hour', { h }) : tf('backup.ago.day', { d: Math.round(h / 24) });
 }
 
 /** "Download backup": a plain link, so the browser handles the (possibly large) file itself. */
-export function DownloadBackup({ variant = 'secondary', size = 'md', label = 'Download backup' }: { variant?: 'primary' | 'secondary' | 'ghost'; size?: 'sm' | 'md'; label?: string }) {
+export function DownloadBackup({ variant = 'secondary', size = 'md', label = t('backup.download') }: { variant?: 'primary' | 'secondary' | 'ghost'; size?: 'sm' | 'md'; label?: string }) {
   return (
     <a href="/api/backup" download className={btn(variant, size)} onClick={() => setTimeout(refreshSettings, 2500)}>
       <Download className="size-3.5" /> {label}
@@ -26,7 +26,7 @@ export function DownloadBackup({ variant = 'secondary', size = 'md', label = 'Do
 }
 
 /** "Restore backup": pick a .lumen file, confirm, upload with progress, then reload the app. */
-export function RestoreBackup({ variant = 'ghost', size = 'md', label = 'Restore backup' }: { variant?: 'primary' | 'secondary' | 'ghost'; size?: 'sm' | 'md'; label?: string }) {
+export function RestoreBackup({ variant = 'ghost', size = 'md', label = t('backup.restore') }: { variant?: 'primary' | 'secondary' | 'ghost'; size?: 'sm' | 'md'; label?: string }) {
   const input = useRef<HTMLInputElement>(null);
   const toast = useToast();
   const [busy, setBusy] = useState(false);
@@ -54,7 +54,7 @@ export function RestoreBackup({ variant = 'ghost', size = 'md', label = 'Restore
     <>
       <input ref={input} type="file" accept=".lumen,application/octet-stream" className="hidden" onChange={(e) => void pick(e.target.files?.[0])} />
       <Button variant={variant} size={size} loading={busy} onClick={() => input.current?.click()}>
-        {!busy && <Upload className="size-3.5" />} {busy ? (progress < 1 ? `Uploading ${Math.round(progress * 100)}%` : 'Restoring…') : label}
+        {!busy && <Upload className="size-3.5" />} {busy ? (progress < 1 ? tf('backup.uploading', { pct: Math.round(progress * 100) }) : t('backup.restoring')) : label}
       </Button>
     </>
   );
@@ -71,7 +71,7 @@ export function UnsavedBar({ dirtySince, onHide }: { dirtySince: string; onHide:
         <div className="flex items-center gap-1">
           <DownloadBackup variant="primary" size="sm" label={t('backup.download')} />
           <button type="button" onClick={onHide} className="rounded-md px-2 py-1 text-[12px] text-muted hover:text-ink">
-            Later
+            {t('action.later')}
           </button>
         </div>
       </div>

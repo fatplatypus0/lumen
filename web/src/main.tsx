@@ -71,14 +71,15 @@ const Savant = lazyPage(() => import('./pages/deck/Savant'));
 const SavantCourse = lazyPage(() => import('./pages/deck/SavantCourse'));
 
 function NotFound() {
-  useTitle('Not found');
+  const { t } = useLocale();
+  useTitle(t('nf.docTitle'));
   return (
     <div className="mx-auto max-w-md px-6 py-24 text-center">
       <div className="eyebrow">404</div>
-      <h1 className="title mt-2">This page doesn’t exist.</h1>
-      <p className="mt-3 text-muted">The link may be out of date.</p>
+      <h1 className="title mt-2">{t('nf.title')}</h1>
+      <p className="mt-3 text-muted">{t('nf.sub')}</p>
       <Link to="/" className={btn('primary', 'md', 'mt-6')}>
-        Back home
+        {t('nf.back')}
       </Link>
     </div>
   );
