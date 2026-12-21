@@ -4,3 +4,10 @@ data
 package-lock.json
 samples
 *.md
+# local scratch tooling (matches .gitignore)
+/.probe*
+/.a11y-audit*
+/.battery*
+/.sweep*
+/.bench*
+/.pragmas*

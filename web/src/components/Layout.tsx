@@ -557,13 +557,18 @@ export function Layout() {
       </a>
 
       {/* Sidebar (desktop) — collapses to an icon rail; on smaller screens it becomes a drawer. */}
-      <aside className={`no-print hidden shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-200 lg:flex ${collapsed ? 'w-[68px]' : 'w-[216px]'}`}>
+      <aside
+        aria-label={t('aria.sidebar')}
+        className={`no-print hidden shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-200 lg:flex ${collapsed ? 'w-[68px]' : 'w-[216px]'}`}
+      >
         <SidebarContent collapsed={collapsed} deckId={deckId} deckSummary={deckSummary} deckList={deckList} settings={settings} onToggleCollapse={toggleCollapse} />
       </aside>
       {drawerOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <button type="button" aria-label={t('aria.close.menu')} className="absolute inset-0 bg-ink/30 backdrop-blur-[2px]" onClick={() => setDrawerOpen(false)} />
-          <div className="rise absolute inset-y-0 left-0 w-[280px] max-w-[85vw] border-r border-line bg-surface shadow-lg">
+          {/* <aside> mirrors the desktop sidebar's landmark: inside the drawer the logo link
+              and footer buttons must sit in a landmark too (axe: region, best-practice). */}
+          <aside aria-label={t('aria.sidebar')} className="rise absolute inset-y-0 left-0 w-[280px] max-w-[85vw] border-r border-line bg-surface shadow-lg">
             <SidebarContent
               collapsed={false}
               deckId={deckId}
@@ -573,7 +578,7 @@ export function Layout() {
               onNavigate={() => setDrawerOpen(false)}
               onClose={() => setDrawerOpen(false)}
             />
-          </div>
+          </aside>
         </div>
       )}
 

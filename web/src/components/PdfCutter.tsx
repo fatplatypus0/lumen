@@ -167,7 +167,7 @@ export function PdfCutter({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-      <aside className="flex shrink-0 flex-col border-b border-line bg-surface lg:w-[340px] lg:border-b-0 lg:border-r">
+      <aside aria-label={lt('aria.cutter.panel')} className="flex shrink-0 flex-col border-b border-line bg-surface lg:w-[340px] lg:border-b-0 lg:border-r">
         <div className="flex-1 overflow-auto p-6">
           <div className="eyebrow">Cut pages</div>
           <h2 className="mt-1.5 font-serif text-[24px] leading-tight">{heading}</h2>

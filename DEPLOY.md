@@ -9,7 +9,7 @@ You'll need about 20 minutes and:
 - a GitHub account
 - a Vercel account (sign in with GitHub)
 - a Turso account (sign in with GitHub)
-- `git` and Node.js 20+ installed on your computer (Node is only needed if you want to run Lumen locally)
+- `git` and Node.js 22+ installed on your computer (Node is only needed if you want to run Lumen locally; the repo pins 22 in `.nvmrc`, CI and the Dockerfile)
 
 ---
 

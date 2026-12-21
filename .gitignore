@@ -8,3 +8,10 @@ data
 playwright-report
 test-results
 coverage
+# local scratch tooling (probes, batteries, sweeps) — runs in the sandbox, never committed
+/.probe*
+/.a11y-audit*
+/.battery*
+/.sweep*
+/.bench*
+/.pragmas*

@@ -2,6 +2,10 @@
   "name": "lumen",
   "version": "0.1.0",
   "private": true,
+  "description": "Turn PDFs and notes into adaptive practice, flashcards, tests and page-by-page walkthroughs — a self-hosted study app.",
+  "engines": {
+    "node": ">=22"
+  },
   "type": "module",
   "scripts": {
     "dev:server": "tsx watch server/index.ts",

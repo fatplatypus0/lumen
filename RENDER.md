@@ -60,7 +60,8 @@ Skip this and your decks will be wiped every time the server restarts. Do it fir
    Optional, only if you want them now (all can be added later in
    **Settings → Environment**):
    - `LUMEN_DISABLE_DEMO_SEED=1` — skips the auto-created demo deck on first run
-   - `LUMEN_LLM_API_KEY`, `LUMEN_LLM_BASE_URL`, `LUMEN_LLM_MODEL` — AI provider via
+   - `LUMEN_LLM_API_KEY`, `LUMEN_LLM_BASE_URL`, `LUMEN_LLM_MODEL` (and optionally
+     `LUMEN_LLM_LIGHT_MODEL` for cheaper grading tasks) — AI provider via
      environment. **Recommended instead:** add AI providers inside the app later
      (Settings → AI providers) — they're stored encrypted in your Turso database.
 

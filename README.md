@@ -15,13 +15,27 @@ Development with hot reload: `npm run dev:server` + `npm run dev:web` (Vite on :
 Checks (all run automatically in CI on every push, see `.github/workflows/ci.yml`):
 
 ```bash
-npm test             # unit + integration tests (Vitest, see server/__tests__)
-npm run typecheck    # strict TypeScript
-npm run lint         # oxlint
-npm run format       # prettier --write
+npm run test:coverage # unit + integration tests with the coverage gate (Vitest, server/__tests__)
+npm run typecheck     # strict TypeScript
+npm run lint          # oxlint
+npm run format:check  # prettier --check (npm run format rewrites files in place)
+npm run build         # web UI bundle — CI also enforces the load budget (npm run load)
+npm run test:e2e      # Playwright suite, including visual baselines (see Tests)
 ```
 
 Data lives in `data/` (SQLite `lumen.db` plus uploaded files). Override it with `LUMEN_DATA_DIR`. A sample PDF is in `samples/`.
+
+### Environment (local run / self-hosting)
+
+| Variable | Default | What it does |
+|---|---|---|
+| `PORT` | `3000` | Port the local server listens on. |
+| `LUMEN_DATA_DIR` | `data` | Where the database, uploads and trash live. |
+| `TRUST_PROXY` | `1` | Hops of `X-Forwarded-For` to trust (Render/Vercel sit exactly one hop in front). Set `false` when Lumen is directly exposed; a number trusts that many proxies. |
+| `LUMEN_WRITE_RATE_LIMIT` | `240` | Ceiling of state-changing requests per client per minute (the flood guard). |
+| `LUMEN_AUTO_BACKUP_DIR`, `LUMEN_AUTO_BACKUP_KEEP` | off, `7` | Local daily auto-backup: folder to write `.lumen` files into and how many to keep. |
+| `LUMEN_DISABLE_DEMO_SEED` | unset | `1` skips the auto-created demo deck on first run. |
+| `LUMEN_ALLOW_LOCAL_LINKS`, `LUMEN_YT_BASE` | unset | **Test seams** for the automated suite (local fixture URLs) — never set in production. |
 
 **Demo deck:** on the first run against an empty database (no decks at all), Lumen automatically seeds a ready-made study deck — “Biology — Cells, Mitosis & DNA” (🧬) with 26 questions, 12 flashcards and a few days of practice history — so every screen has something to explore. It never re-seeds once you have decks of your own; delete it like any deck. Opt out with `LUMEN_DISABLE_DEMO_SEED=1`, or create it on demand in an existing library with `npm run seed:demo`.
 
@@ -37,6 +51,8 @@ Lumen runs as a private, password-protected website with decks in **Turso** and 
 | `LUMEN_SECRET` | Optional but recommended online: any long random string used to encrypt saved AI keys at rest. Without it the password (or a local key file) is used — so changing the password means re-entering AI keys. |
 | `CRON_SECRET` | Optional. Any long random string; enables the daily `/api/cron/sweep` job (see `vercel.json`) that resumes interrupted background work even when nobody visits. |
 | `LUMEN_JOB_BUDGET_MS` | Optional. How long one background run may work before handing off (default 230000). |
+| `BLOB_ACCESS` | Optional, advanced. `public` or `private` forces the Blob store's access mode instead of the automatic first-upload probe. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Optional. Web-push signing keys for Reminders; otherwise a pair is generated once and stored in the database (subject defaults to `mailto:lumen@localhost`). |
 
 API keys for AI providers are **encrypted (AES-256-GCM) before they are stored**, so the database alone doesn't reveal them. Login attempts are rate-limited in the database (8 wrong tries per 10 minutes), which also holds across serverless restarts.
 
@@ -65,6 +81,8 @@ If no providers are saved, Lumen uses environment variables as a single provider
 ```bash
 LUMEN_LLM_API_KEY=sk-...  LUMEN_LLM_BASE_URL=https://api.openai.com/v1  LUMEN_LLM_MODEL=gpt-4o-mini  npm start
 ```
+
+`LUMEN_LLM_LIGHT_MODEL` optionally names a cheaper model for the light tasks (answer grading, re-teach, explanations).
 
 Older single-key settings are migrated to provider 1 automatically.
 
@@ -121,7 +139,7 @@ your score per point (right / partly / missing / wrong), every mistake quoted fr
 ## Tests
 
 - `npm test` — unit and integration tests (Vitest, `server/__tests__/`).
-- `npm run test:e2e` — builds the UI, then runs the Playwright suite in `e2e/`: a full study walkthrough, theme and tour flows, the Katana cutter, backup/restore, Savant Mode, a mobile viewport, and an axe accessibility pass over six pages. Needs `npx playwright install chromium` once.
+- `npm run test:e2e` — builds the UI, then runs the Playwright suite in `e2e/`: a full study walkthrough, theme and tour flows, the Katana cutter, backup/restore, Savant Mode, a mobile viewport, and an axe accessibility pass over all 15 screens plus the open command palette, deck menu, ask dialog, theme menu, toast and mobile drawer states, and every colour theme (WCAG 2.1/2.2 A/AA + best-practice). Needs `npx playwright install chromium` once.
 - `python3 scripts/ui_smoke.py` — extra browser crawl that **clicks every reachable link on every main page** and fails on any "page not found", then checks practice, flashcards, cutting (asserting the exact page count of the result), the standalone cutter, tests, guides and a mobile viewport (`pip install playwright`, server running). `scripts/savant_api_test.py` and `scripts/savant_ui_test.py` cover Savant Mode end to end against a throwaway server on :3100.
 
 ## Appearance
@@ -134,12 +152,15 @@ Themes are plain CSS: each `[data-theme="…"]` block in `web/src/index.css` set
 
 | URL | Screen |
 |---|---|
-| `/` | Library (welcome screen with a sample deck when empty) |
+| `/` | Today — what's due across every deck, with the daily plan |
+| `/library` | Library — all decks with progress and exam countdowns |
 | `/new` | New deck |
 | `/cutter` | Katana — standalone PDF page cutter, runs in the browser |
-| `/settings` | AI provider settings |
+| `/settings` | Settings: appearance, language, daily goals, reminders, AI providers, backup |
 | `/deck/:id` | Overview: readiness, concepts, recent answers |
 | `/deck/:id/practice` | Adaptive practice (`?file=` to practice one source, `?concept=`) |
+| `/deck/:id/insights` | Insights: accuracy, streaks, per-concept trends |
+| `/deck/:id/savant`, `/deck/:id/savant/:courseId` | Savant Mode: chapter setup and the per-subtopic course |
 | `/deck/:id/walk` | Walkthrough hub: every source with its page-by-page standing |
 | `/deck/:id/walk/:materialId` | Walkthrough split view: read, check, revisit one source |
 | `/deck/:id/cards` | Flashcards: review, browse, match game |
