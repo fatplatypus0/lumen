@@ -1,5 +1,5 @@
 import { fsrs, Rating, State, type Card, type Grade } from 'ts-fsrs';
-import { dailyGoals, db } from './db.ts';
+import { dailyGoals, db, type DailyGoals } from './db.ts';
 import { aiEnabled } from './llm.ts';
 import { generatePageQuestionsAI, gradeShortAI } from './ai.ts';
 import { generateOffline } from './heuristic.ts';
@@ -152,26 +152,20 @@ export const WEAK_MASTERY = 0.6;
  * low effective mastery (ability × what the forgetting curve says is left),
  * ranked by how important they are and how far they've fallen. Untouched
  * concepts aren't "weak" — they're new, and adaptive mode introduces them. */
-export function weakSpots(deckId: number, limit = 5, nowMs = Date.now()) {
-  const rows = db
-    .prepare(
-      `SELECT c.id, c.name, c.importance, c.theta, c.attempts, c.correct, c.stability, c.last_correct,
-              (SELECT COUNT(*) FROM questions q WHERE q.concept_id = c.id AND q.status = 'active' AND q.last_result = 0) AS mistakes,
-              (SELECT COUNT(*) FROM questions q WHERE q.concept_id = c.id AND q.status = 'active') AS questions
-       FROM concepts c WHERE c.deck_id = ? AND c.attempts > 0`,
-    )
-    .all(deckId) as {
-    id: number;
-    name: string;
-    importance: number;
-    theta: number;
-    attempts: number;
-    correct: number;
-    stability: number;
-    last_correct: string | null;
-    mistakes: number;
-    questions: number;
-  }[];
+type WeakRow = {
+  id: number;
+  name: string;
+  importance: number;
+  theta: number;
+  attempts: number;
+  correct: number;
+  stability: number;
+  last_correct: string | null;
+  mistakes: number;
+  questions: number;
+};
+
+function rankWeak(rows: WeakRow[], limit: number, nowMs: number) {
   return rows
     .map((c) => {
       const mastery = effectiveMastery(c, nowMs);
@@ -191,6 +185,43 @@ export function weakSpots(deckId: number, limit = 5, nowMs = Date.now()) {
     .filter((c) => c.mastery < WEAK_MASTERY && c.questions > 0)
     .sort((a, b) => b.score - a.score || a.mastery - b.mastery)
     .slice(0, limit);
+}
+
+export type WeakSpot = ReturnType<typeof rankWeak>[number];
+
+export function weakSpots(deckId: number, limit = 5, nowMs = Date.now()) {
+  const rows = db
+    .prepare(
+      `SELECT c.id, c.name, c.importance, c.theta, c.attempts, c.correct, c.stability, c.last_correct,
+              (SELECT COUNT(*) FROM questions q WHERE q.concept_id = c.id AND q.status = 'active' AND q.last_result = 0) AS mistakes,
+              (SELECT COUNT(*) FROM questions q WHERE q.concept_id = c.id AND q.status = 'active') AS questions
+       FROM concepts c WHERE c.deck_id = ? AND c.attempts > 0`,
+    )
+    .all(deckId) as WeakRow[];
+  return rankWeak(rows, limit, nowMs);
+}
+
+/** The same ranking for every deck at once — deckTodayBatch walks the whole library. */
+export function weakSpotsByDeck(deckIds: number[], limit = 5, nowMs = Date.now()): Map<number, WeakSpot[]> {
+  const out = new Map<number, WeakSpot[]>();
+  if (deckIds.length === 0) return out;
+  const ph = deckIds.map(() => '?').join(',');
+  const rows = db
+    .prepare(
+      `SELECT c.deck_id, c.id, c.name, c.importance, c.theta, c.attempts, c.correct, c.stability, c.last_correct,
+              (SELECT COUNT(*) FROM questions q WHERE q.concept_id = c.id AND q.status = 'active' AND q.last_result = 0) AS mistakes,
+              (SELECT COUNT(*) FROM questions q WHERE q.concept_id = c.id AND q.status = 'active') AS questions
+       FROM concepts c WHERE c.deck_id IN (${ph}) AND c.attempts > 0`,
+    )
+    .all(...deckIds) as (WeakRow & { deck_id: number })[];
+  const by = new Map<number, WeakRow[]>();
+  for (const r of rows) {
+    const list = by.get(r.deck_id) ?? [];
+    list.push(r);
+    by.set(r.deck_id, list);
+  }
+  for (const id of deckIds) out.set(id, rankWeak(by.get(id) ?? [], limit, nowMs));
+  return out;
 }
 
 // ---------------------------------------------------------------- grading
@@ -555,22 +586,106 @@ export function listTests(deckId: number) {
  * much of all that is already done. New-card pacing works backwards from the
  * exam date — spread what's left over the remaining days, reserving the final
  * day for review — and falls back to a steady 10 a day when there is no exam. */
-export function deckToday(d: { id: number; title: string; emoji: string; exam_date: string | null }) {
+export interface DeckToday {
+  weak_spots: number;
+  weakest: string | null;
+  id: number;
+  title: string;
+  emoji: string;
+  exam_date: string | null;
+  days_left: number | null;
+  exam_past: boolean;
+  cards_total: number;
+  reviews_due: number;
+  new_remaining: number;
+  new_quota: number;
+  questions: number;
+  mistakes: number;
+  practice_goal: number;
+  done_reviews: number;
+  done_practice: number;
+  processing: boolean;
+}
+
+type PlanDeck = { id: number; title: string; emoji: string; exam_date: string | null };
+
+interface TodayCounts {
+  total: number;
+  due_now: number | null;
+  fresh: number | null;
+  questions: number;
+  mistakes: number | null;
+  doneReviews: number;
+  donePractice: number;
+  busy: boolean;
+}
+
+export function deckToday(d: PlanDeck): DeckToday {
+  return deckTodayBatch([d]).get(d.id)!;
+}
+
+/** The whole library's plan in a constant number of statements. The Today page and the
+ * reminder sweep walk every deck, and one query per deck per figure was the single biggest
+ * server cost (500+ statements on a40-deck library — a round trip each on Turso). */
+export function deckTodayBatch(rows: PlanDeck[]): Map<number, DeckToday> {
+  const out = new Map<number, DeckToday>();
+  if (rows.length === 0) return out;
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
-  const c = db.prepare('SELECT COUNT(*) AS total, SUM(enabled = 1 AND state != 0 AND due <= ?) AS due_now, SUM(enabled = 1 AND state = 0) AS fresh FROM cards WHERE deck_id = ?').get(nowIso, d.id) as {
-    total: number;
-    due_now: number | null;
-    fresh: number | null;
+  const ids = rows.map((r) => r.id);
+  const ph = ids.map(() => '?').join(',');
+  const group = <T extends { deck_id: number }>(sql: string, ...args: (string | number)[]) => {
+    const m = new Map<number, Omit<T, 'deck_id'>>();
+    for (const r of db.prepare(sql).all(...args) as T[]) m.set(r.deck_id, r as Omit<T, 'deck_id'>);
+    return m;
   };
-  const q = db.prepare("SELECT COUNT(*) AS total, SUM(last_result = 0) AS mistakes FROM questions WHERE deck_id = ? AND status = 'active'").get(d.id) as {
-    total: number;
-    mistakes: number | null;
-  };
-  const doneReviews = (db.prepare("SELECT COUNT(*) AS n FROM card_reviews WHERE deck_id = ? AND date(created_at) = date('now')").get(d.id) as { n: number }).n;
-  const donePractice = (db.prepare("SELECT COUNT(*) AS n FROM attempts WHERE deck_id = ? AND action != 'skip' AND date(created_at) = date('now')").get(d.id) as { n: number }).n;
-  const busy = (db.prepare("SELECT COUNT(*) AS n FROM materials WHERE deck_id = ? AND status IN ('pending','extracting','generating')").get(d.id) as { n: number }).n > 0;
+  const cards = group<{ deck_id: number; total: number; due_now: number | null; fresh: number | null }>(
+    `SELECT deck_id, COUNT(*) AS total, SUM(enabled = 1 AND state != 0 AND due <= ?) AS due_now, SUM(enabled = 1 AND state = 0) AS fresh FROM cards WHERE deck_id IN (${ph}) GROUP BY deck_id`,
+    nowIso,
+    ...ids,
+  );
+  const questions = group<{ deck_id: number; total: number; mistakes: number | null }>(
+    `SELECT deck_id, COUNT(*) AS total, SUM(last_result = 0) AS mistakes FROM questions WHERE deck_id IN (${ph}) AND status = 'active' GROUP BY deck_id`,
+    ...ids,
+  );
+  const doneReviews = group<{ deck_id: number; n: number }>(`SELECT deck_id, COUNT(*) AS n FROM card_reviews WHERE deck_id IN (${ph}) AND date(created_at) = date('now') GROUP BY deck_id`, ...ids);
+  const donePractice = group<{ deck_id: number; n: number }>(
+    `SELECT deck_id, COUNT(*) AS n FROM attempts WHERE deck_id IN (${ph}) AND action != 'skip' AND date(created_at) = date('now') GROUP BY deck_id`,
+    ...ids,
+  );
+  const busyRows = group<{ deck_id: number; n: number }>(
+    `SELECT deck_id, COUNT(*) AS n FROM materials WHERE deck_id IN (${ph}) AND status IN ('pending','extracting','generating') GROUP BY deck_id`,
+    ...ids,
+  );
+  const goals = dailyGoals();
+  const weak = weakSpotsByDeck(ids, 3, nowMs);
+  for (const d of rows) {
+    const c = cards.get(d.id) ?? { total: 0, due_now: null, fresh: null };
+    const q = questions.get(d.id) ?? { total: 0, mistakes: null };
+    out.set(
+      d.id,
+      computeToday(
+        d,
+        nowMs,
+        goals,
+        {
+          total: c.total,
+          due_now: c.due_now,
+          fresh: c.fresh,
+          questions: q.total,
+          mistakes: q.mistakes,
+          doneReviews: doneReviews.get(d.id)?.n ?? 0,
+          donePractice: donePractice.get(d.id)?.n ?? 0,
+          busy: (busyRows.get(d.id)?.n ?? 0) > 0,
+        },
+        weak.get(d.id) ?? [],
+      ),
+    );
+  }
+  return out;
+}
 
+function computeToday(d: PlanDeck, nowMs: number, goals: DailyGoals, c: TodayCounts, weak: WeakSpot[]): DeckToday {
   const examMs = d.exam_date ? parseUtc(d.exam_date.includes('T') ? d.exam_date : `${d.exam_date}T23:59:59`) : null;
   const examPast = examMs != null && examMs < nowMs;
   const daysLeft = examMs == null || examPast ? null : Math.max(0, Math.ceil((examMs - nowMs) / 86_400_000));
@@ -579,7 +694,6 @@ export function deckToday(d: { id: number; title: string; emoji: string; exam_da
   const fresh = c.fresh ?? 0;
   // Settings → Daily goals: an explicit number replaces the automatic ramp (exam day still
   // gets zero new cards — "review, don't cram" wins over any goal).
-  const goals = dailyGoals();
   let newQuota = 0;
   if (fresh > 0) {
     if (daysLeft === 0)
@@ -589,8 +703,7 @@ export function deckToday(d: { id: number; title: string; emoji: string; exam_da
     else newQuota = Math.min(fresh, Math.max(5, Math.ceil(fresh / Math.max(1, daysLeft - 1))), 40);
   }
   // Practice leans in as the exam approaches — unless the user set their own daily number.
-  const practiceGoal = q.total === 0 ? 0 : goals.practicePerDay != null ? goals.practicePerDay : daysLeft === null ? 10 : daysLeft <= 2 ? 20 : daysLeft <= 7 ? 15 : 10;
-  const weak = weakSpots(d.id, 3, nowMs);
+  const practiceGoal = c.questions === 0 ? 0 : goals.practicePerDay != null ? goals.practicePerDay : daysLeft === null ? 10 : daysLeft <= 2 ? 20 : daysLeft <= 7 ? 15 : 10;
 
   return {
     weak_spots: weak.length,
@@ -605,12 +718,12 @@ export function deckToday(d: { id: number; title: string; emoji: string; exam_da
     reviews_due: reviewsDue,
     new_remaining: fresh,
     new_quota: newQuota,
-    questions: q.total,
-    mistakes: q.mistakes ?? 0,
+    questions: c.questions,
+    mistakes: c.mistakes ?? 0,
     practice_goal: practiceGoal,
-    done_reviews: doneReviews,
-    done_practice: donePractice,
-    processing: busy,
+    done_reviews: c.doneReviews,
+    done_practice: c.donePractice,
+    processing: c.busy,
   };
 }
 
@@ -625,6 +738,21 @@ function deckCalibration(deckId: number) {
     )
     .all(deckId) as { correct: number; confidence: 'sure' | 'unsure' }[];
   return calibration(rows.map((r) => ({ correct: !!r.correct, confidence: r.confidence })));
+}
+
+/** Consecutive study days counting back from today (days DESC; a gap ends the run). */
+export function streakFromDays(days: string[]): number {
+  let streak = 0;
+  const cursor = new Date();
+  const fmt = (d: Date) => d.toISOString().slice(0, 10);
+  if (days[0] !== fmt(cursor)) cursor.setUTCDate(cursor.getUTCDate() - 1); // streak still alive if you studied yesterday
+  for (const d of days) {
+    if (d === fmt(cursor)) {
+      streak++;
+      cursor.setUTCDate(cursor.getUTCDate() - 1);
+    } else break;
+  }
+  return streak;
 }
 
 export function deckStats(deckId: number) {
@@ -676,16 +804,7 @@ export function deckStats(deckId: number) {
       .prepare(`SELECT DISTINCT d FROM (SELECT date(created_at) AS d FROM attempts WHERE deck_id = ? UNION SELECT date(created_at) FROM card_reviews WHERE deck_id = ?) ORDER BY d DESC LIMIT 400`)
       .all(deckId, deckId) as { d: string }[]
   ).map((r) => r.d);
-  let streak = 0;
-  const cursor = new Date();
-  const fmt = (d: Date) => d.toISOString().slice(0, 10);
-  if (days[0] !== fmt(cursor)) cursor.setUTCDate(cursor.getUTCDate() - 1); // streak still alive if you studied yesterday
-  for (const d of days) {
-    if (d === fmt(cursor)) {
-      streak++;
-      cursor.setUTCDate(cursor.getUTCDate() - 1);
-    } else break;
-  }
+  const streak = streakFromDays(days);
   return {
     mastery: overall,
     concepts: conceptOut,

@@ -1103,6 +1103,19 @@ export function listCourses(deckId: number) {
 }
 export const savantDue = (deckId: number) => listCourses(deckId).filter((c) => c.relearn_is_due).length;
 
+/** Relearn-due counts for the whole library in one statement (the list endpoints walk
+ * every deck; savantDue() per deck re-read every course each time). Same predicate as
+ * courseSummary().relearn_is_due. */
+export function savantDueByDeck(): Map<number, number> {
+  const rows = db.prepare('SELECT deck_id, status, relearn_due FROM savant_courses').all() as { deck_id: number; status: string; relearn_due: string | null }[];
+  const nowMs = Date.now();
+  const out = new Map<number, number>();
+  for (const r of rows) {
+    if (r.status === 'done' && r.relearn_due && Date.parse(r.relearn_due) <= nowMs) out.set(r.deck_id, (out.get(r.deck_id) ?? 0) + 1);
+  }
+  return out;
+}
+
 function roundReviewStep(c: Course, kind: RoundKind, t: Topic | null) {
   const round = kind === 'quiz' ? t!.round : c.session_round;
   const items = itemsOf(c.id, kind, t?.id ?? null, round, sessionOf(c, kind));

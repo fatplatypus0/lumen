@@ -7,6 +7,8 @@ import { openRemoteDb } from './remote-db.ts';
 // On Vercel only /tmp is writable (and temporary); the real data lives in Turso + Vercel Blob there.
 export const DATA_DIR = path.resolve(process.env.LUMEN_DATA_DIR || (ON_VERCEL ? '/tmp/lumen' : 'data'));
 export const FILE_DIR = path.join(DATA_DIR, 'files');
+/** Deleted decks wait here (snapshot + parked files) until their undo window or the30-day purge. */
+export const TRASH_DIR = path.join(DATA_DIR, '.trash');
 fs.mkdirSync(FILE_DIR, { recursive: true });
 
 function openDb(): Database.Database {
@@ -14,6 +16,13 @@ function openDb(): Database.Database {
   const local = new Database(path.join(DATA_DIR, 'lumen.db'));
   local.pragma('journal_mode = WAL');
   local.pragma('foreign_keys = ON');
+  // WAL already protects the file itself; NORMAL only skips the per-commit fsync (a power
+  // cut can drop the very last commits, never corrupt the database — and auto-backup
+  // exists). It is SQLite's own recommendation for WAL and roughly halves write loops.
+  // Bigger page cache and hot temp tables in memory round it out.
+  local.pragma('synchronous = NORMAL');
+  local.pragma('cache_size = -8000'); // 8MB
+  local.pragma('temp_store = MEMORY');
   return local;
 }
 export const db = openDb();

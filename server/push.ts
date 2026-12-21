@@ -14,8 +14,8 @@
 // default export for it the way vitest's transform does — the named bindings work in both.
 import { generateVAPIDKeys, sendNotification } from 'web-push';
 import { db, getSetting, setSetting } from './db.ts';
-import { deckToday } from './study.ts';
-import { savantDue } from './savant.ts';
+import { deckTodayBatch } from './study.ts';
+import { savantDueByDeck } from './savant.ts';
 import { HttpError } from './pdf.ts';
 
 export interface PushSub {
@@ -110,10 +110,12 @@ export interface DueDigest {
 /** Today's remaining work across decks — the same numbers the Today page plans from. */
 export function dueDigest(): DueDigest {
   const rows = db.prepare('SELECT id, title, emoji, exam_date FROM decks').all() as { id: number; title: string; emoji: string; exam_date: string | null }[];
+  const today = deckTodayBatch(rows);
+  const savant = savantDueByDeck();
   const decks = rows
     .map((d) => {
-      const t = deckToday(d);
-      return { title: d.title, emoji: d.emoji, due: t.reviews_due + t.new_quota + savantDue(d.id) };
+      const t = today.get(d.id)!;
+      return { title: d.title, emoji: d.emoji, due: t.reviews_due + t.new_quota + (savant.get(d.id) ?? 0) };
     })
     .filter((d) => d.due > 0)
     .sort((a, b) => b.due - a.due);

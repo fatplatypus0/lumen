@@ -148,14 +148,28 @@ export default function DeckLayout() {
                     onClick: async () => {
                       if (
                         !(await ask(`Delete \u201c${deck.title}\u201d?`, {
-                          body: 'All its sources, questions, cards and progress are removed. This can’t be undone.',
+                          body: 'All its sources, questions, cards and progress are removed.',
                           ok: 'Delete deck',
                           danger: true,
                         }))
                       )
                         return;
-                      await api(`/decks/${id}`, { method: 'DELETE' });
-                      toast(t('toast.deck.deleted'));
+                      const res = await api<{ ok: boolean; snapshot?: string }>(`/decks/${id}`, { method: 'DELETE' });
+                      toast(t('toast.deck.deleted'), 'ok', {
+                        action: res.snapshot
+                          ? {
+                              label: t('toast.deck.undo'),
+                              onClick: async () => {
+                                try {
+                                  await api('/decks/restore', { body: { token: res.snapshot } });
+                                  nav(paths.deck(id)); // back into the restored deck — it refetches on mount
+                                } catch {
+                                  toast(t('toast.deck.undo.failed'), 'err');
+                                }
+                              },
+                            }
+                          : undefined,
+                      });
                       nav(paths.library());
                     },
                   },
