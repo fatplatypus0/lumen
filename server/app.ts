@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import compression from 'compression';
 import multer from 'multer';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { dailyGoals, db, FILE_DIR, getSetting, setDailyGoals, setSetting } from './db.ts';
+import { dailyGoals, db, FILE_DIR, getSetting, setDailyGoals, setSetting, TRASH_DIR } from './db.ts';
 import { cutPdf, HttpError, safePdfPageCount } from './pdf.ts';
 import { repairAllAttribution, restoreMaterialFile } from './store.ts';
 import { enqueueMaterial, getPages, resumeStaleMaterials, type MaterialRow } from './ingest.ts';
@@ -49,14 +50,17 @@ import {
   renameTopic,
   resumeStaleSavant,
   savantDue,
+  savantDueByDeck,
   teachBack,
 } from './savant.ts';
+import { effectiveMastery } from './memory.ts';
 import { offlineGuide, offlineSummary } from './heuristic.ts';
 import {
   allCards,
   createTest,
   deckStats,
   deckToday,
+  deckTodayBatch,
   dueCards,
   getTest,
   listTests,
@@ -64,6 +68,7 @@ import {
   overrideAttempt,
   questionHistory,
   reviewCard,
+  streakFromDays,
   submitAnswer,
   submitTest,
   undoReview,
@@ -107,6 +112,16 @@ const rawTrust = process.env.TRUST_PROXY;
 const trustProxy: boolean | number =
   rawTrust === undefined || rawTrust === '' ? 1 : rawTrust === 'true' ? true : rawTrust === 'false' ? false : Number.isFinite(Number(rawTrust)) ? Number(rawTrust) : 1;
 app.set('trust proxy', trustProxy);
+
+// ---------------------------------------------------------------- compression
+// gzip (never a Range response — PDF/video seeking must stream untouched). The default
+// filter already skips images/video/audio; everything text-ish — HTML, JS, CSS, JSON —
+// shrinks 60-80%, which is the difference between a671KB and a ~200KB first load.
+app.use(
+  compression({
+    filter: (req, res) => (req.headers.range ? false : compression.filter(req, res)),
+  }),
+);
 
 // ---------------------------------------------------------------- security headers
 // Everything Lumen serves is same-origin by design (app shell + /api), so the policy can be tight.
@@ -612,7 +627,7 @@ app.post(
 );
 
 // ------------------------------------------------------------------ decks
-function deckSummary(d: { id: number; title: string; emoji: string; exam_date: string | null; created_at: string }) {
+export function deckSummary(d: { id: number; title: string; emoji: string; exam_date: string | null; created_at: string }) {
   const s = deckStats(d.id);
   const mats = db.prepare("SELECT COUNT(*) AS n, SUM(status IN ('pending','extracting','generating')) AS busy FROM materials WHERE deck_id = ?").get(d.id) as {
     n: number;
@@ -621,9 +636,88 @@ function deckSummary(d: { id: number; title: string; emoji: string; exam_date: s
   return { ...d, files: mats.n, processing: (mats.busy ?? 0) > 0, mastery: s.mastery, cardsDue: s.cards.due, savantDue: savantDue(d.id), questions: s.questions.total, streak: s.streak };
 }
 
+type DeckListRow = { id: number; title: string; emoji: string; exam_date: string | null; created_at: string };
+
+/** The library list in a constant number of statements. deckSummary() per deck ran
+ * deckStats() (≈10 queries) plus every course's topics —500+ statements for a40-deck
+ * library, a round trip each on Turso. Only the five figures the list shows are
+ * computed; the detail view still gets full deckStats. */
+export function deckListSummaries(rows: DeckListRow[]) {
+  type Summary = DeckListRow & { files: number; processing: boolean; mastery: number; cardsDue: number; savantDue: number; questions: number; streak: number };
+  if (rows.length === 0) return [] as Summary[];
+  const nowMs = Date.now();
+  const now = new Date(nowMs).toISOString();
+  const ids = rows.map((r) => r.id);
+  const ph = ids.map(() => '?').join(',');
+  const group = <T extends { deck_id: number }>(sql: string, ...args: (string | number)[]) => {
+    const m = new Map<number, Omit<T, 'deck_id'>>();
+    for (const r of db.prepare(sql).all(...args) as T[]) m.set(r.deck_id, r as Omit<T, 'deck_id'>);
+    return m;
+  };
+  // mastery: the same importance-weighted math as deckStats, fetched once for everyone
+  const concepts = db.prepare(`SELECT deck_id, importance, theta, attempts, stability, last_correct FROM concepts WHERE deck_id IN (${ph}) ORDER BY deck_id, importance DESC, id`).all(...ids) as {
+    deck_id: number;
+    importance: number;
+    theta: number;
+    attempts: number;
+    stability: number;
+    last_correct: string | null;
+  }[];
+  const sums = new Map<number, { weight: number; acc: number }>();
+  for (const c of concepts) {
+    const s = sums.get(c.deck_id) ?? { weight: 0, acc: 0 };
+    s.weight += c.importance;
+    s.acc += effectiveMastery(c, nowMs) * c.importance;
+    sums.set(c.deck_id, s);
+  }
+  const mastery = new Map<number, number>();
+  for (const [id, s] of sums) mastery.set(id, s.acc / (s.weight || 1));
+  const questionsBy = group<{ deck_id: number; n: number }>(`SELECT deck_id, COUNT(*) AS n FROM questions WHERE deck_id IN (${ph}) AND status = 'active' GROUP BY deck_id`, ...ids);
+  const cardsBy = group<{ deck_id: number; due: number | null }>(
+    `SELECT deck_id, SUM(enabled = 1 AND (state = 0 OR due <= ?)) AS due FROM cards WHERE deck_id IN (${ph}) GROUP BY deck_id`,
+    now,
+    ...ids,
+  );
+  const matsBy = group<{ deck_id: number; n: number; busy: number | null }>(
+    `SELECT deck_id, COUNT(*) AS n, SUM(status IN ('pending','extracting','generating')) AS busy FROM materials WHERE deck_id IN (${ph}) GROUP BY deck_id`,
+    ...ids,
+  );
+  // streak: the same 400-day window per deck as deckStats, in one pass
+  const dayRows = db
+    .prepare(
+      `SELECT deck_id, d FROM (
+         SELECT deck_id, d, ROW_NUMBER() OVER (PARTITION BY deck_id ORDER BY d DESC) AS rn FROM (
+           SELECT deck_id, date(created_at) AS d FROM attempts WHERE deck_id IN (${ph}) AND action != 'skip'
+           UNION
+           SELECT deck_id, date(created_at) AS d FROM card_reviews WHERE deck_id IN (${ph})
+         )
+       ) WHERE rn <= 400 ORDER BY deck_id, d DESC`,
+    )
+    .all(...ids, ...ids) as { deck_id: number; d: string }[];
+  const daysBy = new Map<number, string[]>();
+  for (const r of dayRows) {
+    let list = daysBy.get(r.deck_id);
+    if (!list) daysBy.set(r.deck_id, (list = []));
+    list.push(r.d);
+  }
+  const streaks = new Map<number, number>();
+  for (const [id, days] of daysBy) streaks.set(id, streakFromDays(days));
+  const savant = savantDueByDeck();
+  return rows.map((d): Summary => ({
+    ...d,
+    files: matsBy.get(d.id)?.n ?? 0,
+    processing: (matsBy.get(d.id)?.busy ?? 0) > 0,
+    mastery: mastery.get(d.id) ?? 0,
+    cardsDue: cardsBy.get(d.id)?.due ?? 0,
+    savantDue: savant.get(d.id) ?? 0,
+    questions: questionsBy.get(d.id)?.n ?? 0,
+    streak: streaks.get(d.id) ?? 0,
+  }));
+}
+
 app.get(
   '/api/decks',
-  h(() => (db.prepare('SELECT * FROM decks ORDER BY id DESC').all() as Parameters<typeof deckSummary>[0][]).map(deckSummary)),
+  h(() => deckListSummaries(db.prepare('SELECT * FROM decks ORDER BY id DESC').all() as DeckListRow[])),
 );
 
 // The day's plan across every deck: exam-driven quotas, what's done, what's left.
@@ -632,8 +726,10 @@ app.get(
   '/api/today',
   h(() => {
     const rows = db.prepare('SELECT id, title, emoji, exam_date FROM decks').all() as { id: number; title: string; emoji: string; exam_date: string | null }[];
+    const today = deckTodayBatch(rows);
+    const savant = savantDueByDeck();
     const decks = rows
-      .map((d) => ({ ...deckToday(d), savant_due: savantDue(d.id) }))
+      .map((d) => ({ ...today.get(d.id)!, savant_due: savant.get(d.id) ?? 0 }))
       .sort((a, b) => (a.days_left ?? Infinity) - (b.days_left ?? Infinity) || b.reviews_due + b.new_quota + b.savant_due - (a.reviews_due + a.new_quota + a.savant_due) || b.id - a.id);
     return { date: new Date().toISOString().slice(0, 10), decks };
   }),
@@ -832,14 +928,123 @@ app.patch(
   }),
 );
 
+// ------------------------------------------------------------------ deck delete + undo
+/** Everything that hangs off a deck, in parent-before-child order so a snapshot restores
+ * without touching the foreign-key pragmas. */
+const SNAPSHOT: { table: string; where: string }[] = [
+  { table: 'materials', where: 'deck_id = ?' },
+  { table: 'pages', where: 'material_id IN (SELECT id FROM materials WHERE deck_id = ?)' },
+  { table: 'walk_progress', where: 'material_id IN (SELECT id FROM materials WHERE deck_id = ?)' },
+  { table: 'concepts', where: 'deck_id = ?' },
+  { table: 'cards', where: 'deck_id = ?' },
+  { table: 'questions', where: 'deck_id = ?' },
+  { table: 'docs', where: 'deck_id = ?' },
+  { table: 'tests', where: 'deck_id = ?' },
+  { table: 'attempts', where: 'deck_id = ?' },
+  { table: 'card_reviews', where: 'deck_id = ?' },
+  { table: 'savant_courses', where: 'deck_id = ?' },
+  { table: 'savant_topics', where: 'course_id IN (SELECT id FROM savant_courses WHERE deck_id = ?)' },
+  { table: 'savant_points', where: 'topic_id IN (SELECT id FROM savant_topics WHERE course_id IN (SELECT id FROM savant_courses WHERE deck_id = ?))' },
+  { table: 'savant_items', where: 'course_id IN (SELECT id FROM savant_courses WHERE deck_id = ?)' },
+];
+
+function insertSnapshotRows(table: string, rows: unknown[]) {
+  if (!rows.length) return;
+  const cols = Object.keys(rows[0] as Record<string, unknown>);
+  const stmt = db.prepare(`INSERT INTO "${table}" (${cols.map((c) => `"${c}"`).join(',')}) VALUES (${cols.map(() => '?').join(',')})`);
+  for (const r of rows) stmt.run(...(cols.map((c) => (r as Record<string, unknown>)[c]) as []));
+}
+
+const TRASH_TOKEN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** Deleted decks wait in DATA_DIR/.trash/<token>/ (snapshot.json + parked files). Local
+ * files are renamed in beside the snapshot; cloud blobs stay where they are and the
+ * snapshot's file list collects them when the30-day purge runs. */
+export function purgeOldTrash() {
+  try {
+    if (!fs.existsSync(TRASH_DIR)) return;
+    for (const name of fs.readdirSync(TRASH_DIR)) {
+      const dir = path.join(TRASH_DIR, name);
+      if (Date.now() - fs.statSync(dir).mtimeMs < 30 * 86_400_000) continue;
+      if (CLOUD_FILES) {
+        try {
+          const snap = JSON.parse(fs.readFileSync(path.join(dir, 'snapshot.json'), 'utf8')) as { files?: string[] };
+          for (const key of snap.files ?? []) void deleteFile(key);
+        } catch {
+          /* snapshot unreadable — nothing named to collect */
+        }
+      }
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  } catch (e) {
+    console.warn('[trash] purge failed', e instanceof Error ? e.message : e);
+  }
+}
+
 app.delete(
   '/api/decks/:id',
-  h(async (req) => {
+  h((req) => {
     const d = getDeck(idParam(req));
-    const files = db.prepare('SELECT file_name FROM materials WHERE deck_id = ?').all(d.id) as { file_name: string | null }[];
-    db.prepare('DELETE FROM decks WHERE id = ?').run(d.id);
-    await Promise.all(files.map((f) => deleteFile(f.file_name)));
-    return { ok: true };
+    const files = (db.prepare('SELECT file_name FROM materials WHERE deck_id = ?').all(d.id) as { file_name: string | null }[]).map((f) => f.file_name).filter((k): k is string => !!k);
+    // Snapshot first: if writing it fails the deck stays exactly as it was.
+    const data: Record<string, unknown[]> = { decks: [d] };
+    for (const s of SNAPSHOT) data[s.table] = db.prepare(`SELECT * FROM ${s.table} WHERE ${s.where}`).all(d.id);
+    const token = randomUUID();
+    const dir = path.join(TRASH_DIR, token);
+    fs.mkdirSync(dir, { recursive: true });
+    try {
+      fs.writeFileSync(path.join(dir, 'snapshot.json'), JSON.stringify({ v: 1, at: Date.now(), files, data }));
+    } catch (e) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      throw e;
+    }
+    try {
+      db.prepare('DELETE FROM decks WHERE id = ?').run(d.id);
+    } catch (e) {
+      fs.rmSync(dir, { recursive: true, force: true }); // delete failed — no undo to keep
+      throw e;
+    }
+    if (!CLOUD_FILES) {
+      for (const key of files) {
+        try {
+          const src = path.join(FILE_DIR, key);
+          if (fs.existsSync(src)) fs.renameSync(src, path.join(dir, path.basename(key)));
+        } catch (e) {
+          console.warn('[trash] could not park file', key, e instanceof Error ? e.message : e);
+        }
+      }
+    }
+    return { ok: true, snapshot: token };
+  }),
+);
+
+app.post(
+  '/api/decks/restore',
+  h((req) => {
+    const token = typeof req.body?.token === 'string' ? req.body.token : '';
+    if (!TRASH_TOKEN.test(token)) throw new HttpError(400, 'Bad undo token.');
+    const dir = path.join(TRASH_DIR, token);
+    const snapFile = path.join(dir, 'snapshot.json');
+    if (!fs.existsSync(snapFile)) throw new HttpError(410, 'That undo is no longer available.');
+    const snap = JSON.parse(fs.readFileSync(snapFile, 'utf8')) as { v?: number; files?: string[]; data?: Record<string, unknown[]> };
+    const deckRow = snap.data?.decks?.[0] as { id: number } | undefined;
+    if (snap.v !== 1 || !deckRow) throw new HttpError(410, 'That undo is no longer available.');
+    if (db.prepare('SELECT id FROM decks WHERE id = ?').get(deckRow.id)) throw new HttpError(409, 'A newer deck already took that spot, so this one can’t come back.');
+    db.transaction(() => {
+      insertSnapshotRows('decks', snap.data!.decks!);
+      for (const s of SNAPSHOT) insertSnapshotRows(s.table, snap.data![s.table] ?? []);
+    })();
+    if (!CLOUD_FILES) {
+      for (const key of snap.files ?? []) {
+        try {
+          const parked = path.join(dir, path.basename(key));
+          if (fs.existsSync(parked)) fs.renameSync(parked, path.join(FILE_DIR, key));
+        } catch (e) {
+          console.warn('[trash] could not return file', key, e instanceof Error ? e.message : e);
+        }
+      }
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+    return { ok: true, deck: deckRow };
   }),
 );
 
@@ -1478,7 +1683,20 @@ if (fs.existsSync(dist)) {
       .type('application/javascript')
       .send(vars + logic);
   });
-  app.use(express.static(dist, { index: false, maxAge: '1h' }));
+  // Content-hashed bundles: the URL changes whenever the bytes do, so they can be cached
+  // forever (previously1h — every deploy re-downloaded the whole app for return visits).
+  app.use('/assets', express.static(path.join(dist, 'assets'), { index: false, immutable: true, maxAge: '365d' }));
+  // Everything else (icons, manifest, sw.js…): short cache, with the service worker and
+  // web manifest revalidating every time so an update ships on the next visit, not an hour later.
+  app.use(
+    express.static(dist, {
+      index: false,
+      maxAge: '1h',
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('sw.js') || filePath.endsWith('.webmanifest')) res.setHeader('Cache-Control', 'no-cache');
+      },
+    }),
+  );
   const indexFile = path.join(dist, 'index.html');
   let cached = { mtime: 0, html: '' };
   const indexHtml = () => {

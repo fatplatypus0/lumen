@@ -263,16 +263,56 @@ export const useToast = () => useContext(ToastCtx);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const dismiss = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
-  const push = useCallback(
-    (text: string, tone: 'ok' | 'err' = 'ok', opts: ToastOpts = {}) => {
-      const id = Date.now() + Math.random();
-      setToasts((t) => [...t.slice(-2), { id, text, tone, action: opts.action }]);
-      // Toasts with an action (e.g. Undo) stay longer; errors longer than successes.
-      setTimeout(() => dismiss(id), opts.duration ?? (opts.action ? 8000 : tone === 'err' ? 6000 : 3500));
+  // The dismiss timer must not run while someone is reading or reaching for a toast:
+  // hovering it or focusing a button inside pauses the countdown (and only resumes with
+  // the time that was left) — otherwise the Undo button vanishes mid-click.
+  const timers = useRef(new Map<number, { timer: ReturnType<typeof setTimeout>; deadline: number; pausedAt: number | null; hover: boolean; focus: boolean }>());
+  const dismiss = useCallback((id: number) => {
+    const entry = timers.current.get(id);
+    if (entry) {
+      clearTimeout(entry.timer);
+      timers.current.delete(id);
+    }
+    setToasts((list) => list.filter((x) => x.id !== id));
+  }, []);
+  const sync = useCallback(
+    (id: number) => {
+      const entry = timers.current.get(id);
+      if (!entry) return;
+      clearTimeout(entry.timer);
+      const reading = entry.hover || entry.focus;
+      if (reading) {
+        if (entry.pausedAt == null) entry.pausedAt = Date.now();
+        return;
+      }
+      if (entry.pausedAt != null) {
+        entry.deadline += Date.now() - entry.pausedAt; // hold the remaining time, don't burn it
+        entry.pausedAt = null;
+      }
+      entry.timer = setTimeout(() => dismiss(id), Math.max(0, entry.deadline - Date.now()));
     },
     [dismiss],
   );
+  const push = useCallback(
+    (text: string, tone: 'ok' | 'err' = 'ok', opts: ToastOpts = {}) => {
+      const id = Date.now() + Math.random();
+      // Toasts with an action (e.g. Undo) stay longer; errors longer than successes.
+      const ms = opts.duration ?? (opts.action ? 8000 : tone === 'err' ? 6000 : 3500);
+      timers.current.set(id, { timer: setTimeout(() => dismiss(id), ms), deadline: Date.now() + ms, pausedAt: null, hover: false, focus: false });
+      setToasts((t) => [...t.slice(-2), { id, text, tone, action: opts.action }]);
+    },
+    [dismiss],
+  );
+  const hover = (id: number, on: boolean) => {
+    const entry = timers.current.get(id);
+    if (entry) entry.hover = on;
+    sync(id);
+  };
+  const focus = (id: number, on: boolean) => {
+    const entry = timers.current.get(id);
+    if (entry) entry.focus = on;
+    sync(id);
+  };
   return (
     <ToastCtx.Provider value={push}>
       {children}
@@ -280,7 +320,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {/* aria-live so screen readers announce "Deck deleted", "Time's up", etc. */}
       <div aria-live="polite" className="no-print pointer-events-none fixed inset-x-0 bottom-5 z-[60] flex flex-col items-center gap-2 px-4" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
         {toasts.map((t) => (
-          <div key={t.id} role="status" className="rise pointer-events-auto flex max-w-md items-center gap-2.5 rounded-lg bg-ink py-2.5 pl-4 pr-2 text-[13px] text-on-ink shadow-lg">
+          <div
+            key={t.id}
+            role="status"
+            className="rise pointer-events-auto flex max-w-md items-center gap-2.5 rounded-lg bg-ink py-2.5 pl-4 pr-2 text-[13px] text-on-ink shadow-lg"
+            onPointerEnter={() => hover(t.id, true)}
+            onPointerLeave={() => hover(t.id, false)}
+            onFocus={() => focus(t.id, true)}
+            onBlur={() => focus(t.id, false)}
+          >
             {t.tone === 'ok' ? <Check className="size-3.5 shrink-0 text-mark" strokeWidth={2.5} /> : <CircleAlert className="size-3.5 shrink-0 text-[#ff7a5c]" strokeWidth={2.5} />}
             {t.text}
             {t.action && (

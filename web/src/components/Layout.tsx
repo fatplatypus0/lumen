@@ -58,7 +58,35 @@ function useScrollRestore(ref: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.scrollTop = navType === 'POP' ? (positions.current.get(loc.key) ?? 0) : 0;
+    const target = navType === 'POP' ? (positions.current.get(loc.key) ?? 0) : 0;
+    el.scrollTop = target;
+    if (navType !== 'POP' || target === 0) return;
+    // The page under us usually arrives a beat later (async data), and a scroll position
+    // can't be applied to content that isn't tall enough yet — so keep re-applying the
+    // saved position until it lands, stopping as soon as the user takes over.
+    let frames = 0;
+    let stopped = false;
+    const stop = () => {
+      stopped = true;
+    };
+    const tick = () => {
+      if (stopped || ++frames > 300) return; // ~5s: never fight a user or loop forever
+      if (el.scrollHeight >= target + 1) {
+        el.scrollTop = target;
+        if (Math.abs(el.scrollTop - target) < 1) return; // landed
+      }
+      requestAnimationFrame(tick);
+    };
+    el.addEventListener('wheel', stop, { passive: true, once: true });
+    el.addEventListener('touchstart', stop, { passive: true, once: true });
+    el.addEventListener('keydown', stop);
+    requestAnimationFrame(tick);
+    return () => {
+      stopped = true;
+      el.removeEventListener('wheel', stop);
+      el.removeEventListener('touchstart', stop);
+      el.removeEventListener('keydown', stop);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-run per navigation, not per scroll
   }, [loc.key]);
 }
