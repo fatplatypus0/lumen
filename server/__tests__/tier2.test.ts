@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { modelFor, parseJsonLoose, salvageTruncatedJson, saveProviders, savedProviders, type Provider } from '../llm.ts';
 import { buildCritiquePrompt, type CritiqueItem } from '../ai.ts';
-import { pickDrops } from '../ingest.ts';
+import { pickDrops } from '../critique.ts';
 
 // ---------------------------------------------------------------- truncation salvage
 
@@ -151,5 +151,7 @@ describe('buildCritiquePrompt', () => {
     expect(prompt).toContain('9 | Water is polar. | - | true');
     expect(prompt).toContain('"drop"');
     expect(prompt).toContain('When unsure, keep it');
+    expect(prompt).toContain('unanswerable'); // third verdict the user-facing review asks about
+    expect(prompt).toContain('"unanswerable"'); // and it's a legal reason in the JSON schema
   });
 });

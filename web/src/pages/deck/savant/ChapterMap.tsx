@@ -70,6 +70,17 @@ export function ChapterMap({ view, ctx }: { view: SavantView; ctx: Ctx }) {
                     ) : (
                       <div className={`text-[13px] leading-snug ${isCur ? 'font-semibold text-ink' : t.status === 'mastered' ? 'text-ink-2' : 'text-muted'}`}>{t.title}</div>
                     )}
+                    {t.status === 'locked' && (t.blockers?.length ?? 0) > 0 && (
+                      <div className="mt-0.5 text-[11.5px] text-mark-strong">
+                        {tf('cm.requires', {
+                          names:
+                            (t.blockers ?? [])
+                              .slice(0, 2)
+                              .map((b) => b.name)
+                              .join(', ') + ((t.blockers?.length ?? 0) > 2 ? ` ${tf('cm.requiresExtra', { n: t.blockers.length - 2 })}` : ''),
+                        })}
+                      </div>
+                    )}
                     <div className="mt-0.5 text-[11.5px] text-faint">
                       {isCur ? (
                         <span className="text-ink-2">

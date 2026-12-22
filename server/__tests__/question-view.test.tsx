@@ -247,3 +247,33 @@ describe('Feedback strip', () => {
     expect(onOverride).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('attached figure', () => {
+  const figQ: Question = {
+    ...mc,
+    id: 9,
+    stem: 'Which labeled part moves solutes against the gradient?',
+    figure: { id: 7, caption: 'Figure 4: Sodium-potassium pump' },
+  };
+
+  it('renders the diagram above the stem with its caption', () => {
+    render(
+      <MemoryRouter>
+        <QuestionView q={figQ} deckId={3} response={null} onChange={() => undefined} reveal={null} />
+      </MemoryRouter>,
+    );
+    const img = screen.getByRole('img');
+    expect(img.getAttribute('src')).toBe('/api/decks/3/figures/7/image');
+    expect(img.getAttribute('alt')).toBe('Figure 4: Sodium-potassium pump');
+    expect(screen.getByText('Figure 4: Sodium-potassium pump')).toBeInTheDocument(); // figcaption
+  });
+
+  it('renders no image slot when the question has no figure', () => {
+    render(
+      <MemoryRouter>
+        <QuestionView q={mc} deckId={3} response={null} onChange={() => undefined} reveal={null} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole('img')).toBeNull();
+  });
+});

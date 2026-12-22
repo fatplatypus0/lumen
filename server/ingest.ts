@@ -1,12 +1,15 @@
 import path from 'node:path';
 import { db, FILE_DIR } from './db.ts';
-import { readFileBytes } from './files.ts';
+import { deleteFile, readFileBytes } from './files.ts';
 import { bg, jobClock, STALE_MS } from './bg.ts';
 import { extractPdfPages } from './pdf.ts';
 import { OCR_PAGE_CHAR_THRESHOLD, ocrImageData, ocrPdfPages, pageNeedsOcr } from './ocr.ts';
 import { extractDocxPages, extractOfficeImages, extractPptxPages } from './office.ts';
 import { aiEnabled, AllProvidersFailedError, FatalLlmError } from './llm.ts';
-import { critiqueAI, generateFromChunkAI, generateMoreAI } from './ai.ts';
+import { generateFromChunkAI, generateMoreAI } from './ai.ts';
+import { critiqueMaterial, maxQuestionId } from './critique.ts';
+import { extractFigures, figureHints } from './figures.ts';
+import { runEdgePass } from './edges.ts';
 import { chunkKey, getCachedGen, putCachedGen } from './gen-cache.ts';
 import { generateOffline } from './heuristic.ts';
 import { storeGenerated } from './store.ts';
@@ -227,6 +230,13 @@ async function processMaterial(id: number) {
         // Text files always; PDFs too when upload-time counting failed (damaged file).
         if (m.kind === 'text' || m.page_count == null) db.prepare('UPDATE materials SET page_count = ? WHERE id = ?').run(texts.length, id);
       })();
+      // Captioned figures are derived from this file: re-extract on every ingest run.
+      const staleFigs = db.prepare('SELECT file_key FROM figures WHERE material_id = ?').all(id) as { file_key: string }[];
+      if (staleFigs.length) {
+        db.prepare('DELETE FROM figures WHERE material_id = ?').run(id);
+        for (const f of staleFigs) void deleteFile(f.file_key).catch(() => undefined);
+      }
+      if (m.kind === 'pdf' && m.study) await extractFigures(id, new Uint8Array(raw));
     } else {
       // Text seeded straight into the database (the demo deck) has no file on disk —
       // the pages table is the source of truth, so there is nothing to re-extract.
@@ -259,13 +269,16 @@ async function processMaterial(id: number) {
 
   if (!resuming) {
     // Retry-safe: clear anything previously generated from this material.
+    const staleFigures = db.prepare('SELECT file_key FROM figures WHERE material_id = ?').all(id) as { file_key: string }[];
     db.transaction(() => {
       db.prepare("DELETE FROM questions WHERE material_id = ? AND status != 'savant'").run(id);
       db.prepare('DELETE FROM cards WHERE material_id = ?').run(id);
       db.prepare('DELETE FROM concepts WHERE material_id = ?').run(id);
       // Fresh questions/pages mean any earlier page standing is stale.
       db.prepare('DELETE FROM walk_progress WHERE material_id = ?').run(id);
+      db.prepare('DELETE FROM figures WHERE material_id = ?').run(id);
     })();
+    for (const f of staleFigures) void deleteFile(f.file_key).catch(() => undefined);
   }
 
   let usedAI = false;
@@ -285,13 +298,17 @@ async function processMaterial(id: number) {
       if (fatal) return;
       try {
         const known = (db.prepare('SELECT name FROM concepts WHERE deck_id = ?').all(m.deck_id) as { name: string }[]).map((r) => r.name);
+        const figs = figureHints(
+          id,
+          chunk.map((p) => p.page_no),
+        );
         // Identical content generated before (retry, re-upload, sample deck)? Reuse it — no LLM call.
         const cacheKey = chunkKey(deck.title, chunk);
         let gen: Awaited<ReturnType<typeof generateFromChunkAI>> | null = getCachedGen(cacheKey);
         const fromCache = !!gen;
         for (let attempt = 0; !gen; attempt++) {
           try {
-            gen = await generateFromChunkAI(chunk, deck.title, known);
+            gen = await generateFromChunkAI(chunk, deck.title, known, figs);
           } catch (e) {
             const kinds = e instanceof AllProvidersFailedError ? e.attempts.filter((a) => !a.ok).map((a) => a.kind) : [];
             if (kinds.length && kinds.every((k) => k === 'quota')) {
@@ -359,50 +376,10 @@ async function processMaterial(id: number) {
       error: usedAI ? null : 'Few questions could be generated offline from this text. Add an AI key in Settings for better results.',
     });
   } else setStatus(id, 'ready', { progress: 1 });
-}
 
-// ---------- post-generation critique ----------
-
-/**
- * Enforce the critique guardrails: only ids we actually submitted, never more than a quarter
- * of the pool (a model that flags everything is wrong by definition), first-come order.
- */
-export function pickDrops(flagged: { id: number; reason: string }[], submitted: Set<number>, total: number): number[] {
-  const cap = Math.floor(total * 0.25);
-  const seen = new Set<number>();
-  const out: number[] = [];
-  for (const f of flagged) {
-    if (!submitted.has(f.id) || seen.has(f.id)) continue;
-    seen.add(f.id);
-    if (out.length < cap) out.push(f.id);
-  }
-  return out;
-}
-
-/** One cheap stems-only review call that weeds out duplicates/ambiguous/giveaway questions. */
-async function critiqueMaterial(materialId: number) {
-  try {
-    const rows = db
-      .prepare(
-        `SELECT q.id, q.payload FROM questions q
-         WHERE q.material_id = ? AND q.status != 'savant'
-           AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.question_id = q.id)
-         ORDER BY q.id LIMIT 120`,
-      )
-      .all(materialId) as { id: number; payload: string }[];
-    if (rows.length < 8) return; // too few to be worth a call
-    const items = rows.map((r) => {
-      const p = JSON.parse(r.payload) as { stem?: string; options?: string[]; answer?: unknown };
-      return { id: r.id, stem: String(p.stem ?? '').slice(0, 200), options: p.options?.map((o) => o.slice(0, 80)), answer: p.answer };
-    });
-    const drops = pickDrops(await critiqueAI(items), new Set(items.map((i) => i.id)), items.length);
-    if (!drops.length) return;
-    const del = db.prepare(`DELETE FROM questions WHERE id = ? AND material_id = ? AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.question_id = questions.id)`);
-    db.transaction(() => drops.forEach((qid) => del.run(qid, materialId)))();
-    console.log(`[ingest] critique dropped ${drops.length}/${items.length} defective questions (material ${materialId})`);
-  } catch (e) {
-    console.warn('[ingest] critique pass skipped:', e instanceof Error ? e.message : e); // never fatal
-  }
+  // Cross-material prerequisite graph + synthesis questions on new edges (never fatal;
+  // runs for offline ingests too — the lexical builder needs no model).
+  void bg(runEdgePass(m.deck_id));
 }
 
 // ---------- "never run dry": top up questions when a scope runs low ----------
@@ -451,8 +428,12 @@ export function topUpQuestions(deckId: number, materialId: number | null, focusC
           window,
           concepts.map((c) => c.name),
           stems,
+          undefined,
+          figureHints(matId),
         );
+        const before = maxQuestionId(matId);
         storeGenerated(deckId, matId, { concepts: [], cards: [], questions: qs });
+        await critiqueMaterial(matId, before); // second-model pass before the batch ships
       } catch (e) {
         console.warn('[topup] failed', e instanceof Error ? e.message : e);
       } finally {

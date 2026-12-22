@@ -259,6 +259,8 @@ export interface Question {
   concept_id: number | null;
   material_id: number | null;
   times_seen: number;
+  /** Extracted diagram attached to this question, if any. */
+  figure?: { id: number; caption: string } | null;
 }
 
 export interface Response {
@@ -291,6 +293,8 @@ export interface Flashcard {
   back: string;
   material_id: number | null;
   source_page: number | null;
+  /** Extracted diagram on the card's front, if any. */
+  figure?: { id: number; caption: string | null } | null;
   enabled: boolean;
   due: string;
   lapses: number;
@@ -412,6 +416,17 @@ export interface SavantTopic {
   lesson_seen: boolean;
   verified: boolean;
   pointsVerified: number;
+  /** Cross-chapter prerequisites holding this locked subtopic (empty = none / not locked). */
+  blockers: { concept_id: number; name: string; mastery: number }[];
+}
+
+/** One edge of the cross-material prerequisite graph (Insights). */
+export interface ConceptEdge {
+  id: number;
+  kind: string;
+  source: string;
+  from: { id: number; name: string; mastery: number; material: string | null };
+  to: { id: number; name: string; mastery: number; material: string | null };
 }
 export interface SavantItem {
   id: number;

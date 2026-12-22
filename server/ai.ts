@@ -1,5 +1,5 @@
 import { chat, chatJSON, MATH_STYLE, MATH_STYLE_JSON } from './llm.ts';
-import type { GenCard, GenConcept, GenQuestion, GenResult, PageText } from './types.ts';
+import type { GenCard, GenConcept, GenQuestion, GenResult, PageText, FigureHint } from './types.ts';
 
 const SYSTEM = `You are an expert teacher and assessment writer.
 You create accurate, unambiguous study material grounded ONLY in the source text the user provides.
@@ -8,7 +8,7 @@ Output minified JSON on a single line — no indentation, no unnecessary whitesp
 ${MATH_STYLE_JSON}`;
 
 /** Bump when generation prompts change in a way that affects output — it invalidates the gen cache. */
-export const GEN_PROMPT_VERSION = 4;
+export const GEN_PROMPT_VERSION = 5;
 
 export function renderPages(pages: PageText[], maxChars = 14000): string {
   let out = '';
@@ -63,7 +63,15 @@ export function chunkTargets(pages: PageText[]) {
  * (deck title, known concepts, counts) comes last. Identical prefixes let providers with
  * implicit prompt caching (e.g. Gemini) serve the repeated part from cache.
  */
-export function buildChunkPrompt(pages: PageText[], deckTitle: string, knownConcepts: string[]): string {
+/** Grounding block for diagrams extracted from the source — attach with "figureId": <id>. */
+export function figuresBlock(figures: FigureHint[]): string {
+  if (!figures.length) return '';
+  return `
+FIGURES from this source — when a question or flashcard is about one of these diagrams, add "figureId": <id> (the exact id from this list) to it:
+${figures.map((f) => `- id ${f.id} (p.${f.page}): ${f.caption}${f.labels ? ` — readable text: ${f.labels}` : ''}`).join('\n')}`;
+}
+
+export function buildChunkPrompt(pages: PageText[], deckTitle: string, knownConcepts: string[], figures: FigureHint[] = []): string {
   const t = chunkTargets(pages);
   return `Create study material grounded ONLY in the source text below. Return JSON:
 {
@@ -77,6 +85,7 @@ If the text has no real study content (e.g. it is a table of contents), return e
 SOURCE TEXT:
 ${renderPages(pages, 20000)}
 
+${figuresBlock(figures)}
 Deck: "${deckTitle}"
 Already known concepts in this deck (reuse these names when relevant): ${
     knownConcepts
@@ -87,21 +96,22 @@ Already known concepts in this deck (reuse these names when relevant): ${
 For this chunk write ${t.concepts.lo}-${t.concepts.hi} concepts, ${t.cards.lo}-${t.cards.hi} flashcards and ${t.questions.lo}-${t.questions.hi} questions.`;
 }
 
-export async function generateFromChunkAI(pages: PageText[], deckTitle: string, knownConcepts: string[]): Promise<GenResult> {
+export async function generateFromChunkAI(pages: PageText[], deckTitle: string, knownConcepts: string[], figures: FigureHint[] = []): Promise<GenResult> {
   const { chars } = chunkTargets(pages);
-  const raw = await chatJSON<{ concepts?: unknown[]; flashcards?: unknown[]; questions?: unknown[] }>(SYSTEM, buildChunkPrompt(pages, deckTitle, knownConcepts), {
+  const raw = await chatJSON<{ concepts?: unknown[]; flashcards?: unknown[]; questions?: unknown[] }>(SYSTEM, buildChunkPrompt(pages, deckTitle, knownConcepts, figures), {
     maxTokens: Math.min(12000, Math.max(6000, 2500 + Math.round(chars / 2))), // larger chunks earn a larger output budget
     temperature: 0.35, // JSON calls want reliability; the variety lives in the spec
   });
   const pageNos = pages.map((p) => p.page_no);
+  const figureIds = figures.map((f) => f.id);
   return {
     concepts: (raw.concepts ?? []).map((c) => normalizeConcept(c, pageNos)).filter(Boolean) as GenConcept[],
-    cards: (raw.flashcards ?? []).map((c) => normalizeCard(c, pageNos)).filter(Boolean) as GenCard[],
-    questions: (raw.questions ?? []).map((q) => normalizeQuestion(q, pageNos)).filter(Boolean) as GenQuestion[],
+    cards: (raw.flashcards ?? []).map((c) => normalizeCard(c, pageNos, figureIds)).filter(Boolean) as GenCard[],
+    questions: (raw.questions ?? []).map((q) => normalizeQuestion(q, pageNos, figureIds)).filter(Boolean) as GenQuestion[],
   };
 }
 
-export async function generateMoreAI(pages: PageText[], focusConcepts: string[], existingStems: string[], level?: number): Promise<GenQuestion[]> {
+export async function generateMoreAI(pages: PageText[], focusConcepts: string[], existingStems: string[], level?: number, figures: FigureHint[] = []): Promise<GenQuestion[]> {
   // Static spec + source first, variable focus/avoid-lists last (prompt-cache friendly).
   const user = `Write NEW questions grounded ONLY in the source text below.
 Return JSON: { "questions": [ ... ] }
@@ -109,6 +119,7 @@ ${QUESTION_SPEC}
 
 SOURCE TEXT:
 ${renderPages(pages)}
+${figuresBlock(figures)}
 
 Write 8 NEW questions that focus on these concepts: ${focusConcepts.join('; ') || 'the most important ideas'}.
 ${level ? `Target difficulty level around ${level}.` : 'Spread difficulty levels 1-5.'}
@@ -121,7 +132,8 @@ ${
 }`;
   const raw = await chatJSON<{ questions?: unknown[] }>(SYSTEM, user, { maxTokens: 5000, temperature: 0.7 });
   const pageNos = pages.map((p) => p.page_no);
-  return (raw.questions ?? []).map((q) => normalizeQuestion(q, pageNos)).filter(Boolean) as GenQuestion[];
+  const figureIds = figures.map((f) => f.id);
+  return (raw.questions ?? []).map((q) => normalizeQuestion(q, pageNos, figureIds)).filter(Boolean) as GenQuestion[];
 }
 
 /**
@@ -129,7 +141,7 @@ ${
  * sees a single page and must return a small, exact count, so coverage can be
  * repaired page by page without attribution drifting to neighbouring pages.
  */
-export async function generatePageQuestionsAI(page: PageText, count: number, focusConcepts: string[], existingStems: string[]): Promise<GenQuestion[]> {
+export async function generatePageQuestionsAI(page: PageText, count: number, focusConcepts: string[], existingStems: string[], figures: FigureHint[] = []): Promise<GenQuestion[]> {
   const n = Math.max(1, Math.min(8, Math.round(count) || 1));
   const user = `Write exactly ${n} NEW questions grounded ONLY in the single page below.
 Return JSON: { "questions": [ ... ] }
@@ -137,6 +149,7 @@ ${QUESTION_SPEC}
 
 PAGE ${page.page_no}:
 ${page.text}
+${figuresBlock(figures)}
 
 Focus on these concepts when relevant: ${focusConcepts.join('; ') || 'the most important ideas on this page'}.
 Spread difficulty levels sensibly for just ${n} question${n === 1 ? '' : 's'}.
@@ -152,8 +165,9 @@ ${
     maxTokens: Math.min(5000, 1500 + n * 700),
     temperature: 0.5,
   });
+  const figureIds = figures.map((f) => f.id);
   return (raw.questions ?? [])
-    .map((q) => normalizeQuestion(q, [page.page_no]))
+    .map((q) => normalizeQuestion(q, [page.page_no], figureIds))
     .filter(Boolean)
     .slice(0, n) as GenQuestion[];
 }
@@ -201,10 +215,11 @@ export interface CritiqueItem {
 export function buildCritiquePrompt(items: CritiqueItem[]): string {
   return `Review the exam questions below (id | stem | options | correct answer). Flag ONLY questions with a real defect:
 - duplicate: tests the same fact with near-identical wording as another listed question
-- ambiguous: more than one option is defensibly correct, or the stem is unanswerable as written
+- ambiguous: more than one option is defensibly correct as written
+- unanswerable: the stem cannot be answered from the given content (missing context, refers to something not shown)
 - giveaway: the stem reveals the answer, or the correct option is obviously longer/more detailed than the distractors
 Do NOT flag a question for being easy, hard, or stylistically plain. When unsure, keep it.
-Return JSON: { "drop": [ { "id": 12, "reason": "duplicate" | "ambiguous" | "giveaway" } ] }. If nothing is defective return { "drop": [] }.
+Return JSON: { "drop": [ { "id": 12, "reason": "duplicate" | "ambiguous" | "unanswerable" | "giveaway" } ] }. If nothing is defective return { "drop": [] }.
 
 ${items.map((q) => `${q.id} | ${q.stem} | ${q.options?.join(' / ') ?? '-'} | ${String(q.answer)}`).join('\n')}`;
 }
@@ -250,12 +265,20 @@ function normalizeConcept(c: unknown, pageNos: number[]): GenConcept | null {
   return { name, summary: str(o.summary), importance: Number.isFinite(imp) ? Math.min(5, Math.max(1, Math.round(imp))) : 3, page: clampPage(o.page, pageNos) };
 }
 
-function normalizeCard(c: unknown, pageNos: number[]): GenCard | null {
+function normalizeCard(c: unknown, pageNos: number[], figureIds?: number[]): GenCard | null {
   const o = c as Record<string, unknown>;
   const front = str(o?.front);
   const back = str(o?.back);
   if (!front || !back) return null;
-  return { front, back, concept: str(o.concept) || undefined, page: clampPage(o.page, pageNos) };
+  const figureId = pickFigureId(o, figureIds);
+  return { front, back, concept: str(o.concept) || undefined, page: clampPage(o.page, pageNos), ...(figureId != null ? { figureId } : {}) };
+}
+
+/** A model-supplied figureId sticks only when the prompt actually offered that id. */
+function pickFigureId(o: Record<string, unknown>, figureIds?: number[]): number | undefined {
+  if (!figureIds || o.figureId == null) return undefined;
+  const n = Number(o.figureId);
+  return Number.isInteger(n) && figureIds.includes(n) ? n : undefined;
 }
 
 function shuffleWithIndex<T>(arr: T[]): { items: T[]; map: number[] } {
@@ -270,7 +293,7 @@ function shuffleWithIndex<T>(arr: T[]): { items: T[]; map: number[] } {
   return { items: idx.map((i) => arr[i]), map };
 }
 
-export function normalizeQuestion(q: unknown, pageNos: number[]): GenQuestion | null {
+export function normalizeQuestion(q: unknown, pageNos: number[], figureIds?: number[]): GenQuestion | null {
   const o = q as Record<string, unknown>;
   if (!o || typeof o !== 'object') return null;
   const type = str(o.type).toLowerCase();
@@ -278,6 +301,7 @@ export function normalizeQuestion(q: unknown, pageNos: number[]): GenQuestion | 
   const explanation = str(o.explanation);
   if (stem.length < 8) return null;
   const levelN = Number(o.level);
+  const figureId = pickFigureId(o, figureIds);
   const base = {
     level: Number.isFinite(levelN) ? Math.min(5, Math.max(1, Math.round(levelN))) : 2,
     concept: str(o.concept) || undefined,
@@ -285,6 +309,7 @@ export function normalizeQuestion(q: unknown, pageNos: number[]): GenQuestion | 
     explanation: explanation || 'See the cited source.',
     page: clampPage(o.page, pageNos),
     quote: str(o.quote).slice(0, 400) || undefined,
+    ...(figureId != null ? { figureId } : {}),
   };
   const options = Array.isArray(o.options) ? o.options.map((x) => str(x)).filter(Boolean) : [];
   const optExpl = Array.isArray(o.option_explanations) ? o.option_explanations.map((x) => str(x)) : [];

@@ -5,6 +5,7 @@ import { ArrowRight } from 'lucide-react';
 import { api, type QType, type Test } from '../../api';
 import { paths } from '../../paths';
 import { Button, Select, useToast } from '../../components/ui';
+import { DatePicker } from '../../components/DatePicker';
 import { useDeck, useScopeOptions } from './DeckLayout';
 import { t as lt, tf } from '../../i18n';
 
@@ -89,7 +90,7 @@ function SprintPanel() {
           <label className="text-[12.5px] text-muted" htmlFor="exam-date">
             {lt('ov.examDate')}
           </label>
-          <input id="exam-date" type="date" className="input num h-9 w-40 px-2.5 text-[13px]" value={date} onChange={(e) => setDate(e.target.value)} />
+          <DatePicker id="exam-date" align="right" value={date || null} onChange={setDate} ariaLabel={lt('ov.examDate')} className="w-44" />
           <Button size="sm" loading={busy} disabled={date === (deck.exam_date ?? '')} onClick={() => void save()}>
             {deck.exam_date ? lt('tests.update') : lt('tests.set')}
           </Button>

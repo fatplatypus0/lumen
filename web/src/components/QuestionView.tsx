@@ -123,6 +123,12 @@ export function QuestionView({
         </div>
       )}
 
+      {q.figure && (
+        <figure className={`${number !== undefined ? 'mt-3 ' : ''}mb-1`}>
+          <img src={`/api/decks/${deckId}/figures/${q.figure.id}/image`} alt={q.figure.caption} loading="lazy" className="max-h-72 rounded-lg border border-line bg-surface object-contain" />
+          <figcaption className="mt-1.5 text-[12px] text-muted">{q.figure.caption}</figcaption>
+        </figure>
+      )}
       <h2 className={`${number !== undefined ? 'mt-3 ' : ''}font-serif font-[430] leading-[1.3] tracking-[-0.01em] text-ink ${size === 'lg' ? 'text-[25px] md:text-[27px]' : 'text-[20px]'}`}>
         <Rich text={q.stem} />
       </h2>

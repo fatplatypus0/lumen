@@ -4,6 +4,8 @@ import { aiEnabled } from './llm.ts';
 import { generatePageQuestionsAI, gradeShortAI } from './ai.ts';
 import { generateOffline } from './heuristic.ts';
 import { topUpQuestions } from './ingest.ts';
+import { critiqueMaterial, maxQuestionId } from './critique.ts';
+import { figureHints } from './figures.ts';
 import { findQuoteAttributionPrepared, jaccard, preparePages, repairMaterialAttribution, storeGenerated, type PageTextRow, type PreparedPages, type QuoteAttribution } from './store.ts';
 import { HttpError } from './pdf.ts';
 import { gradeLocal, gradeRecall, masteryLabel, masteryOf, minutesSince, scoreCandidate, sigmoid, type Response } from './grading.ts';
@@ -63,6 +65,7 @@ export function publicQuestion(q: QuestionRow, conceptName?: string | null) {
     attribution: q.attribution ?? null,
     attribution_confidence: q.attribution_confidence ?? null,
     evidence_offset: q.evidence_offset ?? null,
+    figure: p.figure ?? null,
   };
 }
 
@@ -368,6 +371,9 @@ interface CardRow {
   reps: number;
   enabled: number;
   undo: string | null;
+  figure_id?: number | null;
+  /** Present when the caller LEFT JOINed figures (due/browse lists). */
+  figure_caption?: string | null;
 }
 
 function parseCard(json: string): Card {
@@ -407,6 +413,7 @@ export function publicCard(c: CardRow) {
     back: c.back,
     material_id: c.material_id,
     source_page: c.source_page,
+    figure: c.figure_id ? { id: c.figure_id, caption: c.figure_caption ?? null } : null,
     enabled: !!c.enabled,
     due: c.due,
     lapses: card.lapses ?? 0,
@@ -423,22 +430,32 @@ export function publicCard(c: CardRow) {
 
 export function dueCards(deckId: number, materialId?: number | null, limit = 50, newLimit?: number) {
   const now = new Date().toISOString();
-  const scope = materialId ? 'AND material_id = ?' : '';
+  const scope = materialId ? 'AND c.material_id = ?' : '';
   const args = materialId ? [deckId, materialId] : [deckId];
-  const due = db.prepare(`SELECT * FROM cards WHERE deck_id = ? ${scope} AND enabled = 1 AND state != 0 AND due <= ? ORDER BY due LIMIT ?`).all(...args, now, limit) as CardRow[];
+  const due = db
+    .prepare(
+      `SELECT c.*, f.caption AS figure_caption FROM cards c LEFT JOIN figures f ON f.id = c.figure_id
+       WHERE c.deck_id = ? ${scope} AND c.enabled = 1 AND c.state != 0 AND c.due <= ? ORDER BY c.due LIMIT ?`,
+    )
+    .all(...args, now, limit) as CardRow[];
   // The day planner's pacing quota arrives as newLimit; without one, cap new cards at 20 per
   // session. An explicit goal (Settings → Daily goals) is the user's own number, so it's
   // respected up to the session's card limit instead of being re-capped at 20.
   const freshCap = Math.max(0, Math.min(newLimit ?? 20, limit - due.length));
-  const fresh = db.prepare(`SELECT * FROM cards WHERE deck_id = ? ${scope} AND enabled = 1 AND state = 0 ORDER BY id LIMIT ?`).all(...args, freshCap) as CardRow[];
+  const fresh = db
+    .prepare(
+      `SELECT c.*, f.caption AS figure_caption FROM cards c LEFT JOIN figures f ON f.id = c.figure_id
+       WHERE c.deck_id = ? ${scope} AND c.enabled = 1 AND c.state = 0 ORDER BY c.id LIMIT ?`,
+    )
+    .all(...args, freshCap) as CardRow[];
   return [...due, ...fresh].map(publicCard);
 }
 
 export function allCards(deckId: number, materialId?: number | null) {
   const rows = (
     materialId
-      ? db.prepare('SELECT * FROM cards WHERE deck_id = ? AND material_id = ? ORDER BY id').all(deckId, materialId)
-      : db.prepare('SELECT * FROM cards WHERE deck_id = ? ORDER BY id').all(deckId)
+      ? db.prepare('SELECT c.*, f.caption AS figure_caption FROM cards c LEFT JOIN figures f ON f.id = c.figure_id WHERE c.deck_id = ? AND c.material_id = ? ORDER BY c.id').all(deckId, materialId)
+      : db.prepare('SELECT c.*, f.caption AS figure_caption FROM cards c LEFT JOIN figures f ON f.id = c.figure_id WHERE c.deck_id = ? ORDER BY c.id').all(deckId)
   ) as CardRow[];
   return rows.map(publicCard);
 }
@@ -1500,7 +1517,7 @@ export async function generateWalkPageQuestions(deckId: number, materialId: numb
   let qs: GenQuestion[] = [];
   if (aiEnabled()) {
     try {
-      qs = await generatePageQuestionsAI(pg, needed, focus, stems);
+      qs = await generatePageQuestionsAI(pg, needed, focus, stems, figureHints(materialId, [pageNo]));
     } catch (e) {
       console.warn('[walk-backfill] page generation failed, falling back to offline:', e);
     }
@@ -1525,15 +1542,19 @@ export async function generateWalkPageQuestions(deckId: number, materialId: numb
     };
   }
 
-  const stored = storeGenerated(deckId, materialId, { concepts: [], cards: [], questions: freshQs });
-  recordWalkGenTry(materialId, pageNo, stored.questions ? `Made ${stored.questions} question${stored.questions === 1 ? '' : 's'}.` : 'The questions made already existed for this page.');
+  const before = maxQuestionId(materialId);
+  storeGenerated(deckId, materialId, { concepts: [], cards: [], questions: freshQs });
+  // Second-model review before the batch ships — the count below is what survived it.
+  await critiqueMaterial(materialId, before);
+  const added = (db.prepare('SELECT COUNT(*) AS n FROM questions WHERE material_id = ? AND id > ?').get(materialId, before) as { n: number }).n;
+  recordWalkGenTry(materialId, pageNo, added ? `Made ${added} question${added === 1 ? '' : 's'}.` : 'The questions made already existed for this page.');
   const refreshed = getWalkthrough(deckId, materialId);
   const newPage = refreshed?.pages.find((p) => p.page === pageNo) ?? page;
   return {
     ok: true,
-    added: stored.questions,
+    added,
     page: newPage,
-    message: stored.questions ? undefined : 'Those questions already existed, so nothing new was added.',
+    message: added ? undefined : 'Those questions already existed, so nothing new was added.',
   };
 }
 
@@ -1570,7 +1591,7 @@ export async function generateWalkAlternatives(deckId: number, materialId: numbe
   let generated: GenQuestion[] = [];
   if (aiEnabled()) {
     try {
-      generated = await generatePageQuestionsAI(pg, 3, [], stems);
+      generated = await generatePageQuestionsAI(pg, 3, [], stems, figureHints(materialId, [pageNo]));
     } catch (e) {
       console.warn('[walk-alternatives] AI unavailable:', e);
     }
@@ -1580,6 +1601,7 @@ export async function generateWalkAlternatives(deckId: number, materialId: numbe
   const insert =
     db.prepare(`INSERT INTO questions(deck_id, material_id, concept_id, type, level, payload, source_page, source_quote, attribution, attribution_confidence, evidence_offset, difficulty, status)
     VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'walk_extra')`);
+  const beforeAlt = maxQuestionId(materialId);
   db.transaction(() => {
     // Another request may have generated questions while this one awaited the model.
     if (list().length) return;
@@ -1619,6 +1641,7 @@ export async function generateWalkAlternatives(deckId: number, materialId: numbe
       if (++added >= Math.min(2, 12 - currentCount)) break;
     }
   })();
+  await critiqueMaterial(materialId, beforeAlt); // review this batch before it ships
   const fresh = list();
   return { questions: publicRows(fresh), message: fresh.length ? null : 'No distinct, source-matched alternatives could be made. Try the regular page check instead.' };
 }

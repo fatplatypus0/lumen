@@ -97,6 +97,7 @@ import { fetchYoutubeTranscript, isYouTubeUrl } from './youtube.ts';
 import { sprintPlan } from './sprint.ts';
 import { listPushSubs, runReminderSweep, sendPush, subscribePush, unsubscribePush, vapidPublicKey } from './push.ts';
 import { deckInsights } from './insights.ts';
+import { listEdges } from './edges.ts';
 import { createEmptyCard } from 'ts-fsrs';
 import type { PageText } from './types.ts';
 import { BackupError, backupStatus, restoreBackup, sendBackup, trackChanges } from './backup.ts';
@@ -1126,6 +1127,21 @@ app.get(
   }),
 );
 
+// A question's or flashcard's extracted diagram. Scoped to the deck so a stray id
+// from another deck 404s instead of leaking.
+app.get(
+  '/api/decks/:deckId/figures/:figureId/image',
+  h(async (req, res) => {
+    const deckId = Number(req.params.deckId);
+    const figureId = Number(req.params.figureId);
+    if (!Number.isInteger(deckId) || !Number.isInteger(figureId)) throw new HttpError(404, 'Figure not found.');
+    const row = db.prepare('SELECT f.file_key FROM figures f JOIN materials m ON m.id = f.material_id WHERE f.id = ? AND m.deck_id = ?').get(figureId, deckId) as { file_key: string } | undefined;
+    if (!row) throw new HttpError(404, 'Figure not found.');
+    await sendStoredFile(res, row.file_key, { name: `figure-${figureId}.png`, type: 'image/png', download: false });
+    return undefined;
+  }),
+);
+
 app.post(
   '/api/materials/:id/restore',
   upload.array('files', 1),
@@ -1408,6 +1424,10 @@ app.get(
 app.get(
   '/api/decks/:id/insights',
   h((req) => deckInsights(getDeck(idParam(req)).id)),
+);
+app.get(
+  '/api/decks/:id/edges',
+  h((req) => listEdges(getDeck(idParam(req)).id)),
 );
 
 // ------------------------------------------------------------------ walkthrough

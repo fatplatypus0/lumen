@@ -6,6 +6,8 @@
 import { createEmptyCard } from 'ts-fsrs';
 import { db } from './db.ts';
 import { bg, jobClock, STALE_MS } from './bg.ts';
+import { critiqueMaterial, maxQuestionId } from './critique.ts';
+import { blockerMessage, topicBlockers, topicConceptIds } from './edges.ts';
 import { aiEnabled } from './llm.ts';
 import { getPages } from './ingest.ts';
 import { grade, publicQuestion, reveal, type QuestionRow, type Response } from './study.ts';
@@ -349,6 +351,9 @@ export function startCourse(courseId: number) {
   const c = getCourse(courseId);
   assertReview(c);
   const ts = topicsOf(courseId);
+  // Concept-graph gate: hold the first subtopic until its cross-chapter prerequisites are mastered.
+  const held = topicBlockers(topicConceptIds(c.material_id, ts[0].page_from, ts[0].page_to));
+  if (held.length) throw new HttpError(409, blockerMessage(held));
   db.transaction(() => {
     db.prepare("UPDATE savant_courses SET status = 'active', started_at = ? WHERE id = ?").run(now(), c.id);
     db.prepare("UPDATE savant_topics SET status = 'current', phase = 'pretest', started_at = ? WHERE id = ?").run(now(), ts[0].id);
@@ -469,19 +474,23 @@ async function doPrepare(topicId: number) {
   if (!res.points.length) throw new Error('EMPTY: There isn’t enough clear, testable content in this subtopic to build a quiz.');
 
   const r = res;
+  const before = maxQuestionId(c.material_id);
   db.transaction(() => {
     db.prepare('DELETE FROM savant_points WHERE topic_id = ?').run(t.id);
     const insP = db.prepare('INSERT INTO savant_points(topic_id, idx, label, text, importance, page, card_front, card_back) VALUES (?,?,?,?,?,?,?,?)');
     const ids = r.points.map((p, i) => Number(insP.run(t.id, i, p.label, p.text, p.importance, p.page ?? null, p.front, p.back).lastInsertRowid));
     for (const q of r.questions) if (ids[q.point]) insertQuestion(c, ids[q.point], q);
-    db.prepare("UPDATE savant_topics SET lesson = ?, summary = ?, prep = 'ready', prep_error = NULL, generator = ?, model = ? WHERE id = ?").run(
-      JSON.stringify(r.lesson),
-      JSON.stringify(r.summary),
-      generator,
-      r.model,
-      t.id,
-    );
   })();
+  // Second-model review while the topic is still 'preparing': the round builder waits
+  // for prep = ready, so a dropped question never reaches the student.
+  await critiqueMaterial(c.material_id, before);
+  db.prepare("UPDATE savant_topics SET lesson = ?, summary = ?, prep = 'ready', prep_error = NULL, generator = ?, model = ? WHERE id = ?").run(
+    JSON.stringify(r.lesson),
+    JSON.stringify(r.summary),
+    generator,
+    r.model,
+    t.id,
+  );
 }
 
 /** Keep at least one unseen question per point so a re-ask is always a NEW question. */
@@ -511,7 +520,9 @@ function ensureVariants(pointId: number) {
         }
         // with AI configured, an existing question is reused rather than mixing in offline ones
         if (!qs.length && !aiEnabled()) qs = variantsOffline(chapterPages(c.id), pagesOf(t), pt.label, stems);
+        const beforeV = maxQuestionId(c.material_id);
         db.transaction(() => qs.forEach((q) => insertQuestion(c, pointId, q)))();
+        await critiqueMaterial(c.material_id, beforeV); // review before a round can pick these up
       } finally {
         db.prepare('UPDATE savant_points SET generating = 0 WHERE id = ?').run(pointId);
       }
@@ -815,18 +826,32 @@ async function addIntegrationItems(courseId: number) {
       pairs.map((p) => ({ n: p.n, a: { label: p.a.label, text: p.a.text }, b: { label: p.b.label, text: p.b.text } })),
     ),
   );
+  const beforeI = maxQuestionId(c.material_id);
+  const placed: { qid: number; pointId: number }[] = [];
   db.transaction(() => {
     // Guard against the race where the finale finished while we were generating.
     const cur = getCourse(courseId);
     if (cur.status !== 'finale' || cur.mode !== 'finale') return;
-    const seq0 = (db.prepare("SELECT COALESCE(MAX(seq),0) AS m FROM savant_items WHERE course_id = ? AND kind = 'finale'").get(courseId) as { m: number }).m;
-    const ins = db.prepare('INSERT INTO savant_items(course_id, topic_id, point_id, question_id, kind, round, seq, session) VALUES (?,NULL,?,?,?,1,?,0)');
-    qs.slice(0, 3).forEach((q, i) => {
+    qs.slice(0, 3).forEach((q) => {
       const pair = pairs.find((p) => p.n === q.pair) ?? pairs[0];
       const { pair: _pair, ...gen } = q;
-      const qid = insertQuestion(cur, pair.a.id, gen);
-      ins.run(courseId, pair.a.id, qid, 'finale', seq0 + 1 + i);
+      placed.push({ qid: insertQuestion(cur, pair.a.id, gen), pointId: pair.a.id });
     });
+  })();
+  if (!placed.length) return;
+  // Review before the finale items reference the questions; only survivors are attached.
+  await critiqueMaterial(c.material_id, beforeI);
+  const alive = new Set((db.prepare(`SELECT id FROM questions WHERE id IN (${placed.map(() => '?').join(',')})`).all(...placed.map((p) => p.qid)) as { id: number }[]).map((r) => r.id));
+  db.transaction(() => {
+    const cur = getCourse(courseId);
+    if (cur.status !== 'finale' || cur.mode !== 'finale') {
+      // The finale moved on during the review: don't leave orphaned questions behind.
+      placed.forEach((p) => db.prepare('DELETE FROM questions WHERE id = ? AND NOT EXISTS (SELECT 1 FROM savant_items i WHERE i.question_id = questions.id)').run(p.qid));
+      return;
+    }
+    const seq0 = (db.prepare("SELECT COALESCE(MAX(seq),0) AS m FROM savant_items WHERE course_id = ? AND kind = 'finale'").get(courseId) as { m: number }).m;
+    const ins = db.prepare('INSERT INTO savant_items(course_id, topic_id, point_id, question_id, kind, round, seq, session) VALUES (?,NULL,?,?,?,1,?,0)');
+    placed.filter((p) => alive.has(p.qid)).forEach(({ qid, pointId }, i) => ins.run(courseId, pointId, qid, 'finale', seq0 + 1 + i));
   })();
 }
 
@@ -1365,7 +1390,13 @@ export async function courseView(courseId: number) {
   const m = db.prepare('SELECT id, name, page_from, page_to, page_count, kind FROM materials WHERE id = ?').get(c.material_id);
   // session hygiene: the UI suggests a break once today's answer count gets high
   const answeredToday = (db.prepare("SELECT COUNT(*) AS n FROM savant_items WHERE course_id = ? AND answered_at IS NOT NULL AND date(answered_at) = date('now')").get(courseId) as { n: number }).n;
-  return { course: { ...courseSummary(c), generator: c.generator, material: m }, topics: topicsOf(c.id).map(topicView), step, answeredToday };
+  const ts = topicsOf(c.id);
+  const topics = ts.map((t) => ({
+    ...topicView(t),
+    // Locked subtopics show what's holding them (cross-chapter prereqs under the mastery gate).
+    blockers: t.status === 'locked' ? topicBlockers(topicConceptIds(c.material_id, t.page_from, t.page_to)) : [],
+  }));
+  return { course: { ...courseSummary(c), generator: c.generator, material: m }, topics, step, answeredToday };
 }
 
 // ---------------------------------------------------------------- actions
@@ -1418,6 +1449,9 @@ export async function advance(courseId: number, action: string, body: { text?: s
       need(c.status === 'active' && !cur);
       const next = topicsOf(c.id).find((t) => t.status === 'locked');
       if (next) {
+        // Concept-graph gate: hold next→current until cross-chapter prerequisites are mastered.
+        const held = topicBlockers(topicConceptIds(c.material_id, next.page_from, next.page_to));
+        need(!held.length, blockerMessage(held));
         db.prepare("UPDATE savant_topics SET status = 'current', phase = 'pretest', started_at = ? WHERE id = ?").run(now(), next.id);
         ensurePrepared(next.id);
       } else beginFinale(c);
