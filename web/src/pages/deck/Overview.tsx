@@ -4,10 +4,11 @@ import { Link } from 'react-router-dom';
 import { Check, Crosshair, Flame, X, Zap } from 'lucide-react';
 import { api, isBusy, pct, type WeakSpot } from '../../api';
 import { paths } from '../../paths';
-import { Info, Meter, Status, btn, stageTone } from '../../components/ui';
+import { Info, Meter, Status, btn, stageTone, useToast } from '../../components/ui';
 import { DatePicker } from '../../components/DatePicker';
 import { useCountUp } from '../../motion';
 import { useDeck } from './DeckLayout';
+import { examInDays, examState } from '../../exam';
 import { t, tf, tn } from '../../i18n';
 
 interface HistoryItem {
@@ -21,9 +22,13 @@ export default function Overview() {
   const { deck, reload } = useDeck();
   const s = deck.stats;
   const id = deck.id;
+  const toast = useToast();
   const masteryShown = useCountUp(Math.round(s.mastery * 100));
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [weak, setWeak] = useState<WeakSpot[]>([]);
+  // Optimistic value: follows the pick while the PATCH is in flight so the countdown
+  // updates at once; reverts (with an error toast) if the save fails.
+  const [examDraft, setExamDraft] = useState<string | null>(null);
   useEffect(() => {
     api<HistoryItem[]>(`/decks/${id}/history`)
       .then((h) => setHistory(h.slice(0, 6)))
@@ -37,7 +42,10 @@ export default function Overview() {
   const errors = deck.materials.filter((m) => m.status === 'error');
   const preparing = deck.materials.some(isBusy) && s.questions.total === 0;
   const toLearn = s.concepts.filter((c) => c.mastery < 0.85).length;
-  const daysLeft = deck.exam_date ? Math.ceil((new Date(deck.exam_date + 'T23:59:59').getTime() - Date.now()) / 86400000) : null;
+  const examIso = examDraft ?? deck.exam_date;
+  const exam = examState(examIso);
+  const daysLeft = exam.daysLeft; // null ⇔ no exam or exam already passed
+  const dayDiff = daysLeft === null ? null : examInDays(daysLeft); // calendar days until the exam (0 = today)
   const perDay = daysLeft && daysLeft > 0 ? Math.max(10, Math.ceil((s.questions.total - s.questions.seen + toLearn * 4) / daysLeft)) : null;
 
   const headline =
@@ -52,8 +60,18 @@ export default function Overview() {
           : tf('ov.toLearn', { n: toLearn, total: s.concepts.length });
 
   const setExam = async (v: string) => {
-    await api(`/decks/${id}`, { method: 'PATCH', body: { exam_date: v || null } });
-    void reload();
+    const next = v || null;
+    setExamDraft(next);
+    try {
+      await api(`/decks/${id}`, { method: 'PATCH', body: { exam_date: next } });
+      toast(next ? t('tests.examSaved') : t('tests.examCleared'));
+      await reload();
+      setExamDraft((d) => (d === next ? null : d));
+    } catch (e) {
+      // Revert the optimistic value so the picker and the message agree, and say why.
+      setExamDraft((d) => (d === next ? null : d));
+      toast((e as Error).message, 'err');
+    }
   };
 
   const concepts = useMemo(() => [...s.concepts].sort((a, b) => a.mastery - b.mastery || b.importance - a.importance), [s.concepts]);
@@ -80,11 +98,11 @@ export default function Overview() {
         </div>
       )}
       {/* the final 48 hours get their own door: weakest material, rapid-fire, nothing new */}
-      {daysLeft !== null && daysLeft >= 0 && daysLeft <= 2 && s.questions.seen > 0 && (
+      {dayDiff !== null && dayDiff <= 1 && s.questions.seen > 0 && (
         <div className="mb-8 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-mark-strong/50 bg-mark/25 px-5 py-4">
           <Zap aria-hidden className="size-5 shrink-0 text-ink" strokeWidth={2} />
           <div className="min-w-0 flex-1">
-            <div className="text-[15px] font-semibold text-ink">{daysLeft === 0 ? t('ov.examToday') : tn('ov.examIn', daysLeft)}</div>
+            <div className="text-[15px] font-semibold text-ink">{dayDiff === 0 ? t('ov.examToday') : tn('ov.examIn', dayDiff)}</div>
             <p className="mt-0.5 text-[12.5px] text-ink-2">{t('ov.examBlurb')}</p>
           </div>
           <Link to={paths.practice(id, { mode: 'cram' })} className={btn('primary', 'md')}>
@@ -154,16 +172,16 @@ export default function Overview() {
         <aside aria-label={t('aria.exam.date')} className="rounded-xl border border-line bg-surface p-5 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="eyebrow">{t('ov.examDate')}</span>
-            {deck.exam_date && (
+            {examIso && (
               <button className="inline-flex min-h-6 items-center rounded px-1 text-[12px] text-muted hover:text-ink" onClick={() => setExam('')}>
                 {t('action.clear')}
               </button>
             )}
           </div>
-          <DatePicker className="mt-2.5" value={deck.exam_date} onChange={(v) => void setExam(v)} ariaLabel={t('aria.exam.date')} />
-          {daysLeft === null ? (
+          <DatePicker className="mt-2.5" value={examIso} onChange={(v) => void setExam(v)} ariaLabel={t('aria.exam.date')} />
+          {!exam.set ? (
             <p className="mt-3 text-[12.5px] leading-relaxed text-muted">{t('ov.examHelper')}</p>
-          ) : daysLeft < 0 ? (
+          ) : daysLeft === null ? (
             <p className="mt-3 text-[12.5px] text-muted">{t('ov.examPassed')}</p>
           ) : (
             <div className="mt-4">

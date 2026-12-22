@@ -5,6 +5,7 @@ import { ArrowRight, BookOpenCheck, Check, ChevronRight, Crosshair, Layers, Penc
 import { api, type TodayDeck, type TodayPlan } from '../api';
 import { paths } from '../paths';
 import { Cover, Empty, Meter, Skeleton, Spinner, btn } from '../components/ui';
+import { examInDays } from '../exam';
 import { useTitle } from '../title';
 
 /** The planner's answer to "what should I do right now": every deck's due work,
@@ -267,7 +268,11 @@ function DeckPlan({ d }: { d: TodayDeck }) {
   );
 }
 
-const examChip = (days: number) => (days === 0 ? mt('exam.today') : days === 1 ? mt('exam.tomorrow') : tf('exam.in', { n: days }));
+/** Server `days_left` (inclusive ceil) → calendar chip: today / tomorrow / in Nd. */
+const examChip = (days: number) => {
+  const d = examInDays(days);
+  return d === 0 ? mt('exam.today') : d === 1 ? mt('exam.tomorrow') : tf('exam.in', { n: d });
+};
 
 /** Same shape as the loaded page, so nothing jumps when the data lands. */
 function TodaySkeleton() {

@@ -8,6 +8,7 @@ import { Button, Empty, Indeterminate, Loading, Select, btn, useToast, askText }
 import { QuestionView, isAnswered } from '../../components/QuestionView';
 import { useDeck, useScopeOptions } from './DeckLayout';
 import { useCountUp } from '../../motion';
+import { examInDays, examState } from '../../exam';
 import { t as lt, tn, tf } from '../../i18n';
 
 type Mode = 'all' | 'new' | 'mistakes' | 'weak' | 'cram';
@@ -179,8 +180,9 @@ export default function Practice() {
   const seen = pool ? pool.total - pool.unseen : 0;
   const filtersActive = materialId !== 0 || difficulty !== 'mixed';
   // The "Exam day" mode only surfaces when the exam is actually close (or it's already active).
-  const examDays = deck.exam_date ? Math.ceil((new Date(deck.exam_date + 'T23:59:59').getTime() - Date.now()) / 86400000) : null;
-  const examSoon = examDays !== null && examDays >= 0 && examDays <= 3;
+  const exam = examState(deck.exam_date);
+  const examDays = exam.daysLeft; // null ⇔ no exam or exam already passed
+  const examSoon = examDays !== null && examDays <= 3;
   const MODES: { value: Mode; label: string; icon: LucideIcon }[] = [
     { value: 'all', label: lt('pr.modeAdaptive'), icon: Sparkles },
     { value: 'new', label: lt('pr.modeUnseen'), icon: EyeOff },
@@ -307,7 +309,7 @@ export default function Practice() {
           <p className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-1.5 px-5 py-2 text-[12.5px] text-ink md:px-8">
             <Zap aria-hidden className="size-3.5 shrink-0" strokeWidth={2} />
             <b>{lt('practice.exam.day.mode')}</b> {lt('pr.cramTail')}
-            {examDays !== null && examDays >= 0 && <span className="text-ink-2">{examDays === 0 ? lt('pr.examToday') : tn('pr.daysToGo', examDays)}</span>}
+            {examDays !== null && <span className="text-ink-2">{examInDays(examDays) === 0 ? lt('pr.examToday') : tn('pr.daysToGo', examDays)}</span>}
           </p>
         </div>
       )}
