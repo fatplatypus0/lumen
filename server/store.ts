@@ -43,9 +43,21 @@ export function storeGenerated(deckId: number, materialId: number | null, gen: G
   const existingStems = (db.prepare(`SELECT json_extract(payload,'$.stem') AS stem FROM questions WHERE ${scope}`).all(scopeArg) as { stem: string }[]).map((r) => r.stem);
   const existingFronts = new Set((db.prepare(`SELECT front FROM cards WHERE ${scope}`).all(scopeArg) as { front: string }[]).map((r) => r.front.toLowerCase().trim()));
   const insQ = db.prepare(
-    'INSERT INTO questions(deck_id, material_id, concept_id, type, level, payload, source_page, source_quote, attribution, attribution_confidence, evidence_offset, difficulty) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+    'INSERT INTO questions(deck_id, material_id, concept_id, type, level, payload, source_page, source_quote, attribution, attribution_confidence, evidence_offset, difficulty, figure_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
   );
-  const insC = db.prepare('INSERT INTO cards(deck_id, material_id, concept_id, front, back, source_page, attribution, attribution_confidence, fsrs, due, state) VALUES (?,?,?,?,?,?,?,?,?,?,0)');
+  const insC = db.prepare(
+    'INSERT INTO cards(deck_id, material_id, concept_id, front, back, source_page, attribution, attribution_confidence, fsrs, due, state, figure_id) VALUES (?,?,?,?,?,?,?,?,?,?,0,?)',
+  );
+
+  // Stored figures for this material (loaded lazily): gen-time figureId → id + caption.
+  let figMap: Map<number, string> | null = null;
+  const figsOf = (): Map<number, string> =>
+    (figMap ??= new Map((materialId ? (db.prepare('SELECT id, caption FROM figures WHERE material_id = ?').all(materialId) as { id: number; caption: string }[]) : []).map((f) => [f.id, f.caption])));
+  const figureOf = (figureId?: number) => {
+    if (figureId == null) return null;
+    const caption = figsOf().get(figureId);
+    return caption != null ? { id: figureId, caption } : null; // unknown/stale id → no image, keep the item
+  };
 
   // Page texts for quote-verified attribution (loaded lazily, once per call).
   let matPages: PageTextRow[] | null = null;
@@ -64,6 +76,7 @@ export function storeGenerated(deckId: number, materialId: number | null, gen: G
       const fsrs = createEmptyCard(new Date());
       const cardAttr = bestTokenPage(pagesOf(), `${card.front} ${card.back}`, card.page ?? null, prepOf());
       const cardPage = cardAttr?.page ?? card.page ?? null;
+      const cardFig = figureOf(card.figureId);
       insC.run(
         deckId,
         materialId,
@@ -75,6 +88,7 @@ export function storeGenerated(deckId: number, materialId: number | null, gen: G
         cardAttr ? cardAttr.confidence : card.page != null ? 0.4 : null,
         JSON.stringify(fsrs),
         new Date().toISOString(),
+        cardFig?.id ?? null,
       );
       nc++;
     }
@@ -82,19 +96,21 @@ export function storeGenerated(deckId: number, materialId: number | null, gen: G
       if (existingStems.some((s) => s && jaccard(s, q.stem) >= 0.82)) continue;
       existingStems.push(q.stem);
       const attr = q.quote ? findQuoteAttributionPrepared(prepOf(), q.quote, q.page ?? null) : null;
+      const qFig = figureOf(q.figureId);
       insQ.run(
         deckId,
         materialId,
         concepts.ensure(q.concept),
         q.type,
         q.level,
-        JSON.stringify(payloadOf(q)),
+        JSON.stringify(payloadOf(q, qFig)),
         attr?.page ?? q.page ?? null,
         q.quote ?? null,
         attr?.method ?? (q.page != null ? 'claimed' : null),
         attr?.confidence ?? (q.page != null ? 0.4 : null),
         attr?.offset ?? null,
         (q.level - 3) * 0.6,
+        qFig?.id ?? null,
       );
       nq++;
     }
@@ -526,9 +542,9 @@ export function repairAllAttribution(): { materials: number; questions: Attribut
   return total;
 }
 
-function payloadOf(q: GenQuestion) {
+function payloadOf(q: GenQuestion, figure?: { id: number; caption: string } | null) {
   const { stem, options, answer, answers, accept, explanation, option_explanations } = q;
-  return { stem, options, answer, answers, accept, explanation, option_explanations };
+  return { stem, options, answer, answers, accept, explanation, option_explanations, ...(figure ? { figure } : {}) };
 }
 
 /**

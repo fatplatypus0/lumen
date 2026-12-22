@@ -13,7 +13,7 @@ import { FILE_DIR, getSetting, setSetting } from './db.ts';
 /** Vercel functions can't send responses above ~4.5 MB: bigger files are fetched straight from Blob. */
 const INLINE_LIMIT = 4 * 1024 * 1024;
 
-export const CLOUD_KEY = /^files\/[0-9a-f-]{36}\.(pdf|txt|md|markdown|csv|docx|pptx|bin)$/;
+export const CLOUD_KEY = /^files\/[0-9a-f-]{36}\.(pdf|txt|md|markdown|csv|docx|pptx|bin|png)$/;
 
 export function newFileKey(ext: string) {
   const e = ext.replace(/^\./, '').toLowerCase() || 'bin';

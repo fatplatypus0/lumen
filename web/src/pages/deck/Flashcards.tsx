@@ -397,7 +397,15 @@ function Review({ deckId, materialId, empty, onReviewed }: { deckId: number; mat
           <div className="flip-face absolute inset-0 flex flex-col overflow-hidden rounded-xl border border-line bg-surface p-8 shadow-md" inert={flipped} aria-hidden={flipped || undefined}>
             <span aria-hidden className={`absolute inset-x-0 top-0 h-[2.5px] ${stageBg}`} />
             <span className="eyebrow">{lt('fc.term')}</span>
-            <div className="flex flex-1 items-center justify-center text-center font-serif text-[32px] font-[430] leading-tight tracking-[-0.01em]">
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center font-serif text-[32px] font-[430] leading-tight tracking-[-0.01em]">
+              {card.figure && (
+                <img
+                  src={`/api/decks/${deckId}/figures/${card.figure.id}/image`}
+                  alt={card.figure.caption ?? ''}
+                  loading="lazy"
+                  className="max-h-40 rounded-lg border border-line bg-surface object-contain"
+                />
+              )}
               <span>
                 <Rich text={card.front} />
               </span>
@@ -534,6 +542,14 @@ function Browse({ deckId, cards, onChange }: { deckId: number; cards: Flashcard[
             ) : (
               <>
                 <div className="text-[14px] font-medium">
+                  {c.figure && (
+                    <img
+                      src={`/api/decks/${deckId}/figures/${c.figure.id}/image`}
+                      alt={c.figure.caption ?? ''}
+                      loading="lazy"
+                      className="mb-1.5 max-h-24 rounded border border-line bg-surface object-contain"
+                    />
+                  )}
                   <Rich text={c.front} />
                 </div>
                 <div className="text-[13.5px] leading-relaxed text-ink-2">

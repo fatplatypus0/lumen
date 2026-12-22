@@ -32,6 +32,8 @@ const CORE_PATH = path.join(HERE, '..', 'node_modules', 'tesseract.js-core');
 const pdfjsRequire = createRequire(path.join(PDFJS_ROOT, 'legacy', 'build', 'pdf.mjs'));
 const napi = pdfjsRequire('@napi-rs/canvas') as typeof import('@napi-rs/canvas');
 const { createCanvas, DOMMatrix, ImageData, Path2D } = napi;
+// Shared with figures.ts: every canvas must come from pdf.js's own napi copy (see header).
+export { createCanvas };
 
 // pdf.js paints with fillText('"Helvetica",…,sans-serif'). On a box with no matching
 // system fonts (CI runners, minimal containers) that silently draws nothing and OCR

@@ -65,6 +65,16 @@ CREATE TABLE IF NOT EXISTS pages (
   text TEXT NOT NULL,
   PRIMARY KEY (material_id, page_no)
 );
+CREATE TABLE IF NOT EXISTS figures (
+  id INTEGER PRIMARY KEY,
+  material_id INTEGER NOT NULL REFERENCES materials(id) ON DELETE CASCADE,
+  page_no INTEGER NOT NULL,
+  caption TEXT NOT NULL,
+  file_key TEXT NOT NULL,           -- PNG crop of the figure (FILE_DIR / Blob)
+  ocr_text TEXT,                    -- labels read off the crop; grounds AI questions
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_figures_material ON figures(material_id, page_no);
 
 CREATE TABLE IF NOT EXISTS concepts (
   id INTEGER PRIMARY KEY,
@@ -526,6 +536,15 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires_at INTEGER NOT NULL   -- mirrors the cookie's Max-Age
 );
 `);
+    },
+  },
+  {
+    id: 12,
+    name: 'figures: extracted diagram crops linked from questions and cards',
+    up: () => {
+      addColumn('questions', 'figure_id', 'INTEGER REFERENCES figures(id) ON DELETE SET NULL');
+      addColumn('cards', 'figure_id', 'INTEGER REFERENCES figures(id) ON DELETE SET NULL');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_questions_figure ON questions(figure_id)');
     },
   },
 ];

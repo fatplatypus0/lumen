@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { db, FILE_DIR } from './db.ts';
-import { readFileBytes } from './files.ts';
+import { deleteFile, readFileBytes } from './files.ts';
 import { bg, jobClock, STALE_MS } from './bg.ts';
 import { extractPdfPages } from './pdf.ts';
 import { OCR_PAGE_CHAR_THRESHOLD, ocrImageData, ocrPdfPages, pageNeedsOcr } from './ocr.ts';
@@ -8,6 +8,7 @@ import { extractDocxPages, extractOfficeImages, extractPptxPages } from './offic
 import { aiEnabled, AllProvidersFailedError, FatalLlmError } from './llm.ts';
 import { generateFromChunkAI, generateMoreAI } from './ai.ts';
 import { critiqueMaterial, maxQuestionId } from './critique.ts';
+import { extractFigures, figureHints } from './figures.ts';
 import { chunkKey, getCachedGen, putCachedGen } from './gen-cache.ts';
 import { generateOffline } from './heuristic.ts';
 import { storeGenerated } from './store.ts';
@@ -228,6 +229,13 @@ async function processMaterial(id: number) {
         // Text files always; PDFs too when upload-time counting failed (damaged file).
         if (m.kind === 'text' || m.page_count == null) db.prepare('UPDATE materials SET page_count = ? WHERE id = ?').run(texts.length, id);
       })();
+      // Captioned figures are derived from this file: re-extract on every ingest run.
+      const staleFigs = db.prepare('SELECT file_key FROM figures WHERE material_id = ?').all(id) as { file_key: string }[];
+      if (staleFigs.length) {
+        db.prepare('DELETE FROM figures WHERE material_id = ?').run(id);
+        for (const f of staleFigs) void deleteFile(f.file_key).catch(() => undefined);
+      }
+      if (m.kind === 'pdf' && m.study) await extractFigures(id, new Uint8Array(raw));
     } else {
       // Text seeded straight into the database (the demo deck) has no file on disk —
       // the pages table is the source of truth, so there is nothing to re-extract.
@@ -260,13 +268,16 @@ async function processMaterial(id: number) {
 
   if (!resuming) {
     // Retry-safe: clear anything previously generated from this material.
+    const staleFigures = db.prepare('SELECT file_key FROM figures WHERE material_id = ?').all(id) as { file_key: string }[];
     db.transaction(() => {
       db.prepare("DELETE FROM questions WHERE material_id = ? AND status != 'savant'").run(id);
       db.prepare('DELETE FROM cards WHERE material_id = ?').run(id);
       db.prepare('DELETE FROM concepts WHERE material_id = ?').run(id);
       // Fresh questions/pages mean any earlier page standing is stale.
       db.prepare('DELETE FROM walk_progress WHERE material_id = ?').run(id);
+      db.prepare('DELETE FROM figures WHERE material_id = ?').run(id);
     })();
+    for (const f of staleFigures) void deleteFile(f.file_key).catch(() => undefined);
   }
 
   let usedAI = false;
@@ -286,13 +297,17 @@ async function processMaterial(id: number) {
       if (fatal) return;
       try {
         const known = (db.prepare('SELECT name FROM concepts WHERE deck_id = ?').all(m.deck_id) as { name: string }[]).map((r) => r.name);
+        const figs = figureHints(
+          id,
+          chunk.map((p) => p.page_no),
+        );
         // Identical content generated before (retry, re-upload, sample deck)? Reuse it — no LLM call.
         const cacheKey = chunkKey(deck.title, chunk);
         let gen: Awaited<ReturnType<typeof generateFromChunkAI>> | null = getCachedGen(cacheKey);
         const fromCache = !!gen;
         for (let attempt = 0; !gen; attempt++) {
           try {
-            gen = await generateFromChunkAI(chunk, deck.title, known);
+            gen = await generateFromChunkAI(chunk, deck.title, known, figs);
           } catch (e) {
             const kinds = e instanceof AllProvidersFailedError ? e.attempts.filter((a) => !a.ok).map((a) => a.kind) : [];
             if (kinds.length && kinds.every((k) => k === 'quota')) {
@@ -408,6 +423,8 @@ export function topUpQuestions(deckId: number, materialId: number | null, focusC
           window,
           concepts.map((c) => c.name),
           stems,
+          undefined,
+          figureHints(matId),
         );
         const before = maxQuestionId(matId);
         storeGenerated(deckId, matId, { concepts: [], cards: [], questions: qs });

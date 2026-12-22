@@ -259,6 +259,8 @@ export interface Question {
   concept_id: number | null;
   material_id: number | null;
   times_seen: number;
+  /** Extracted diagram attached to this question, if any. */
+  figure?: { id: number; caption: string } | null;
 }
 
 export interface Response {
@@ -291,6 +293,8 @@ export interface Flashcard {
   back: string;
   material_id: number | null;
   source_page: number | null;
+  /** Extracted diagram on the card's front, if any. */
+  figure?: { id: number; caption: string | null } | null;
   enabled: boolean;
   due: string;
   lapses: number;
