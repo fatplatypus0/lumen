@@ -97,6 +97,7 @@ import { fetchYoutubeTranscript, isYouTubeUrl } from './youtube.ts';
 import { sprintPlan } from './sprint.ts';
 import { listPushSubs, runReminderSweep, sendPush, subscribePush, unsubscribePush, vapidPublicKey } from './push.ts';
 import { deckInsights } from './insights.ts';
+import { listEdges } from './edges.ts';
 import { createEmptyCard } from 'ts-fsrs';
 import type { PageText } from './types.ts';
 import { BackupError, backupStatus, restoreBackup, sendBackup, trackChanges } from './backup.ts';
@@ -1423,6 +1424,10 @@ app.get(
 app.get(
   '/api/decks/:id/insights',
   h((req) => deckInsights(getDeck(idParam(req)).id)),
+);
+app.get(
+  '/api/decks/:id/edges',
+  h((req) => listEdges(getDeck(idParam(req)).id)),
 );
 
 // ------------------------------------------------------------------ walkthrough

@@ -76,6 +76,19 @@ CREATE TABLE IF NOT EXISTS figures (
 );
 CREATE INDEX IF NOT EXISTS idx_figures_material ON figures(material_id, page_no);
 
+-- Cross-material prerequisite graph: A must be mastered before B unlocks.
+-- Cross-material only by design; concept delete cascades (blockers vanish with their source).
+CREATE TABLE IF NOT EXISTS concept_edges (
+  id INTEGER PRIMARY KEY,
+  from_concept INTEGER NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+  to_concept INTEGER NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'prereq',
+  source TEXT NOT NULL,                   -- lexical | ai
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(from_concept, to_concept)
+);
+CREATE INDEX IF NOT EXISTS idx_edges_to ON concept_edges(to_concept);
+
 CREATE TABLE IF NOT EXISTS concepts (
   id INTEGER PRIMARY KEY,
   deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,

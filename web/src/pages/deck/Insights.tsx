@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Flame, TrendingUp } from 'lucide-react';
-import { api } from '../../api';
+import { api, type ConceptEdge } from '../../api';
 import { paths } from '../../paths';
 import { Empty, Skeleton, btn, useToast } from '../../components/ui';
 import { useCountUp } from '../../motion';
@@ -204,6 +204,39 @@ function Projection({ projection, examInDays }: { projection: number[]; examInDa
 }
 
 // ---------------------------------------------------------------- page
+/** The cross-chapter prerequisite graph: who unlocks whom, and whether it's held. */
+function PrereqGraph({ deckId }: { deckId: number }) {
+  const [edges, setEdges] = useState<ConceptEdge[] | null>(null);
+  useEffect(() => {
+    api<ConceptEdge[]>(`/decks/${deckId}/edges`)
+      .then(setEdges)
+      .catch(() => setEdges([])); // graph is supplementary — never block Insights
+  }, [deckId]);
+  if (edges === null) return <Skeleton className="h-24" />;
+  if (!edges.length) return <p className="text-[13.5px] text-muted">{t('edges.none')}</p>;
+  return (
+    <ul className="divide-y divide-line">
+      {edges.map((e) => (
+        <li key={e.id} className="py-2.5">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+            <span className="text-[13.5px]">
+              <span className="font-medium">{e.from.name}</span>
+              <span className="mx-1.5 text-faint" aria-hidden>
+                →
+              </span>
+              <span className="font-medium">{e.to.name}</span>
+            </span>
+            <span className="text-[12px] text-muted">{e.from.material && e.to.material && e.from.material !== e.to.material ? `${e.from.material} → ${e.to.material}` : ''}</span>
+          </div>
+          <div className="mt-0.5 text-[11.5px] text-faint">
+            {tf('edges.prereqMastery', { pct: Math.round(e.from.mastery * 100) })} · {e.source === 'ai' ? t('edges.ai') : t('edges.lexical')}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default function Insights() {
   const { deck } = useDeck();
   const toast = useToast();
@@ -312,6 +345,14 @@ export default function Insights() {
           </div>
         </section>
       )}
+
+      <section className="mt-10">
+        <div className="eyebrow">{t('edges.title')}</div>
+        <div className="mt-1.5 text-[13px] text-muted">{t('edges.blurb')}</div>
+        <div className="mt-3">
+          <PrereqGraph deckId={deck.id} />
+        </div>
+      </section>
     </div>
   );
 }

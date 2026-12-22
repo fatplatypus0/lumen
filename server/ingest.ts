@@ -9,6 +9,7 @@ import { aiEnabled, AllProvidersFailedError, FatalLlmError } from './llm.ts';
 import { generateFromChunkAI, generateMoreAI } from './ai.ts';
 import { critiqueMaterial, maxQuestionId } from './critique.ts';
 import { extractFigures, figureHints } from './figures.ts';
+import { runEdgePass } from './edges.ts';
 import { chunkKey, getCachedGen, putCachedGen } from './gen-cache.ts';
 import { generateOffline } from './heuristic.ts';
 import { storeGenerated } from './store.ts';
@@ -375,6 +376,10 @@ async function processMaterial(id: number) {
       error: usedAI ? null : 'Few questions could be generated offline from this text. Add an AI key in Settings for better results.',
     });
   } else setStatus(id, 'ready', { progress: 1 });
+
+  // Cross-material prerequisite graph + synthesis questions on new edges (never fatal;
+  // runs for offline ingests too — the lexical builder needs no model).
+  void bg(runEdgePass(m.deck_id));
 }
 
 // ---------- "never run dry": top up questions when a scope runs low ----------

@@ -7,6 +7,7 @@ import { createEmptyCard } from 'ts-fsrs';
 import { db } from './db.ts';
 import { bg, jobClock, STALE_MS } from './bg.ts';
 import { critiqueMaterial, maxQuestionId } from './critique.ts';
+import { blockerMessage, topicBlockers, topicConceptIds } from './edges.ts';
 import { aiEnabled } from './llm.ts';
 import { getPages } from './ingest.ts';
 import { grade, publicQuestion, reveal, type QuestionRow, type Response } from './study.ts';
@@ -350,6 +351,9 @@ export function startCourse(courseId: number) {
   const c = getCourse(courseId);
   assertReview(c);
   const ts = topicsOf(courseId);
+  // Concept-graph gate: hold the first subtopic until its cross-chapter prerequisites are mastered.
+  const held = topicBlockers(topicConceptIds(c.material_id, ts[0].page_from, ts[0].page_to));
+  if (held.length) throw new HttpError(409, blockerMessage(held));
   db.transaction(() => {
     db.prepare("UPDATE savant_courses SET status = 'active', started_at = ? WHERE id = ?").run(now(), c.id);
     db.prepare("UPDATE savant_topics SET status = 'current', phase = 'pretest', started_at = ? WHERE id = ?").run(now(), ts[0].id);
@@ -1386,7 +1390,13 @@ export async function courseView(courseId: number) {
   const m = db.prepare('SELECT id, name, page_from, page_to, page_count, kind FROM materials WHERE id = ?').get(c.material_id);
   // session hygiene: the UI suggests a break once today's answer count gets high
   const answeredToday = (db.prepare("SELECT COUNT(*) AS n FROM savant_items WHERE course_id = ? AND answered_at IS NOT NULL AND date(answered_at) = date('now')").get(courseId) as { n: number }).n;
-  return { course: { ...courseSummary(c), generator: c.generator, material: m }, topics: topicsOf(c.id).map(topicView), step, answeredToday };
+  const ts = topicsOf(c.id);
+  const topics = ts.map((t) => ({
+    ...topicView(t),
+    // Locked subtopics show what's holding them (cross-chapter prereqs under the mastery gate).
+    blockers: t.status === 'locked' ? topicBlockers(topicConceptIds(c.material_id, t.page_from, t.page_to)) : [],
+  }));
+  return { course: { ...courseSummary(c), generator: c.generator, material: m }, topics, step, answeredToday };
 }
 
 // ---------------------------------------------------------------- actions
@@ -1439,6 +1449,9 @@ export async function advance(courseId: number, action: string, body: { text?: s
       need(c.status === 'active' && !cur);
       const next = topicsOf(c.id).find((t) => t.status === 'locked');
       if (next) {
+        // Concept-graph gate: hold next→current until cross-chapter prerequisites are mastered.
+        const held = topicBlockers(topicConceptIds(c.material_id, next.page_from, next.page_to));
+        need(!held.length, blockerMessage(held));
         db.prepare("UPDATE savant_topics SET status = 'current', phase = 'pretest', started_at = ? WHERE id = ?").run(now(), next.id);
         ensurePrepared(next.id);
       } else beginFinale(c);
