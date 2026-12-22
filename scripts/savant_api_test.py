@@ -147,6 +147,11 @@ v, r1q = play_round(cid, wrong_first=2)
 check(v["step"]["kind"] == "round-review" and len(v["step"]["missed"]) == 2, "round review lists the 2 misses")
 check(v["topics"][1]["status"] == "locked", "next subtopic still LOCKED after misses")
 v = api(f"/savant/{cid}/advance", {"action": "next-round"})
+# A confidently-missed point opens round 2 with its re-teach card before the re-ask (by design:
+# hypercorrection). Consume any re-teach openers, then the round itself must be the 2 missed points.
+while v["step"]["kind"] == "reteach":
+    print(f"     reteach opens round 2 for '{v['step']['label']}' (misses={v['step']['misses']})")
+    v = api(f"/savant/{cid}/advance", {"action": "reteach-done", "pointId": v["step"]["pointId"]})
 check(v["step"]["kind"] == "question" and v["step"]["round"] == 2 and v["step"]["total"] == 2, "round 2 asks only the 2 missed points")
 r2_first = v["step"]["item"]["question"]["id"]
 check(r2_first not in r1q, "round 2 uses a NEW question (not a repeat)")

@@ -360,6 +360,17 @@ describe('security headers and request logging', () => {
       apiErrorHandler(new HttpError(400, 'bad input'), { method: 'POST', originalUrl: '/api/things', headers: {} } as never, res as never, (() => undefined) as never);
       expect(res.statusCode).toBe(400);
       expect(errSpy, '4xx is client noise — no stack in the log').not.toHaveBeenCalled();
+
+      // Upload refusals are client input problems: MulterError carries a code, no status.
+      const multerBig = Object.assign(new Error('File too large'), { name: 'MulterError', code: 'LIMIT_FILE_SIZE' });
+      errSpy.mockClear();
+      apiErrorHandler(multerBig, { method: 'POST', originalUrl: '/api/things', headers: {} } as never, res as never, (() => undefined) as never);
+      expect(res.statusCode).toBe(413);
+      expect(errSpy, '4xx-class upload refusals stay out of the 5xx log').not.toHaveBeenCalled();
+
+      const multerField = Object.assign(new Error('Unexpected file field'), { name: 'MulterError', code: 'LIMIT_UNEXPECTED_FILE' });
+      apiErrorHandler(multerField, { method: 'POST', originalUrl: '/api/things', headers: {} } as never, res as never, (() => undefined) as never);
+      expect(res.statusCode).toBe(400);
     } finally {
       errSpy.mockRestore();
     }
@@ -499,6 +510,34 @@ describe('input validation (4xx, never 5xx, strict ids)', () => {
     expect(r.status).toBe(400);
     const body = (await r.json()) as { error?: string };
     expect(body.error).toContain('No file was included');
+  });
+
+  it('rejects a truncated multipart body with 400, not a 500', async () => {
+    // A form that never reaches its closing boundary is broken client input: busboy reports
+    // "Unexpected end of form" as a plain Error, which used to fall through as a server 500.
+    const r = await post('/api/decks/1/materials', {
+      headers: { 'content-type': 'multipart/form-data; boundary=xx', cookie },
+      body: '--xx\r\nContent-Disposition: form-data; name="files"; filename="a.pdf"\r\n\r\npartial content with no closing boundary',
+    });
+    expect(r.status).toBe(400);
+    const body = (await r.json()) as { error?: string };
+    expect(body.error).toBe('The upload was incomplete or malformed.');
+
+    // …and the message reaches Spanish clients in Spanish.
+    const es = await post('/api/decks/1/materials', {
+      headers: { 'content-type': 'multipart/form-data; boundary=xx', cookie, 'x-lumen-lang': 'es' },
+      body: '--xx\r\nContent-Disposition: form-data; name="files"; filename="a.pdf"\r\n\r\npartial',
+    });
+    expect(es.status).toBe(400);
+    expect(((await es.json()) as { error?: string }).error).toBe('La carga estaba incompleta o no era válida.');
+  });
+
+  it('rejects a multipart body with no boundary with 400', async () => {
+    const r = await post('/api/decks/1/materials', {
+      headers: { 'content-type': 'multipart/form-data', cookie },
+      body: 'not actually multipart',
+    });
+    expect(r.status).toBe(400);
   });
 
   it('rejects non-numeric route ids with 400 (no parseInt coercion)', async () => {
