@@ -1714,13 +1714,20 @@ app.post(
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
 /** Last-resort error handler — exported so tests can drive it directly. */
 export function apiErrorHandler(err: unknown, req: Request, res: Response, _next: NextFunction) {
-  const status = err instanceof HttpError ? err.status : ((err as { status?: number })?.status ?? 500);
   const message = err instanceof Error ? err.message : 'Server error';
+  // Broken multipart input is the client's mistake, never a server fault. Busboy reports a
+  // truncated or malformed form as a plain Error (no status), and multer reports refusals as
+  // MulterError with a code — both used to fall through to the 500 below.
+  const brokenForm = message === 'Unexpected end of form' || message === 'Unexpected end of file' || message === 'Malformed part header' || message === 'Multipart: Boundary not found';
+  const isMulter = (err as { name?: unknown } | null)?.name === 'MulterError';
+  const limitFile = isMulter && (err as { code?: unknown }).code === 'LIMIT_FILE_SIZE';
+  const status = err instanceof HttpError ? err.status : ((err as { status?: number })?.status ?? (brokenForm || isMulter ? (limitFile ? 413 : 400) : 500));
+  const text = brokenForm ? 'The upload was incomplete or malformed.' : status === 413 && !isMulter ? 'File too large (max 200 MB).' : message;
   // A bare stack with no idea which request caused it is unactionable in production logs:
   // method + URL first, then the error itself. 4xx is client noise — only ≥500 gets the stack.
   if (status >= 500) console.error(`[error] ${req.method} ${req.originalUrl} → ${status}`, err);
   // The one place every thrown message is serialized: translate what we know, pass the rest through.
-  res.status(status).json({ error: status === 413 ? pick(req, 'File too large (max 200 MB).') : pick(req, message) });
+  res.status(status).json({ error: pick(req, text) });
 }
 app.use(apiErrorHandler);
 
