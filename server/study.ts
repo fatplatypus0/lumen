@@ -6,8 +6,8 @@ import { generateOffline } from './heuristic.ts';
 import { topUpQuestions } from './ingest.ts';
 import { findQuoteAttributionPrepared, jaccard, preparePages, repairMaterialAttribution, storeGenerated, type PageTextRow, type PreparedPages, type QuoteAttribution } from './store.ts';
 import { HttpError } from './pdf.ts';
-import { gradeLocal, masteryLabel, masteryOf, minutesSince, scoreCandidate, sigmoid, type Response } from './grading.ts';
-import { calibration, conceptRetention, deckReadiness, effectiveMastery, nextStability, parseUtc, shouldRetire } from './memory.ts';
+import { gradeLocal, gradeRecall, masteryLabel, masteryOf, minutesSince, scoreCandidate, sigmoid, type Response } from './grading.ts';
+import { calibration, conceptRetention, deckReadiness, effectiveMastery, forgetHorizonDays, nextStability, parseUtc, shouldRetire } from './memory.ts';
 import type { GenQuestion, QuestionPayload, QType } from './types.ts';
 
 export { masteryLabel, masteryOf, type Response };
@@ -92,7 +92,7 @@ export function nextQuestion(deckId: number, o: DrillOptions) {
   if (o.mode === 'cram') {
     // Exam day: no new material, and only instantly-gradable types for rapid-fire review.
     where.push('q.times_seen > 0');
-    where.push("q.type <> 'short'");
+    where.push("q.type NOT IN ('short','recall')");
   }
   // Weakness-targeted practice: restrict the pool to the concepts most worth drilling.
   let targets: ReturnType<typeof weakSpots> = [];
@@ -177,6 +177,7 @@ function rankWeak(rows: WeakRow[], limit: number, nowMs: number) {
         accuracy: c.correct / c.attempts,
         mastery,
         retention: conceptRetention(c.last_correct, c.stability, nowMs),
+        forgetInDays: forgetHorizonDays(c.last_correct, c.stability, nowMs),
         mistakes: c.mistakes,
         questions: c.questions,
         score: c.importance * (1 - mastery),
@@ -226,6 +227,22 @@ export function weakSpotsByDeck(deckIds: number[], limit = 5, nowMs = Date.now()
 
 // ---------------------------------------------------------------- grading
 export async function grade(type: QType, p: QuestionPayload, r: Response): Promise<{ correct: boolean; score: number; feedback?: string }> {
+  // Free recall grades locally against the reference paragraph; a model, when configured,
+  // gets one chance to rescue an answer that conveys the idea in different words.
+  if (type === 'recall') {
+    const resp = typeof r.answer === 'string' ? r.answer : '';
+    const ref = String(p.answer ?? '');
+    const local = gradeRecall(resp, ref);
+    if (local.correct || !aiEnabled() || resp.trim().length < 2) return local;
+    try {
+      const g = await gradeShortAI(p.stem, ref, [], resp);
+      if (g.correct) return { correct: true, score: Math.max(local.score, 0.6), feedback: g.feedback };
+      return { ...local, feedback: g.feedback };
+    } catch (e) {
+      console.warn('[grade] AI recall grading failed', e instanceof Error ? e.message : e);
+      return local;
+    }
+  }
   const local = gradeLocal(type, p, r);
   if (local) return local;
   // A short answer that didn't match locally: let the AI judge it when possible.
@@ -486,7 +503,7 @@ export function undoReview(cardId: number) {
 // ---------------------------------------------------------------- practice tests
 export function createTest(deckId: number, cfg: { count: number; types: QType[]; timeLimitMin: number | null; materialId?: number | null; difficulty?: string }) {
   const count = Math.min(100, Math.max(1, Math.round(cfg.count || 10)));
-  const types = cfg.types?.length ? cfg.types : (['mc', 'tf', 'multi', 'short'] as QType[]);
+  const types = cfg.types?.length ? cfg.types : (['mc', 'tf', 'multi', 'short', 'recall'] as QType[]);
   const args: unknown[] = [deckId, ...types];
   let sql = `SELECT id, concept_id, times_seen, level FROM questions WHERE deck_id = ? AND status = 'active' AND type IN (${types.map(() => '?').join(',')})`;
   if (cfg.materialId) {
@@ -780,6 +797,7 @@ export function deckStats(deckId: number) {
       mastery: effectiveMastery(c, nowMs), // accuracy × predicted retention right now
       rawMastery: m,
       retention,
+      forgetInDays: forgetHorizonDays(c.last_correct, c.stability, nowMs),
       label: masteryLabel(m, c.attempts),
     };
   });

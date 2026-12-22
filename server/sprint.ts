@@ -9,6 +9,8 @@
  *  - Exam day itself gets no new cards — the "review, don't cram" intent deckToday
  *    states (its `daysLeft === 0` branch can never fire under ceil semantics, so the
  *    plan enforces it directly).
+ *  - Every third day before the exam is a mock-exam day (`mock`): spaced retrieval of
+ *    the whole deck beats massed review in the final week (Roediger & Karpicke 2006).
  *
  * A null plan means "no usable exam date" (missing or already past).
  */
@@ -41,13 +43,15 @@ export interface SprintDay {
   reviews: number;
   practice: number;
   exam: boolean;
+  /** Mock-exam day: every third day before the exam (spaced testing beats massed review). */
+  mock: boolean;
 }
 
 export interface SprintPlan {
   examDate: string;
   daysLeft: number;
   days: SprintDay[];
-  totals: { newCards: number; reviews: number; practice: number };
+  totals: { newCards: number; reviews: number; practice: number; mocks: number };
 }
 
 const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -86,11 +90,19 @@ export function sprintPlan(input: SprintInput): SprintPlan | null {
       newCards = input.goals?.newPerDay != null ? Math.min(remaining, input.goals.newPerDay) : Math.min(remaining, Math.max(5, Math.ceil(remaining / Math.max(1, daysLeft - 1))), 40);
       remaining -= newCards;
     }
-    days.push({ date, daysLeft, newCards, reviews, practice: practiceFor(daysLeft, input.practiceTotal, input.goals?.practicePerDay), exam: isExam });
+    // Mock-exam days: every third day measured back from the exam (daysLeft 3, 6, 9…),
+    // never on exam day itself, and only when the deck has questions to draw from.
+    const mock = !isExam && daysLeft > 0 && daysLeft % 3 === 0 && input.practiceTotal > 0;
+    days.push({ date, daysLeft, newCards, reviews, practice: practiceFor(daysLeft, input.practiceTotal, input.goals?.practicePerDay), exam: isExam, mock });
     if (days.length > 400) break; // safety valve: never walk more than a year
   }
   if (!days.length) return null;
 
-  const totals = days.reduce((acc, d) => ({ newCards: acc.newCards + d.newCards, reviews: acc.reviews + d.reviews, practice: acc.practice + d.practice }), { newCards: 0, reviews: 0, practice: 0 });
+  const totals = days.reduce((acc, d) => ({ newCards: acc.newCards + d.newCards, reviews: acc.reviews + d.reviews, practice: acc.practice + d.practice, mocks: acc.mocks + (d.mock ? 1 : 0) }), {
+    newCards: 0,
+    reviews: 0,
+    practice: 0,
+    mocks: 0,
+  });
   return { examDate: examDay, daysLeft: days[0].daysLeft, days, totals };
 }

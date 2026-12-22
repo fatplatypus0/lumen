@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RELEARN_GAPS, calibration, conceptRetention, deckReadiness, effectiveMastery, nextStability, relearnGapDays, retrievability, shouldRetire } from '../memory.ts';
+import { DEFAULT_RELEARN_GAPS, calibration, conceptRetention, deckReadiness, effectiveMastery, forgetHorizonDays, nextStability, relearnGapDays, retrievability, shouldRetire } from '../memory.ts';
 
 const DAY = 86_400_000;
 
@@ -115,6 +115,35 @@ describe('relearnGapDays', () => {
   });
 });
 
+describe('forgetHorizonDays', () => {
+  const NOW = Date.parse('2026-06-15T12:00:00Z');
+  it('is null without a successful retrieval (no curve to walk)', () => {
+    expect(forgetHorizonDays(null, 5, NOW)).toBeNull();
+    expect(forgetHorizonDays('2026-06-10T12:00:00Z', 0, NOW)).toBeNull();
+  });
+
+  it('is 0 once recall has already fallen to the target', () => {
+    // stability 1d: the target (R=0.7) is reached at 9·1·(1/0.7−1) ≈ 3.86 days —
+    // seven days since the last correct answer is well past it.
+    expect(forgetHorizonDays('2026-06-08T12:00:00Z', 1, NOW)).toBe(0);
+  });
+
+  it('counts down from the stability-solved horizon', () => {
+    // stability 10d: horizon = 9·10·(1/0.7−1) ≈ 38.57 days from the last correct answer.
+    const h = forgetHorizonDays('2026-06-15T12:00:00Z', 10, NOW)!;
+    expect(h).toBeCloseTo(38.57, 1);
+    // one day later the horizon shrinks by exactly one day
+    const h2 = forgetHorizonDays('2026-06-15T12:00:00Z', 10, NOW + 86400000)!;
+    expect(h2).toBeCloseTo(h - 1, 5);
+  });
+
+  it('grows with stability (stronger memories fade later)', () => {
+    const weak = forgetHorizonDays('2026-06-15T12:00:00Z', 2, NOW)!;
+    const strong = forgetHorizonDays('2026-06-15T12:00:00Z', 20, NOW)!;
+    expect(strong).toBeGreaterThan(weak);
+  });
+});
+
 describe('calibration', () => {
   it('splits accuracy by confidence and reports the gap', () => {
     const answers = [
@@ -129,6 +158,9 @@ describe('calibration', () => {
     expect(c.unsure).toEqual({ n: 6, accuracy: 0.5 });
     expect(c.gap).toBeCloseTo(0.3);
     expect(c.confidentMissRate).toBeCloseTo(0.4);
+    // Brier under the midpoint mapping (sure→0.75, unsure→0.25):
+    // 8 sure-right (0.0625) + 2 sure-wrong (0.5625) + 3 unsure-right (0.5625) + 3 unsure-wrong (0.0625)
+    expect(c.brier).toBeCloseTo((8 * 0.0625 + 2 * 0.5625 + 3 * 0.5625 + 3 * 0.0625) / 16, 4);
   });
 
   it('handles empty input', () => {
@@ -136,6 +168,7 @@ describe('calibration', () => {
     expect(c.gap).toBeNull();
     expect(c.sure.accuracy).toBeNull();
     expect(c.confidentMissRate).toBeNull();
+    expect(c.brier).toBeNull();
   });
 });
 

@@ -239,7 +239,7 @@ export function generateOffline(pages: PageText[]): GenResult {
     const others = defs.filter((x) => x !== d);
     // Multiple choice needs three other definitions; never randomly pick a kind
     // we cannot actually generate for a short page.
-    const kinds = others.length >= 3 ? shuffle(['mcDef', 'mcTerm', 'short', 'tf']).slice(0, 3) : shuffle(['short', 'tf']).slice(0, 1);
+    const kinds = others.length >= 3 ? shuffle(['mcDef', 'mcTerm', 'short', 'tf', 'recall']).slice(0, 3) : shuffle(['short', 'tf', 'recall']).slice(0, 1);
     for (const kind of kinds) {
       if ((kind === 'mcDef' || kind === 'mcTerm') && others.length < 3) continue;
       if (kind === 'mcDef') {
@@ -280,6 +280,17 @@ export function generateOffline(pages: PageText[]): GenResult {
           stem: `What term is described here: “${cap(d.def)}”?`,
           answer: d.term,
           accept: [d.term.replace(/s$/i, ''), `${d.term}s`],
+          explanation: `${d.term} ${d.verb} ${d.def}.`,
+          page: d.page,
+          quote: d.quote,
+        });
+      } else if (kind === 'recall') {
+        questions.push({
+          type: 'recall',
+          level: 3,
+          concept: d.term,
+          stem: `Explain what “${d.term}” means and why it matters, in your own words.`,
+          answer: cap(d.def),
           explanation: `${d.term} ${d.verb} ${d.def}.`,
           page: d.page,
           quote: d.quote,

@@ -48,6 +48,47 @@ export function levenshtein(a: string, b: string) {
   return dp[b.length];
 }
 
+/** Function words dropped before recall scoring — content words carry the meaning. */
+const RECALL_STOP = new Set(
+  `a about above after again against all am an and any are aren't as at be because been before being below between both but by
+   can cannot could couldn't did didn't do does doesn't doing don't down during each few for from further had hadn't has hasn't
+   have haven't having he her here hers herself him himself his how i if in into is isn't it its itself just me more most
+   my myself no nor not of off on once only or other ought our ours ourselves out over own same she should shouldn't so some
+   such than that the their theirs them themselves then there these they this those through to too under until up very was
+   wasn't we were weren't what when where which while who whom why with won't would wouldn't you your yours yourself yourselves
+   also may might must shall will upon per via within without`
+    .split(/\s+/)
+    .filter(Boolean),
+);
+
+/** Content words of a string: normalised, stopwords removed, length > 1. */
+export function contentWords(s: string): string[] {
+  return normalize(s)
+    .split(' ')
+    .filter((w) => w.length > 1 && !RECALL_STOP.has(w));
+}
+
+/**
+ * Free-recall grading: what fraction of the reference's content words the response
+ * conveys. A correct recall needs ≥ 60% coverage — enough to prove the idea came back,
+ * loose enough for different wording. Bag-of-words by design (works offline); the AI
+ * grader in study.ts can rescue a good-but-different answer when a model is configured.
+ */
+export function gradeRecall(response: string, reference: string): { correct: boolean; score: number } {
+  const ref = contentWords(reference);
+  if (ref.length < 2) {
+    // Degenerate reference (too little content to score against) — fall back to the
+    // forgiving exact-match path used for short answers.
+    const ok = shortMatches(response, [reference]);
+    return { correct: ok, score: ok ? 1 : 0 };
+  }
+  const resp = new Set(contentWords(response));
+  if (!resp.size) return { correct: false, score: 0 };
+  const covered = ref.filter((w) => resp.has(w)).length;
+  const score = Math.round((covered / ref.length) * 100) / 100;
+  return { correct: score >= 0.6, score };
+}
+
 /** Forgiving short-answer match: exact after normalising, small typos, or most keywords present. */
 export function shortMatches(response: string, answers: string[]) {
   const r = normalize(response);
@@ -95,6 +136,10 @@ export function gradeLocal(type: QType, p: QuestionPayload, r: Response): { corr
       const ref = String(p.answer ?? '');
       if (shortMatches(resp, [ref, ...(p.accept ?? [])])) return { correct: true, score: 1 };
       return null;
+    }
+    case 'recall': {
+      const resp = typeof r.answer === 'string' ? r.answer : '';
+      return gradeRecall(resp, String(p.answer ?? ''));
     }
   }
 }

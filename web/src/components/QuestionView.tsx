@@ -7,7 +7,6 @@ import { paths } from '../paths';
 import { Status } from './ui';
 import { t, tf } from '../i18n';
 
-const TYPE = { mc: 'Multiple choice', tf: 'True or false', multi: 'Select all that apply', short: 'Short answer' } as const;
 const LETTERS = 'ABCDEFGH';
 
 export function isAnswered(q: Question, r: Response | null): boolean {
@@ -105,7 +104,7 @@ export function QuestionView({
       {number !== undefined && (
         <div className="flex items-center gap-2 text-[12px] text-muted">
           <span className="num font-mono font-medium text-ink">{String(number).padStart(2, '0')}</span>
-          <span>{TYPE[q.type]}</span>
+          <span>{t('q.type.' + q.type)}</span>
           {q.concept && (
             <>
               <span className="text-faint">·</span>
@@ -133,25 +132,25 @@ export function QuestionView({
         </p>
       )}
 
-      {q.type === 'short' ? (
+      {q.type === 'short' || q.type === 'recall' ? (
         <div className="mt-5">
           <textarea
-            className={`input min-h-28 font-serif text-[17px] ${reveal ? (reveal.correct ? '!border-good/50 !bg-good-bg' : '!border-bad/40 !bg-bad-bg') : ''}`}
+            className={`input font-serif text-[17px] ${q.type === 'recall' ? 'min-h-40' : 'min-h-28'} ${reveal ? (reveal.correct ? '!border-good/50 !bg-good-bg' : '!border-bad/40 !bg-bad-bg') : ''}`}
             aria-label={t('aria.your.answer')}
-            placeholder={t('ph.type.your.answer')}
+            placeholder={q.type === 'recall' ? t('ph.recall.write') : t('ph.type.your.answer')}
             disabled={locked}
             value={typeof response?.answer === 'string' ? response.answer : ''}
             onChange={(e) => onChange({ answer: e.target.value })}
             data-autofocus
           />
-          {!locked && <div className="mt-1.5 text-[12px] text-faint">{t('q.enterHint')}</div>}
+          {!locked && <div className="mt-1.5 text-[12px] text-faint">{q.type === 'recall' ? t('q.recallHint') : t('q.enterHint')}</div>}
           {reveal && (
             <div className="mt-3 text-[14px]">
-              <span className="text-muted">{t('q.expected')} </span>
+              <span className="text-muted">{q.type === 'recall' ? t('q.modelAnswer') : t('q.expected')} </span>
               <span className="font-medium text-ink">
                 <Rich text={String(reveal.answer)} />
               </span>
-              {reveal.accept && reveal.accept.length > 1 && (
+              {q.type === 'short' && reveal.accept && reveal.accept.length > 1 && (
                 <span className="text-muted">
                   {' '}
                   {t('q.alsoAccepted')}{' '}

@@ -21,6 +21,7 @@ const TYPES: { value: QType; label: string }[] = [
   { value: 'tf', label: lt('tests.typeTf') },
   { value: 'multi', label: lt('tests.typeMulti') },
   { value: 'short', label: lt('tests.typeShort') },
+  { value: 'recall', label: lt('tests.typeRecall') },
 ];
 
 const when = (s: string) => new Date(s.includes('T') ? s : s.replace(' ', 'T') + 'Z');
@@ -32,13 +33,14 @@ interface SprintDay {
   reviews: number;
   practice: number;
   exam: boolean;
+  mock: boolean;
 }
 
 interface SprintRes {
   exam_date: string | null;
   exam_past: boolean;
   days_left: number | null;
-  plan: { examDate: string; daysLeft: number; days: SprintDay[]; totals: { newCards: number; reviews: number; practice: number } } | null;
+  plan: { examDate: string; daysLeft: number; days: SprintDay[]; totals: { newCards: number; reviews: number; practice: number; mocks: number } } | null;
 }
 
 /** Exam-Sprint: set the date, get the day-by-day plan (see server/sprint.ts). */
@@ -116,6 +118,11 @@ function SprintPanel() {
                         bg-mark-strong is bright gold in every theme, so it always needs dark text. */}
                     {d.date === todayStr && <span className="ml-2 rounded bg-mark px-1.5 py-0.5 text-[10.5px] text-ink">{lt('nav.today')}</span>}
                     {d.exam && <span className="ml-2 rounded bg-mark-strong px-1.5 py-0.5 text-[10.5px] text-[#161514]">{lt('pr.modeExam')}</span>}
+                    {d.mock && !d.exam && (
+                      <span title={lt('tests.mockHint')} className="ml-2 rounded border border-mark/60 bg-paper px-1.5 py-0.5 text-[10.5px] text-ink-2">
+                        {lt('tests.mockChip')}
+                      </span>
+                    )}
                   </td>
                   <td className="num py-2 pr-4 text-right">{d.newCards || '—'}</td>
                   <td className="num py-2 pr-4 text-right">{d.reviews || '—'}</td>
@@ -146,7 +153,7 @@ export default function Tests() {
   const scope = useScopeOptions();
   const available = deck.stats.questions.total;
   const [count, setCount] = useState(Math.min(15, Math.max(1, available)));
-  const [types, setTypes] = useState<QType[]>(['mc', 'tf', 'multi', 'short']);
+  const [types, setTypes] = useState<QType[]>(['mc', 'tf', 'multi', 'short', 'recall']);
   const [time, setTime] = useState(0);
   const [materialId, setMaterialId] = useState(0);
   const [difficulty, setDifficulty] = useState('mixed');
@@ -183,7 +190,7 @@ export default function Tests() {
           onClick={() => {
             // Cumulative final: everything, every type, every source, timed — chapters you studied weeks ago included.
             setCount(Math.max(1, Math.min(60, available)));
-            setTypes(['mc', 'tf', 'multi', 'short']);
+            setTypes(['mc', 'tf', 'multi', 'short', 'recall']);
             setMaterialId(0);
             setDifficulty('mixed');
             setTime(available >= 40 ? 60 : available >= 20 ? 30 : 20);

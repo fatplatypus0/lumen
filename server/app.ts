@@ -1606,7 +1606,7 @@ app.post(
     const b = req.body ?? {};
     return createTest(d.id, {
       count: int(b.count) || 10,
-      types: Array.isArray(b.types) ? b.types.filter((t: string) => ['mc', 'tf', 'multi', 'short'].includes(t)) : [],
+      types: Array.isArray(b.types) ? b.types.filter((t: string) => ['mc', 'tf', 'multi', 'short', 'recall'].includes(t)) : [],
       timeLimitMin: int(b.timeLimitMin) || null,
       materialId: b.materialId ? int(b.materialId) : null,
       difficulty: b.difficulty,

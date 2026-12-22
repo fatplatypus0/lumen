@@ -119,7 +119,7 @@ export async function upload<T = unknown>(path: string, formIn: FormData, onProg
   });
 }
 
-export type QType = 'mc' | 'tf' | 'multi' | 'short';
+export type QType = 'mc' | 'tf' | 'multi' | 'short' | 'recall';
 
 export interface DeckSummary {
   id: number;
@@ -171,6 +171,8 @@ export interface WeakSpot {
   mistakes: number;
   questions: number;
   score: number;
+  /** Days until predicted recall falls to ~70%; 0 = already there, null = never retrieved. */
+  forgetInDays: number | null;
 }
 
 export interface TodayPlan {
@@ -210,6 +212,7 @@ export interface Concept {
   mastery: number; // accuracy × predicted retention right now
   rawMastery: number; // accuracy only (how well it went when last practiced)
   retention: number; // 0..1 predicted recall right now (forgetting curve)
+  forgetInDays: number | null; // days until recall fades to ~70%; 0 = fading now, null = never retrieved
   label: string;
 }
 
@@ -218,6 +221,7 @@ export interface CalibrationStats {
   unsure: { n: number; accuracy: number | null };
   gap: number | null;
   confidentMissRate: number | null;
+  brier: number | null; // proper-score summary of the ratings; lower is better
   n: number;
 }
 export interface DeckStats {

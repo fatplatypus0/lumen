@@ -49,6 +49,16 @@ export function conceptRetention(lastCorrectIso: string | null, stability: numbe
   return retrievability(daysBetween(parseUtc(lastCorrectIso), nowMs), stability);
 }
 
+/** Days until predicted recall falls to `target` (default 0.7 — the "will need a review
+ * to stay reliable" line). Returns null when the concept was never successfully
+ * retrieved (no curve to walk) and 0 when it is already at or below the target. */
+export function forgetHorizonDays(lastCorrectIso: string | null, stability: number, nowMs: number, target = 0.7): number | null {
+  if (!lastCorrectIso || stability <= 0) return null;
+  const elapsed = daysBetween(parseUtc(lastCorrectIso), nowMs);
+  const tAtTarget = 9 * stability * (1 / target - 1); // R(t) = (1 + t/9S)^-1 solved for t
+  return Math.max(0, tAtTarget - elapsed);
+}
+
 export interface ConceptMemory {
   theta: number;
   attempts: number;
@@ -106,6 +116,9 @@ export interface CalibrationStats {
   gap: number | null;
   /** fraction of all misses that were made with high confidence (hypercorrection targets) */
   confidentMissRate: number | null;
+  /** Brier score over the ordinal ratings mapped to probabilities (sure→0.75, unsure→0.25):
+   *  the standard proper-score summary of both discrimination and calibration; lower is better. */
+  brier: number | null;
   /** total answers with a confidence rating */
   n: number;
 }
@@ -117,11 +130,16 @@ export function calibration(answers: { correct: boolean; confidence: 'sure' | 'u
   const misses = answers.filter((a) => !a.correct);
   const sureAcc = acc(sure);
   const unsureAcc = acc(unsure);
+  // Midpoint mapping of the two-level rating to a probability (category midpoints of a
+  // four-point scale) so every answer can be scored by the Brier rule: (p − outcome)^2.
+  const prob = (c: 'sure' | 'unsure') => (c === 'sure' ? 0.75 : 0.25);
+  const brier = answers.length ? Math.round((answers.reduce((n, a) => n + (prob(a.confidence) - (a.correct ? 1 : 0)) ** 2, 0) / answers.length) * 10000) / 10000 : null;
   return {
     sure: { n: sure.length, accuracy: sureAcc },
     unsure: { n: unsure.length, accuracy: unsureAcc },
     gap: sureAcc !== null && unsureAcc !== null ? Math.round((sureAcc - unsureAcc) * 100) / 100 : null,
     confidentMissRate: misses.length ? Math.round((misses.filter((m) => m.confidence === 'sure').length / misses.length) * 100) / 100 : null,
+    brier,
     n: answers.length,
   };
 }
