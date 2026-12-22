@@ -4,6 +4,7 @@ import { aiEnabled } from './llm.ts';
 import { generatePageQuestionsAI, gradeShortAI } from './ai.ts';
 import { generateOffline } from './heuristic.ts';
 import { topUpQuestions } from './ingest.ts';
+import { critiqueMaterial, maxQuestionId } from './critique.ts';
 import { findQuoteAttributionPrepared, jaccard, preparePages, repairMaterialAttribution, storeGenerated, type PageTextRow, type PreparedPages, type QuoteAttribution } from './store.ts';
 import { HttpError } from './pdf.ts';
 import { gradeLocal, gradeRecall, masteryLabel, masteryOf, minutesSince, scoreCandidate, sigmoid, type Response } from './grading.ts';
@@ -1525,15 +1526,19 @@ export async function generateWalkPageQuestions(deckId: number, materialId: numb
     };
   }
 
-  const stored = storeGenerated(deckId, materialId, { concepts: [], cards: [], questions: freshQs });
-  recordWalkGenTry(materialId, pageNo, stored.questions ? `Made ${stored.questions} question${stored.questions === 1 ? '' : 's'}.` : 'The questions made already existed for this page.');
+  const before = maxQuestionId(materialId);
+  storeGenerated(deckId, materialId, { concepts: [], cards: [], questions: freshQs });
+  // Second-model review before the batch ships — the count below is what survived it.
+  await critiqueMaterial(materialId, before);
+  const added = (db.prepare('SELECT COUNT(*) AS n FROM questions WHERE material_id = ? AND id > ?').get(materialId, before) as { n: number }).n;
+  recordWalkGenTry(materialId, pageNo, added ? `Made ${added} question${added === 1 ? '' : 's'}.` : 'The questions made already existed for this page.');
   const refreshed = getWalkthrough(deckId, materialId);
   const newPage = refreshed?.pages.find((p) => p.page === pageNo) ?? page;
   return {
     ok: true,
-    added: stored.questions,
+    added,
     page: newPage,
-    message: stored.questions ? undefined : 'Those questions already existed, so nothing new was added.',
+    message: added ? undefined : 'Those questions already existed, so nothing new was added.',
   };
 }
 
@@ -1580,6 +1585,7 @@ export async function generateWalkAlternatives(deckId: number, materialId: numbe
   const insert =
     db.prepare(`INSERT INTO questions(deck_id, material_id, concept_id, type, level, payload, source_page, source_quote, attribution, attribution_confidence, evidence_offset, difficulty, status)
     VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'walk_extra')`);
+  const beforeAlt = maxQuestionId(materialId);
   db.transaction(() => {
     // Another request may have generated questions while this one awaited the model.
     if (list().length) return;
@@ -1619,6 +1625,7 @@ export async function generateWalkAlternatives(deckId: number, materialId: numbe
       if (++added >= Math.min(2, 12 - currentCount)) break;
     }
   })();
+  await critiqueMaterial(materialId, beforeAlt); // review this batch before it ships
   const fresh = list();
   return { questions: publicRows(fresh), message: fresh.length ? null : 'No distinct, source-matched alternatives could be made. Try the regular page check instead.' };
 }

@@ -201,10 +201,11 @@ export interface CritiqueItem {
 export function buildCritiquePrompt(items: CritiqueItem[]): string {
   return `Review the exam questions below (id | stem | options | correct answer). Flag ONLY questions with a real defect:
 - duplicate: tests the same fact with near-identical wording as another listed question
-- ambiguous: more than one option is defensibly correct, or the stem is unanswerable as written
+- ambiguous: more than one option is defensibly correct as written
+- unanswerable: the stem cannot be answered from the given content (missing context, refers to something not shown)
 - giveaway: the stem reveals the answer, or the correct option is obviously longer/more detailed than the distractors
 Do NOT flag a question for being easy, hard, or stylistically plain. When unsure, keep it.
-Return JSON: { "drop": [ { "id": 12, "reason": "duplicate" | "ambiguous" | "giveaway" } ] }. If nothing is defective return { "drop": [] }.
+Return JSON: { "drop": [ { "id": 12, "reason": "duplicate" | "ambiguous" | "unanswerable" | "giveaway" } ] }. If nothing is defective return { "drop": [] }.
 
 ${items.map((q) => `${q.id} | ${q.stem} | ${q.options?.join(' / ') ?? '-'} | ${String(q.answer)}`).join('\n')}`;
 }

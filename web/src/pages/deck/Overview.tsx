@@ -5,6 +5,7 @@ import { Check, Crosshair, Flame, X, Zap } from 'lucide-react';
 import { api, isBusy, pct, type WeakSpot } from '../../api';
 import { paths } from '../../paths';
 import { Info, Meter, Status, btn, stageTone } from '../../components/ui';
+import { DatePicker } from '../../components/DatePicker';
 import { useCountUp } from '../../motion';
 import { useDeck } from './DeckLayout';
 import { t, tf, tn } from '../../i18n';
@@ -159,7 +160,7 @@ export default function Overview() {
               </button>
             )}
           </div>
-          <input type="date" className="input mt-2.5" value={deck.exam_date ?? ''} onChange={(e) => setExam(e.target.value)} aria-label={t('aria.exam.date')} />
+          <DatePicker className="mt-2.5" value={deck.exam_date} onChange={(v) => void setExam(v)} ariaLabel={t('aria.exam.date')} />
           {daysLeft === null ? (
             <p className="mt-3 text-[12.5px] leading-relaxed text-muted">{t('ov.examHelper')}</p>
           ) : daysLeft < 0 ? (
