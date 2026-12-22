@@ -35,15 +35,22 @@ export default function DeckLayout() {
   const toast = useToast();
   const loc = useLocation();
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Monotonic token: each reload claims it, only the newest response may write state —
+  // a slow read started before a save must never clobber the fresh one (stale reload
+  // used to revert a just-picked exam date and resurface "That date has passed.").
+  const seq = useRef(0);
 
   const reload = useCallback(async () => {
+    const mine = ++seq.current;
     try {
       const d = await api<DeckDetail>(`/decks/${deckId}`);
+      if (mine !== seq.current) return; // a newer reload owns the state
       setDeck(d);
       setError(null);
       clearTimeout(timer.current);
       if (d.materials.some(isBusy)) timer.current = setTimeout(() => void reload(), 2000);
     } catch (e) {
+      if (mine !== seq.current) return;
       setError((e as Error).message);
     }
     // eslint-disable-next-line react/memo-dependencies -- reload schedules its own retry timer; its identity tracks deckId
@@ -88,8 +95,12 @@ export default function DeckLayout() {
   const rename = async (title: string) => {
     setRenaming(false);
     if (!title.trim() || title.trim() === deck.title) return;
-    await api(`/decks/${id}`, { method: 'PATCH', body: { title: title.trim() } });
-    void reload();
+    try {
+      await api(`/decks/${id}`, { method: 'PATCH', body: { title: title.trim() } });
+      void reload();
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    }
   };
 
   return (

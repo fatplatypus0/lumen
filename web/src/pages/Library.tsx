@@ -7,6 +7,7 @@ import { Button, Cover, Meter, Skeleton, Spinner, btn, useToast } from '../compo
 import { stashFiles } from '../components/UploadList';
 import { DownloadBackup, RestoreBackup } from '../components/Backup';
 import { useTitle } from '../title';
+import { examInDays, examState } from '../exam';
 import { t, tf, tn } from '../i18n';
 
 export default function Library() {
@@ -70,7 +71,8 @@ export default function Library() {
 
       <div className="mt-8 grid gap-4 sm:grid-cols-2">
         {decks.map((d) => {
-          const days = daysToExam(d.exam_date);
+          const exam = examState(d.exam_date);
+          const days = exam.daysLeft; // null ⇔ no exam or exam already passed
           const waiting = d.cardsDue + d.savantDue;
           return (
             <Link key={d.id} to={paths.deck(d.id)} className="group flex flex-col rounded-xl border border-line bg-surface p-5 shadow-xs transition hover:border-line-strong hover:shadow-sm">
@@ -93,11 +95,13 @@ export default function Library() {
                             · <Flame aria-hidden className="size-3 text-mark-strong" strokeWidth={2.25} /> {tf('lib.streak', { n: d.streak })}
                           </span>
                         )}
-                        {days !== null &&
-                          (days >= 0 && days <= 7 ? (
+                        {exam.set &&
+                          (exam.passed ? (
+                            <span>· {t('exam.passed')}</span>
+                          ) : days !== null && days <= 7 ? (
                             <span className="rounded-[4px] bg-mark px-1.5 py-px text-[11.5px] font-medium text-ink">{examLabel(days)}</span>
                           ) : (
-                            <span>· {examLabel(days)}</span>
+                            <span>· {examLabel(days!)}</span>
                           ))}
                       </>
                     )}
@@ -160,8 +164,11 @@ function LibrarySkeleton() {
   );
 }
 
-const daysToExam = (iso: string | null) => (iso ? Math.ceil((new Date(iso + 'T23:59:59').getTime() - Date.now()) / 86400000) : null);
-const examLabel = (d: number) => (d < 0 ? t('exam.passed') : d === 0 ? t('exam.today') : d === 1 ? t('exam.tomorrow') : tf('exam.in', { n: d }));
+/** Server `days_left` (inclusive ceil) → calendar label: today / tomorrow / in Nd. */
+const examLabel = (daysLeft: number) => {
+  const d = examInDays(daysLeft);
+  return d === 0 ? t('exam.today') : d === 1 ? t('exam.tomorrow') : tf('exam.in', { n: d });
+};
 
 function Welcome() {
   const nav = useNavigate();
