@@ -40,6 +40,16 @@ const multi: Question = {
   times_seen: 1,
 };
 const short: Question = { id: 4, type: 'short', level: 2, stem: 'Name the process that splits water.', concept: null, concept_id: null, material_id: 5, times_seen: 0 };
+const recall: Question = {
+  id: 5,
+  type: 'recall',
+  level: 3,
+  stem: 'Explain how the sodium-potassium pump maintains the resting potential.',
+  concept: null,
+  concept_id: null,
+  material_id: 5,
+  times_seen: 0,
+};
 
 const reveal: Reveal = {
   correct: true,
@@ -75,6 +85,9 @@ describe('isAnswered', () => {
     expect(isAnswered(multi, { choices: [0] })).toBe(true);
     expect(isAnswered(short, { answer: '   ' })).toBe(false);
     expect(isAnswered(short, { answer: 'osmosis' })).toBe(true);
+    expect(isAnswered(recall, null)).toBe(false);
+    expect(isAnswered(recall, { answer: '  ' })).toBe(false);
+    expect(isAnswered(recall, { answer: 'a paragraph written from memory' })).toBe(true);
   });
 });
 
@@ -176,6 +189,29 @@ describe('short answer', () => {
     expect(revealed).toHaveValue('photolysis');
     const expected = screen.getByText('Expected:');
     expect(expected.parentElement).toHaveTextContent('photolysis');
+  });
+});
+
+describe('free recall', () => {
+  it('renders a taller textarea with the memory-first hint and feeds typing to onChange', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const live = render(<LiveQuestion q={recall} initial={{ answer: '' }} onChange={onChange} />);
+    const box = screen.getByLabelText('Your answer');
+    expect(box.tagName).toBe('TEXTAREA');
+    expect(box).toHaveClass('min-h-40');
+    expect(screen.getByText('From memory first — the model answer appears after you check.')).toBeTruthy();
+    await user.type(box, 'The pump');
+    expect(onChange).toHaveBeenLastCalledWith({ answer: 'The pump' });
+    live.unmount();
+  });
+
+  it('reveals the model answer without an accepted-alternatives list', () => {
+    view(recall, { answer: 'my paragraph' }, vi.fn(), { ...reveal, answer: 'Three sodium out, two potassium in.', score: 0.8 });
+    const revealed = screen.getByRole('textbox', { name: 'Your answer' });
+    expect(revealed).toBeDisabled();
+    expect(screen.getByText('Model answer:')).toBeTruthy();
+    expect(screen.queryByText('Also accepted:')).toBeNull();
   });
 });
 

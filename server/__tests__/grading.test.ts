@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gradeLocal, levenshtein, masteryLabel, masteryOf, normalize, scoreCandidate, shortMatches, sigmoid, type Candidate } from '../grading.ts';
+import { gradeLocal, gradeRecall, levenshtein, masteryLabel, masteryOf, normalize, scoreCandidate, shortMatches, sigmoid, type Candidate } from '../grading.ts';
 
 describe('mastery math', () => {
   it('is 0 before any attempt, regardless of theta', () => {
@@ -59,6 +59,37 @@ describe('short-answer matching', () => {
   });
   it('returns null (needs AI) when nothing matches locally', () => {
     expect(gradeLocal('short', { stem: 's', answer: 'osmosis', explanation: '' }, { answer: 'the cell drinks water' })).toBeNull();
+  });
+});
+
+describe('free recall grading', () => {
+  const ref = 'Photosynthesis converts light energy into chemical energy that the plant stores as glucose.';
+
+  it('credits an answer that conveys most of the reference in different words', () => {
+    const r = gradeRecall('Photosynthesis converts light into chemical energy, which the plant stores as glucose', ref);
+    expect(r.correct).toBe(true);
+    expect(r.score).toBeGreaterThanOrEqual(0.6);
+    expect(r.score).toBeLessThanOrEqual(1);
+  });
+
+  it('fails an answer that misses most of the reference content', () => {
+    const r = gradeRecall('Photosynthesis makes food from light', ref);
+    expect(r.correct).toBe(false);
+    expect(r.score).toBeLessThan(0.6);
+  });
+
+  it('fails an empty response with zero score', () => {
+    expect(gradeRecall('   ', ref)).toEqual({ correct: false, score: 0 });
+  });
+
+  it('falls back to exact matching when the reference has almost no content', () => {
+    expect(gradeRecall('ok', 'ok')).toEqual({ correct: true, score: 1 });
+    expect(gradeRecall('nope', 'ok')).toEqual({ correct: false, score: 0 });
+  });
+
+  it('ignores stopwords so function-word padding cannot inflate coverage', () => {
+    const padded = 'the the the of and to is it that this in on for with a an as at by from';
+    expect(gradeRecall(padded, ref).score).toBe(0);
   });
 });
 

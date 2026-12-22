@@ -66,7 +66,7 @@ export function QuizRunner({
   const snapshotTimerRef = useRef<number | null>(null);
   const latestSnapshotRef = useRef<WalkRunState | null>(null);
   const q = questions[idx];
-  const recallActive = !!q && recallFirst && q.type !== 'short' && !recallDone && !reveal;
+  const recallActive = !!q && recallFirst && q.type !== 'short' && q.type !== 'recall' && !recallDone && !reveal;
 
   // Tell the parent this run's id once, so showing the page can void it server-side.
   useEffect(() => {
@@ -283,7 +283,7 @@ export function QuizRunner({
         ) : (
           <>
             <QuestionView q={q} deckId={deckId} response={response} onChange={changeResponse} reveal={reveal} animate />
-            {reveal && recallFirst && q.type !== 'short' && recall.trim() && (
+            {reveal && recallFirst && q.type !== 'short' && q.type !== 'recall' && recall.trim() && (
               <p className="mt-3 text-[13px] text-muted">
                 {t('wk.ungradedRecall')} <span className="text-ink-2">“{recall}”</span>
               </p>

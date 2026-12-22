@@ -47,7 +47,8 @@ describe('offline generator', () => {
           expect(a).toBeLessThan(q.options!.length);
         }
       }
-      if (q.type === 'short') expect(String(q.answer).length).toBeGreaterThan(0);
+      if (q.type === 'short' || q.type === 'recall') expect(String(q.answer).length).toBeGreaterThan(0);
+      if (q.type === 'recall') expect(String(q.stem)).toMatch(/Explain/);
     }
   });
 
@@ -56,7 +57,7 @@ describe('offline generator', () => {
     try {
       const result = generateOffline([{ page_no: 1, text: 'Osmosis is the diffusion of water across a selectively permeable membrane.' }]);
       expect(result.questions).toHaveLength(1);
-      expect(['short', 'tf']).toContain(result.questions[0].type);
+      expect(['short', 'tf', 'recall']).toContain(result.questions[0].type);
     } finally {
       random.mockRestore();
     }

@@ -88,6 +88,27 @@ describe('sprintPlan', () => {
     expect(sprintPlan(base({ practiceTotal: 0 }))!.days.every((d) => d.practice === 0)).toBe(true);
   });
 
+  it('marks every third day before the exam as a mock-exam day (never exam day)', () => {
+    const plan = sprintPlan(base())!; // ceil semantics → daysLeft 6,5,4,3,2,1 across the window
+    const mocks = plan.days.filter((d) => d.mock).map((d) => d.date);
+    expect(mocks).toEqual(['2026-12-20', '2026-12-23']); // daysLeft 6 and 3 qualify
+    expect(plan.days[5].mock).toBe(false); // exam day itself never mocks
+    expect(plan.totals.mocks).toBe(2);
+  });
+
+  it('schedules no mocks when the deck has no questions', () => {
+    const plan = sprintPlan(base({ practiceTotal: 0 }))!;
+    expect(plan.days.every((d) => !d.mock)).toBe(true);
+    expect(plan.totals.mocks).toBe(0);
+  });
+
+  it('mocks land on every third days-left in a longer sprint', () => {
+    const plan = sprintPlan(base({ examDate: '2026-12-31' }))!; // ceil → 12 days left today
+    const mockDays = plan.days.filter((d) => d.mock);
+    expect(mockDays.map((d) => d.daysLeft)).toEqual([12, 9, 6, 3]);
+    expect(mockDays.every((d) => !d.exam)).toBe(true);
+  });
+
   it('reports daysLeft that matches deckToday’s ceil formula at noon', () => {
     const plan = sprintPlan(base())!;
     // deckToday: ceil((examEnd - now) / DAY) — at noon on the 20th with exam end 25th 23:59:59

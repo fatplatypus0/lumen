@@ -8,7 +8,7 @@ Output minified JSON on a single line — no indentation, no unnecessary whitesp
 ${MATH_STYLE_JSON}`;
 
 /** Bump when generation prompts change in a way that affects output — it invalidates the gen cache. */
-export const GEN_PROMPT_VERSION = 3;
+export const GEN_PROMPT_VERSION = 4;
 
 export function renderPages(pages: PageText[], maxChars = 14000): string {
   let out = '';
@@ -25,12 +25,12 @@ export function renderPages(pages: PageText[], maxChars = 14000): string {
 
 export const QUESTION_SPEC = `Each question object:
 {
-  "type": "mc" | "tf" | "multi" | "short",
+  "type": "mc" | "tf" | "multi" | "short" | "recall",
   "level": 1-5   (1 = recall a fact, 2 = understand/explain, 3 = apply to a scenario, 4 = analyze/compare, 5 = evaluate/multi-step reasoning),
   "concept": "name of the concept it tests (reuse names from concepts)",
   "stem": "the question text",
-  "options": ["..."]            (mc: exactly 4 options; multi: 4-5 options; omit for tf/short),
-  "answer": 0                  (mc: index of the single correct option; tf: true/false; short: the expected short answer, 1-5 words),
+  "options": ["..."]            (mc: exactly 4 options; multi: 4-5 options; omit for tf/short/recall),
+  "answer": 0                  (mc: index of the single correct option; tf: true/false; short: the expected short answer, 1-5 words; recall: a model paragraph of 25-60 words),
   "answers": [0, 2]            (multi only: indexes of ALL correct options, at least 2, not all),
   "accept": ["..."]            (short only: other acceptable answers / spellings),
   "explanation": "1-2 sentences explaining the correct answer (teach the idea; never restate the question)",
@@ -42,7 +42,8 @@ Rules:
 - Every answer must be directly supported by the source text. Never invent facts.
 - Distractors must be plausible, similar in length and style to the correct option, and clearly wrong for a stated reason.
 - No "all of the above"/"none of the above". No trick wording. Do not reveal the answer in the stem.
-- Mix types (about 50% mc, 20% tf, 15% multi, 15% short) and spread levels 1-5. Include scenario-style questions at levels 3-5.
+- Mix types (about 45% mc, 15% tf, 10% multi, 15% short, 15% recall) and spread levels 1-5. Include scenario-style questions at levels 3-5.
+- recall asks the student to explain or summarise an idea from memory ("Explain … in your own words"); its answer is a self-contained paragraph grounded in the source, never a phrase.
 - Ignore front matter, tables of contents, copyright pages, indexes and reference lists.`;
 
 /** How much material to ask for, scaled to how much source text the chunk actually holds. */
@@ -323,6 +324,12 @@ export function normalizeQuestion(q: unknown, pageNos: number[]): GenQuestion | 
     if (!answer || answer.split(/\s+/).length > 8) return null;
     const accept = Array.isArray(o.accept) ? o.accept.map((x) => str(x)).filter(Boolean) : [];
     return { ...base, type: 'short', answer, accept };
+  }
+  if (type === 'recall') {
+    const answer = str(o.answer);
+    const words = answer.split(/\s+/).filter(Boolean);
+    if (words.length < 8 || words.length > 160) return null; // a paragraph, not a phrase
+    return { ...base, type: 'recall', answer };
   }
   return null;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildChunkPrompt, chunkTargets, GEN_PROMPT_VERSION, renderPages } from '../ai.ts';
+import { buildChunkPrompt, chunkTargets, GEN_PROMPT_VERSION, normalizeQuestion, renderPages } from '../ai.ts';
 import { makeChunks } from '../ingest.ts';
 import { chunkKey, getCachedGen, putCachedGen } from '../gen-cache.ts';
 import { sourceBlock } from '../savant-ai.ts';
@@ -8,6 +8,29 @@ import type { GenResult, PageText } from '../types.ts';
 
 const page = (no: number, chars = 3000, seed = 'The mitochondrion produces ATP through oxidative phosphorylation. ') =>
   ({ page_no: no, text: seed.repeat(Math.ceil(chars / seed.length)).slice(0, chars) }) as PageText;
+
+// ---------------------------------------------------------------- recall normalisation
+describe('normalizeQuestion recall', () => {
+  const stem = 'Explain how the sodium-potassium pump maintains the resting potential of a neuron.';
+  const paragraph =
+    'The sodium-potassium pump uses ATP to move three sodium ions out of the cell and two potassium ions in, creating the concentration gradients that set up the resting membrane potential.';
+
+  it('accepts a paragraph-length model answer', () => {
+    const q = normalizeQuestion({ type: 'recall', stem, answer: paragraph }, [1]);
+    expect(q).not.toBeNull();
+    expect(q!.type).toBe('recall');
+    expect(q!.answer).toBe(paragraph);
+  });
+
+  it('rejects a phrase shorter than eight words', () => {
+    expect(normalizeQuestion({ type: 'recall', stem, answer: 'three sodium out, two potassium in' }, [1])).toBeNull();
+  });
+
+  it('rejects an answer longer than 160 words', () => {
+    const long = Array(170).fill('word').join(' ');
+    expect(normalizeQuestion({ type: 'recall', stem, answer: long }, [1])).toBeNull();
+  });
+});
 
 // ---------------------------------------------------------------- chunking
 

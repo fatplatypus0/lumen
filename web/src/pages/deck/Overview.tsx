@@ -280,6 +280,11 @@ export default function Overview() {
                         <span className="num shrink-0 text-[11.5px] text-muted">{pct(w.mastery)}</span>
                       </div>
                       <Meter value={w.mastery} className="mt-1.5" height="h-1" />
+                      {w.forgetInDays != null && (
+                        <span className={`mt-1 block text-[11px] ${w.forgetInDays <= 0 ? 'text-bad' : 'text-faint'}`}>
+                          {w.forgetInDays <= 0 ? t('ov.fadingNow') : tf('ov.fadesIn', { n: Math.ceil(w.forgetInDays) })}
+                        </span>
+                      )}
                     </Link>
                   </li>
                 ))}
@@ -329,6 +334,7 @@ export default function Overview() {
                   </>
                 )}
               </p>
+              {s.calibration.brier !== null && <p className="mt-1.5 text-[12px] text-muted">{tf('ov.brier', { v: s.calibration.brier.toFixed(2) })}</p>}
             </section>
           )}
           <section>

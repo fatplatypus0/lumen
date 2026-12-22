@@ -1,4 +1,4 @@
-export type QType = 'mc' | 'tf' | 'multi' | 'short';
+export type QType = 'mc' | 'tf' | 'multi' | 'short' | 'recall';
 
 export interface QuestionPayload {
   stem: string;
