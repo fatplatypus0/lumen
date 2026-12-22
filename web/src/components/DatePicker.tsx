@@ -76,6 +76,9 @@ export function DatePicker({ value, onChange, ariaLabel, placeholder, id, align 
   }, [open]);
 
   const selected = parseIso(value);
+  // Visible trigger text — also folded into the accessible name so axe's
+  // label-content-name-mismatch rule sees the name contain what's on screen.
+  const display = selected ? fmtDate(selected, { dateStyle: 'medium' }) : (placeholder ?? t('dp.placeholder'));
   const todayIso = isoOf(new Date());
 
   // Move DOM focus to a day after keyboard navigation re-renders the grid.
@@ -167,11 +170,11 @@ export function DatePicker({ value, onChange, ariaLabel, placeholder, id, align 
         className="input flex w-full items-center gap-2 text-left"
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={ariaLabel}
+        aria-label={ariaLabel ? `${ariaLabel}: ${display}` : undefined}
         onClick={() => (open ? setOpen(false) : openCalendar())}
       >
         <CalendarDays className="size-4 shrink-0 text-muted" strokeWidth={1.75} aria-hidden />
-        <span className={selected ? 'text-ink' : 'text-faint'}>{selected ? fmtDate(selected, { dateStyle: 'medium' }) : (placeholder ?? t('dp.placeholder'))}</span>
+        <span className={selected ? 'text-ink' : 'text-faint'}>{display}</span>
       </button>
 
       {open && (

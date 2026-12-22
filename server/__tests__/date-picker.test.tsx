@@ -27,7 +27,7 @@ describe('DatePicker', () => {
     render(<DatePicker value={null} onChange={vi.fn()} ariaLabel="Exam date" />);
     expect(screen.getByText('Pick a date')).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: 'Exam date' }));
+    await user.click(screen.getByRole('button', { name: /Exam date/ }));
     const dialog = screen.getByRole('dialog', { name: 'Calendar' });
     expect(dialog).toBeTruthy();
     expect(screen.getByRole('grid')).toBeTruthy();
@@ -39,7 +39,7 @@ describe('DatePicker', () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(<DatePicker value={null} onChange={onChange} ariaLabel="Exam date" />);
-    await user.click(screen.getByRole('button', { name: 'Exam date' }));
+    await user.click(screen.getByRole('button', { name: /Exam date/ }));
 
     const today = new Date();
     const day = screen.getByRole('button', { name: new Intl.DateTimeFormat('en', { dateStyle: 'full' }).format(today) });
@@ -52,7 +52,7 @@ describe('DatePicker', () => {
     const user = userEvent.setup();
     render(<DatePicker value="2027-01-15" onChange={vi.fn()} ariaLabel="Exam date" />);
     expect(screen.getByText('Jan 15, 2027')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Exam date' }));
+    await user.click(screen.getByRole('button', { name: /Exam date/ }));
     const sel = screen.getByRole('gridcell', { selected: true });
     expect(sel).toHaveAttribute('aria-selected', 'true');
     expect(sel.textContent).toBe('15');
@@ -61,7 +61,7 @@ describe('DatePicker', () => {
   it('navigates months with the header arrows', async () => {
     const user = userEvent.setup();
     render(<DatePicker value="2027-01-15" onChange={vi.fn()} ariaLabel="Exam date" />);
-    await user.click(screen.getByRole('button', { name: 'Exam date' }));
+    await user.click(screen.getByRole('button', { name: /Exam date/ }));
     expect(screen.getByText('January 2027')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Next month' }));
@@ -74,7 +74,7 @@ describe('DatePicker', () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(<DatePicker value={null} onChange={onChange} ariaLabel="Exam date" />);
-    await user.click(screen.getByRole('button', { name: 'Exam date' }));
+    await user.click(screen.getByRole('button', { name: /Exam date/ }));
     await user.click(screen.getByRole('button', { name: 'Today' }));
     expect(onChange).toHaveBeenCalledWith(isoOf(new Date()));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -84,7 +84,7 @@ describe('DatePicker', () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(<DatePicker value="2027-01-15" onChange={onChange} ariaLabel="Exam date" />);
-    await user.click(screen.getByRole('button', { name: 'Exam date' }));
+    await user.click(screen.getByRole('button', { name: /Exam date/ }));
     await user.click(screen.getByRole('button', { name: 'Clear' }));
     expect(onChange).toHaveBeenCalledWith('');
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -94,7 +94,7 @@ describe('DatePicker', () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(<DatePicker value={null} onChange={onChange} ariaLabel="Exam date" />);
-    const trigger = screen.getByRole('button', { name: 'Exam date' });
+    const trigger = screen.getByRole('button', { name: /Exam date/ });
     await user.click(trigger);
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -105,7 +105,7 @@ describe('DatePicker', () => {
   it('moves focus with the arrow keys across days', async () => {
     const user = userEvent.setup();
     render(<DatePicker value="2027-01-15" onChange={vi.fn()} ariaLabel="Exam date" />);
-    await user.click(screen.getByRole('button', { name: 'Exam date' }));
+    await user.click(screen.getByRole('button', { name: /Exam date/ }));
     const start = document.activeElement as HTMLElement;
     expect(start?.getAttribute('data-iso')).toBe('2027-01-15');
 
@@ -126,7 +126,7 @@ describe('DatePicker', () => {
         <button type="button">elsewhere</button>
       </div>,
     );
-    await user.click(screen.getByRole('button', { name: 'Exam date' }));
+    await user.click(screen.getByRole('button', { name: /Exam date/ }));
     expect(screen.getByRole('dialog')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'elsewhere' }));
     expect(screen.queryByRole('dialog')).toBeNull();
