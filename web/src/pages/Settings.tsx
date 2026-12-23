@@ -230,6 +230,12 @@ export default function SettingsPage() {
           </div>
         )}
 
+        {s.ollama && (
+          <div className="mb-4 rounded-lg border border-line bg-sunk px-4 py-3 text-[12.5px] text-ink-2">
+            {t('settings.using')} <b>Ollama</b> · <span className="font-mono">{s.ollama.model}</span> {t('settings.ollamaTail')}
+          </div>
+        )}
+
         <ol className="space-y-3">
           {drafts.map((d, i) => {
             const h = health(d.id);

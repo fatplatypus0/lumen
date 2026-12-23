@@ -93,13 +93,19 @@ export function PdfPage({
 export function PdfViewer({
   src,
   initialPage,
+  page,
   pageLabel,
+  onPageChange,
   toolbarExtra,
   className = '',
 }: {
   src: PdfSource;
   initialPage?: number;
+  /** Controlled page target (e.g. the tutor panel's stepper): scrolls there when it changes. */
+  page?: number;
   pageLabel?: (n: number) => string;
+  /** Reports the page under the viewport (and any controlled jump) back to the parent. */
+  onPageChange?: (n: number) => void;
   toolbarExtra?: ReactNode;
   className?: string;
 }) {
@@ -140,12 +146,13 @@ export function PdfViewer({
         let r = -1;
         for (const [p, x] of ratios.current) if (x > r) [best, r] = [p, x];
         setCurrent(best);
+        onPageChange?.(best);
       },
       { root: scroller.current, threshold: [0, 0.25, 0.5, 0.75, 1] },
     );
     refs.current.forEach((el) => el && io.observe(el));
     return () => io.disconnect();
-  }, [doc]);
+  }, [doc, onPageChange]);
 
   const pageW = Math.max(220, Math.round(Math.min(w - 64, 860) * zoom));
   const goTo = (n: number, smooth = true) => {
@@ -160,6 +167,14 @@ export function PdfViewer({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc, initialPage]);
+
+  // Controlled page target: scroll there; the observer above reports it back through
+  // onPageChange, so parent state and this viewer stay in agreement (no feedback loop —
+  // once `current` catches up the guard below is false).
+  useEffect(() => {
+    if (doc && page && page !== current) goTo(page);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, doc]);
 
   const iconBtn = 'rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink disabled:opacity-30';
   return (

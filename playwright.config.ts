@@ -42,6 +42,8 @@ export default defineConfig({
     env: {
       PORT: String(PORT),
       LUMEN_DATA_DIR: process.env.LUMEN_DATA_DIR ?? '/tmp/lumen-e2e',
+      // Keep the suite hermetic: never auto-discover an ambient Ollama on the machine.
+      LUMEN_OLLAMA_URL: 'off',
     },
   },
 });

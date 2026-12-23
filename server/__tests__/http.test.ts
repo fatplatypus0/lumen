@@ -44,6 +44,7 @@ const PROTECTED = [
   '/api/decks/999999/materials',
   '/api/decks/999999/savant',
   '/api/decks/999999/sprint',
+  '/api/decks/999999/tutor',
   '/api/decks/999999/tests',
   '/api/decks/999999/walk',
   '/api/decks/999999/weakspots',
@@ -75,6 +76,7 @@ const PROTECTED = [
   '/api/tests/999999',
   '/api/tests/999999/submit',
   '/api/today',
+  '/api/today/plan',
 ];
 
 const get = (path: string, withCookie = false) => fetch(base + path, { headers: withCookie ? { cookie } : {} });

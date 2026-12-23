@@ -88,6 +88,14 @@ LUMEN_LLM_API_KEY=sk-...  LUMEN_LLM_BASE_URL=https://api.openai.com/v1  LUMEN_LL
 
 Older single-key settings are migrated to provider 1 automatically.
 
+### Ollama, detected automatically (local runs)
+
+Run Lumen on your own machine with [Ollama](https://ollama.com) installed and it joins the chain by itself: at boot (and every 30 s after) Lumen asks `http://127.0.0.1:11434/v1/models` which models are served, and a reachable Ollama appears as a keyless provider named **Ollama** at the *end* of the chain — configured providers keep priority, and with nothing else configured Ollama is what answers (the startup banner says `AI: Ollama (local)` and Settings shows the detected model).
+
+- `LUMEN_OLLAMA_URL` points at another endpoint (a LAN box, a custom port) and opts in anywhere; `LUMEN_OLLAMA_URL=off` disables discovery entirely (the test suite uses this to stay hermetic).
+- `LUMEN_OLLAMA_MODEL` picks which served model is used (default: the first one).
+- **Deployed instances are untouched**: on Vercel — or any host configured with a cloud database — discovery never runs at all: no probe, no chain entry, no Settings row, byte-for-bit the behavior that existed before.
+
 To check the fallback logic yourself: run `npx tsx scripts/mock-llm.ts 4010` (a fake provider that can rate-limit, error, hang, or return junk on purpose), start Lumen with an empty `LUMEN_DATA_DIR` on port 3100, then run `bash scripts/test-fallback.sh`.
 
 ## Features
@@ -120,8 +128,10 @@ To check the fallback logic yourself: run `npx tsx scripts/mock-llm.ts 4010` (a 
 - **Flashcards.** FSRS spaced repetition with interval previews on the rating buttons, a browse/edit/suspend list, custom cards, and a Match game. Cards that keep failing are auto-suspended as **leeches** with a prompt to rewrite them or relearn the idea (repetition alone won't fix a bad card).
 - **Practice tests.** Choose the question count, types, time limit, difficulty and scope. Answers are autosaved, and results come with full explanations.
 - **Study guide / summary.** Markdown with page citations. Edit, copy, download as .md, or print to PDF.
+- **Page tutor (Socratic).** Open any source file → **Tutor**: a chat bound to exactly one page that never answers — only asks the next best question, with citations verified verbatim against that page's text (a quote that isn't really on the page is dropped). Flipping the page starts a fresh session; without AI you get the offline generator's warm-up questions for the same page instead.
 - **Overview.** Mastery ring (retention-adjusted), per-concept progress, predicted recall now vs. exam day, confidence calibration ("do you know what you know?"), an **error log** ("clear your mistakes" one-click practice), streaks, 7-day accuracy, and an exam-date planner with a daily target.
 - **Library daily plan.** The home page totals what's due today across every deck — flashcards and Savant chapter reviews — with per-deck due counts and exam countdowns, so the day starts with retrieval, not re-reading.
+- **Battle plan.** The Today page gets an AI narrator: due load + weak points + exam dates become a few lines like "Tue: 40 min on membrane transport, skip organelles (mastered)" — generated once a day against its exact inputs (or on demand), and hidden entirely when no AI is configured.
 - **Anki interop.** Import `.apkg` decks from a source page and export any deck's flashcards back to Anki (Flashcards → Anki).
 - **Exam-Sprint.** On the Tests page, set the exam date and get a day-by-day plan to exam day built only from what is already scheduled — cards due each day, the new-card ramp, practice thresholds. Exam day itself adds nothing new.
 - **OCR for scans.** Text-poor pages of scanned PDFs are rendered and read with Tesseract, so old textbooks participate like any other source (including office files: docx/pptx).
