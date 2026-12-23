@@ -11,7 +11,7 @@ import { repairAllAttribution, restoreMaterialFile } from './store.ts';
 import { enqueueMaterial, getPages, resumeStaleMaterials, type MaterialRow } from './ingest.ts';
 import { blobAccess, CLOUD_KEY, deleteFile, newFileKey, readFileBytes, saveFile, sendStoredFile } from './files.ts';
 import { authMissing, authRequired, isAuthed, login, logout, requireAuth } from './auth.ts';
-import { writeGuard } from './rate-guard.ts';
+import { createWriteGuard, writeGuard } from './rate-guard.ts';
 import { pick } from './i18n.ts';
 import { CLOUD_DB, CLOUD_FILES, LOCAL_STORAGE, ON_VERCEL, setupProblems, VERSION } from './env.ts';
 import { handleUploadPresigned, type HandleUploadPresignedBody } from '@vercel/blob/client';
@@ -26,6 +26,7 @@ import {
   guessName,
   healthOf,
   lastServed,
+  ollamaStatus,
   providerChain,
   recentActivity,
   savedProviders,
@@ -35,6 +36,8 @@ import {
   type Provider,
 } from './llm.ts';
 import { generateDocAI } from './ai.ts';
+import { askTutor, offlineWarmups, type TutorTurn } from './tutor.ts';
+import { generateBattlePlan } from './plan.ts';
 import {
   advance,
   answerItem,
@@ -430,12 +433,14 @@ function settingsView() {
     };
   };
   const active = chain.find((p) => !(healthOf(p.id).cooldownUntil! > now)) ?? chain[0];
+  const oll = ollamaStatus();
   return {
     ai: chain.length > 0,
     llm_model: active?.model ?? null,
     max_providers: MAX_PROVIDERS,
     providers: saved.map(view),
     env_provider: saved.some(usable) ? null : envProviderInfo(),
+    ollama: oll.available ? { url: oll.url, model: oll.model } : null,
     activity: recentActivity(),
     backup: LOCAL_STORAGE ? backupStatus() : undefined,
     push: { publicKey: vapidPublicKey() },
@@ -1729,6 +1734,59 @@ app.post(
 app.post(
   '/api/savant/:id/teachback',
   h((req) => teachBack(idParam(req), req.body?.text)),
+);
+
+// ---------------------------------------------------------------- Tier 3 — the AI that teaches
+/** Per-route write ceilings: both endpoints spend the owner's AI quota, so they get a much
+ * tighter budget than the global write guard (240/min) — a human tutor chat never hits these.
+ * The ceiling only applies while AI is on: offline warm-ups and availability probes cost
+ * nothing, so they must not consume the budget (and must not 429 a machine without AI). */
+const tutorLimit = createWriteGuard({ limit: 30 });
+const planLimit = createWriteGuard({ limit: 12 });
+const tutorGuard = (req: Request, res: Response, next: NextFunction) => (aiEnabled() ? tutorLimit(req, res, next) : next());
+const planGuard = (req: Request, res: Response, next: NextFunction) => (aiEnabled() ? planLimit(req, res, next) : next());
+
+/** Grounded Socratic tutor for exactly one source page: never answers, only asks — see tutor.ts. */
+app.post(
+  '/api/decks/:id/tutor',
+  tutorGuard,
+  h(async (req) => {
+    const d = getDeck(idParam(req));
+    const materialId = int(req.body?.materialId);
+    const pageNo = int(req.body?.page);
+    if (!Number.isFinite(materialId) || !Number.isFinite(pageNo) || pageNo < 1) throw new HttpError(400, 'That page is invalid.');
+    const mat = getMaterial(materialId);
+    if (mat.deck_id !== d.id) throw new HttpError(400, 'That file belongs to another deck.');
+    const page = getPages(mat.id).find((p) => p.page_no === pageNo);
+    if (!page || !page.text.trim()) throw new HttpError(400, 'That page has no extractable text yet.');
+    // Conversation: bounded history + the new message, both length-capped.
+    const rawHistory = Array.isArray(req.body?.history) ? (req.body.history as unknown[]).slice(-12) : [];
+    const history: TutorTurn[] = [];
+    for (const m of rawHistory) {
+      const role = (m as { role?: unknown })?.role;
+      const content = (m as { content?: unknown })?.content;
+      if ((role === 'user' || role === 'assistant') && typeof content === 'string' && content.trim()) history.push({ role, content: content.slice(0, 1500) });
+    }
+    const message = typeof req.body?.message === 'string' ? req.body.message.slice(0, 1500) : '';
+    const lang = req.headers['x-lumen-lang'] === 'es' ? 'es' : 'en';
+    if (!aiEnabled()) return { offline: true, warmups: offlineWarmups(page) };
+    try {
+      return { offline: false, ...(await askTutor(page, history, message, lang)) };
+    } catch (e) {
+      if (e instanceof FatalLlmError || e instanceof AllProvidersFailedError) throw new HttpError(422, (e as Error).message);
+      throw e;
+    }
+  }),
+);
+
+/** Weekly battle plan for the Today page — cached per day against its inputs, see plan.ts. */
+app.post(
+  '/api/today/plan',
+  planGuard,
+  h(async (req) => {
+    const lang = req.headers['x-lumen-lang'] === 'es' ? 'es' : 'en';
+    return await generateBattlePlan({ force: req.body?.force === true, lang });
+  }),
 );
 
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));

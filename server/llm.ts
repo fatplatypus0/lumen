@@ -25,7 +25,7 @@ export interface Provider {
   lightModel?: string;
   apiKey: string;
   enabled: boolean;
-  source?: 'env';
+  source?: 'env' | 'ollama';
 }
 
 export interface Health {
@@ -142,12 +142,13 @@ function envProvider(): Provider | null {
 
 export const usable = (p: Provider) => p.enabled && !!p.baseUrl && !!p.model && (!!p.apiKey || isLocal(p.baseUrl));
 
-/** The chain in configured order. The environment provider is used only when nothing is saved. */
+/** The chain in configured order: saved providers (or the environment provider when
+ * nothing is saved), then a discovered local Ollama as the final fallback. */
 export function providerChain(): Provider[] {
   const saved = savedProviders().filter(usable);
-  if (saved.length) return saved;
-  const env = envProvider();
-  return env ? [env] : [];
+  const base = saved.length ? saved : envProvider() ? [envProvider()!] : [];
+  const local = ollamaProvider();
+  return local && !base.some((p) => p.id === local.id) ? [...base, local] : base;
 }
 
 export const aiEnabled = () => providerChain().length > 0;
@@ -155,6 +156,85 @@ export const envProviderInfo = () => {
   const e = envProvider();
   return e ? { name: e.name, base_url: e.baseUrl, model: e.model } : null;
 };
+
+// ------------------------------------------------------------------ ollama (local discovery)
+/**
+ * Ollama as a first-class chain member for people who run Lumen on their own machine.
+ * Discovery only ever runs where Lumen itself runs locally — never on a deployed
+ * instance (Vercel, or any host pointed at a cloud database) — so a cloud deployment's
+ * chain, settings and behavior stay byte-for-byte what they were before this existed.
+ * An explicit LUMEN_OLLAMA_URL opts in anywhere: it's the owner's own machine.
+ */
+export interface OllamaStatus {
+  /** Reachable Ollama with at least one model — joins the chain as the last provider. */
+  available: boolean;
+  url: string;
+  model: string | null;
+}
+
+const OLLAMA_DEFAULT_URL = 'http://127.0.0.1:11434';
+const OLLAMA_TTL = 60_000;
+let ollamaState: OllamaStatus = { available: false, url: OLLAMA_DEFAULT_URL, model: null };
+let ollamaCheckedAt = 0;
+let ollamaInFlight: Promise<OllamaStatus> | null = null;
+
+/** Read live from the environment (not the env.ts module consts) so tests can flip it per call. */
+export function ollamaDiscoveryAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.LUMEN_OLLAMA_URL === 'off') return false; // explicit kill-switch (tests / hermetic runs)
+  if (env.LUMEN_OLLAMA_URL) return true;
+  return !env.VERCEL && !env.TURSO_DATABASE_URL;
+}
+
+const ollamaUrl = (env: NodeJS.ProcessEnv = process.env) => (env.LUMEN_OLLAMA_URL || OLLAMA_DEFAULT_URL).replace(/\/+$/, '');
+
+/** Probe Ollama's OpenAI-compatible model list. Cached for OLLAMA_TTL; never throws; no I/O when discovery is not allowed. */
+export async function probeOllama(force = false): Promise<OllamaStatus> {
+  const url = ollamaUrl();
+  if (!ollamaDiscoveryAllowed()) return (ollamaState = { available: false, url, model: null });
+  if (!force && Date.now() - ollamaCheckedAt < OLLAMA_TTL) return ollamaState;
+  if (ollamaInFlight) return ollamaInFlight;
+  ollamaInFlight = (async () => {
+    try {
+      const res = await fetch(`${url}/v1/models`, { signal: AbortSignal.timeout(1500) });
+      const data = (await res.json().catch(() => null)) as { data?: Array<{ id?: unknown }> } | null;
+      const models = (data?.data ?? []).map((m) => String(m.id ?? '')).filter(Boolean);
+      const wanted = process.env.LUMEN_OLLAMA_MODEL;
+      const model = (wanted && models.includes(wanted) ? wanted : models[0]) || null;
+      ollamaState = { available: res.ok && !!model, url, model };
+    } catch {
+      ollamaState = { available: false, url, model: null };
+    } finally {
+      ollamaCheckedAt = Date.now();
+      ollamaInFlight = null;
+    }
+    return ollamaState;
+  })();
+  return ollamaInFlight;
+}
+
+/** The last probe's result — synchronous, never does I/O (request paths stay free of it). */
+export const ollamaStatus = (): OllamaStatus => (ollamaDiscoveryAllowed() ? ollamaState : { available: false, url: ollamaUrl(), model: null });
+
+/** Test hook: forget every probe result (and any in-flight probe). */
+export function resetOllama(): void {
+  ollamaState = { available: false, url: ollamaUrl(), model: null };
+  ollamaCheckedAt = 0;
+  ollamaInFlight = null;
+}
+
+/** The discovered Ollama as a chain member: keyless (local URLs skip auth), always LAST,
+ * so configured providers keep priority and are never delayed by a local box. */
+function ollamaProvider(): Provider | null {
+  const s = ollamaStatus();
+  if (!s.available || !s.model) return null;
+  return { id: 'ollama', name: 'Ollama', baseUrl: `${s.url}/v1`, model: s.model, apiKey: 'ollama', enabled: true, source: 'ollama' };
+}
+
+/** Background re-discovery for the local server (index.ts). Deployed entries never call this. */
+export function startOllamaDiscovery(): void {
+  if (!ollamaDiscoveryAllowed()) return;
+  setInterval(() => void probeOllama(true), 30_000).unref();
+}
 
 // ------------------------------------------------------------------ health
 

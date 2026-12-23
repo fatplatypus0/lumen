@@ -180,6 +180,24 @@ export interface TodayPlan {
   decks: TodayDeck[];
 }
 
+/** One grounded question from the page tutor (server/tutor.ts). */
+export interface TutorQuestion {
+  question: string;
+  quote: string | null;
+  page: number;
+}
+/** POST /decks/:id/tutor — a live Socratic turn, or offline warm-ups when AI is off. */
+export type TutorResponse = { offline: false; question: string; quote: string | null; page: number } | { offline: true; warmups: TutorQuestion[] };
+
+/** POST /today/plan — the Today page's AI battle plan (server/plan.ts). */
+export interface BattlePlanResponse {
+  available: boolean;
+  date: string;
+  lines: string[] | null;
+  cached: boolean;
+  error?: string;
+}
+
 export interface Material {
   id: number;
   deck_id: number;
@@ -371,6 +389,8 @@ export interface Settings {
   max_providers: number;
   providers: ProviderView[];
   env_provider: { name: string; base_url: string; model: string } | null;
+  /** Discovered local Ollama (Tier 3) — null on deployed instances and when nothing listens. */
+  ollama: { url: string; model: string } | null;
   activity: { at: number; ok: boolean; servedBy: string | null; attempts: Attempt[] }[];
   backup?: { dirtySince: string | null; lastBackupAt: string | null; decks: number; autoBackup?: { dir: string; keep: number; lastAt: string | null } };
   push?: { publicKey: string | null };

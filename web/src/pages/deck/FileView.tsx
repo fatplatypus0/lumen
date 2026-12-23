@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, X } from 'lucide-react';
-import { api, fileIsMissing, pickFile, restoreOriginalFile, type Material } from '../../api';
+import { ArrowLeft, ChevronLeft, ChevronRight, MessageSquare, Send, X } from 'lucide-react';
+import { api, fileIsMissing, pickFile, restoreOriginalFile, type Material, type TutorResponse } from '../../api';
 import { paths } from '../../paths';
 import { Loading, Segmented, Toggle, btn, useToast } from '../../components/ui';
 import { PdfViewer } from '../../components/PdfViewer';
@@ -24,6 +24,19 @@ export default function FileView() {
   const fromDeck = deck.materials.find((m) => m.id === Number(materialId));
   const [material, setMaterial] = useState<Material | null>(fromDeck ?? null);
   const [missing, setMissing] = useState(false);
+  // The page tutor is bound to exactly one page: for PDFs the viewer reports the page
+  // under the viewport, for text files the panel's stepper drives it.
+  const [tutorOpen, setTutorOpen] = useState(false);
+  const [currentPage, setCurrentPage] = useState(page ?? 1);
+  // Navigating to a different file: the tutor session and page target belong to the old one.
+  const fileRef = useRef(materialId);
+  useEffect(() => {
+    if (fileRef.current !== materialId) {
+      fileRef.current = materialId;
+      setTutorOpen(false);
+      setCurrentPage(page ?? 1);
+    }
+  }, [materialId, page]);
   useEffect(() => {
     if (fromDeck) setMaterial(fromDeck);
     else
@@ -116,6 +129,11 @@ export default function FileView() {
               {t('sources.practiceThis')}
             </Link>
           )}
+          {(material.kind === 'text' || material.status === 'ready') && mode === 'view' && (
+            <button type="button" className={btn(tutorOpen ? 'primary' : 'secondary', 'sm')} onClick={() => setTutorOpen((v) => !v)} aria-expanded={tutorOpen}>
+              <MessageSquare aria-hidden className="mr-1.5 size-3.5" /> {t('tutor.open')}
+            </button>
+          )}
         </div>
       </div>
 
@@ -139,22 +157,27 @@ export default function FileView() {
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 flex-col">
-        {material.kind === 'text' ? (
-          <TextView id={material.id} />
-        ) : mode === 'cut' ? (
-          <CutMode
-            url={fileUrl}
-            material={material}
-            pageLabel={pageLabel}
-            onDone={async (newId) => {
-              await reload();
-              toast(t('toast.cut.complete'));
-              nav(paths.file(id, newId, { fresh: true }));
-            }}
-          />
-        ) : (
-          <PdfViewer key={material.id} src={fileUrl} initialPage={page} pageLabel={pageLabel} className="flex-1" />
+      <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+        <div className="flex min-h-0 flex-1 flex-col">
+          {material.kind === 'text' ? (
+            <TextView id={material.id} />
+          ) : mode === 'cut' ? (
+            <CutMode
+              url={fileUrl}
+              material={material}
+              pageLabel={pageLabel}
+              onDone={async (newId) => {
+                await reload();
+                toast(t('toast.cut.complete'));
+                nav(paths.file(id, newId, { fresh: true }));
+              }}
+            />
+          ) : (
+            <PdfViewer key={material.id} src={fileUrl} initialPage={page} page={currentPage} onPageChange={setCurrentPage} pageLabel={pageLabel} className="flex-1" />
+          )}
+        </div>
+        {tutorOpen && mode === 'view' && (
+          <TutorPanel deckId={id} materialId={material.id} page={currentPage} maxPage={material.page_count ?? 1} onPageChange={setCurrentPage} onClose={() => setTutorOpen(false)} />
         )}
       </div>
     </div>
@@ -215,5 +238,144 @@ function TextView({ id }: { id: number }) {
         ))}
       </div>
     </div>
+  );
+}
+
+interface TutorMsg {
+  role: 'user' | 'assistant';
+  content: string;
+  quote?: string | null;
+  page?: number;
+}
+
+/** One page-bound Socratic session (Tier 3): the server only ever sees this page's text,
+ * the model only ever asks questions, and flipping the page drops the conversation. */
+function TutorPanel({
+  deckId,
+  materialId,
+  page,
+  maxPage,
+  onPageChange,
+  onClose,
+}: {
+  deckId: number;
+  materialId: number;
+  page: number;
+  maxPage: number;
+  onPageChange: (n: number) => void;
+  onClose: () => void;
+}) {
+  const toast = useToast();
+  const [msgs, setMsgs] = useState<TutorMsg[]>([]);
+  const [input, setInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const first = useRef(true);
+  const pageRef = useRef(page);
+  pageRef.current = page;
+
+  const send = async (message: string) => {
+    if (busy) return;
+    const reqPage = page;
+    const history = msgs.map((m) => ({ role: m.role, content: m.content }));
+    const text = message.trim();
+    if (text) setMsgs((m) => [...m, { role: 'user', content: text }]);
+    setBusy(true);
+    try {
+      const r = await api<TutorResponse>(`/decks/${deckId}/tutor`, { body: { materialId, page: reqPage, history, message: text } });
+      if (reqPage !== pageRef.current) return; // the reader moved on — drop the stale turn
+      if (r.offline) {
+        setOffline(true);
+        setMsgs((m) => [...m, ...r.warmups.map((w) => ({ role: 'assistant' as const, content: w.question, quote: w.quote, page: w.page }))]);
+      } else {
+        setMsgs((m) => [...m, { role: 'assistant', content: r.question, quote: r.quote, page: r.page }]);
+      }
+    } catch (e) {
+      if (reqPage === pageRef.current) toast((e as Error).message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Mount: open with a first question. Page flip: clear — strictly one page at a time.
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      void send('');
+    } else {
+      setMsgs([]);
+      setOffline(false);
+      setInput('');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page]);
+
+  const iconBtn = 'rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink disabled:opacity-30';
+
+  return (
+    <aside className="flex w-full shrink-0 flex-col border-t border-line bg-surface sm:w-[21rem] sm:border-t-0 sm:border-l" aria-label={t('tutor.title')}>
+      <div className="flex items-center gap-1 border-b border-line px-3 py-1.5">
+        <span className="eyebrow min-w-0 flex-1 truncate">{t('tutor.title')}</span>
+        <div className="num flex items-center text-[12px] text-muted">
+          <button type="button" className={iconBtn} onClick={() => onPageChange(Math.max(1, page - 1))} disabled={page <= 1} aria-label={t('aria.previous.page')}>
+            <ChevronLeft className="size-4" />
+          </button>
+          <span className="px-0.5">
+            {page}/{maxPage}
+          </span>
+          <button type="button" className={iconBtn} onClick={() => onPageChange(Math.min(maxPage, page + 1))} disabled={page >= maxPage} aria-label={t('aria.next.page')}>
+            <ChevronRight className="size-4" />
+          </button>
+        </div>
+        <button type="button" className={iconBtn} onClick={onClose} aria-label={t('tutor.close')}>
+          <X className="size-4" />
+        </button>
+      </div>
+      <div className="border-b border-line px-4 py-1.5 text-[11.5px] text-faint">{t('tutor.bound')}</div>
+      <div className="min-h-0 flex-1 space-y-3 overflow-auto px-3.5 py-3">
+        {msgs.map((m, i) =>
+          m.role === 'user' ? (
+            <div key={i} className="ml-6 rounded-lg bg-sunk px-3 py-2 text-[13px] leading-relaxed text-ink-2">
+              {m.content}
+            </div>
+          ) : (
+            <div key={i} className="mr-4 rounded-lg border border-line bg-paper px-3 py-2.5 text-[13px] leading-relaxed text-ink">
+              {m.content}
+              <div className="mt-1.5 flex items-center gap-1.5">
+                <span className="num shrink-0 rounded-[4px] bg-mark px-1.5 py-px text-[11px] font-medium text-ink">p. {m.page ?? page}</span>
+                {m.quote && <span className="min-w-0 truncate text-[11.5px] italic text-faint">“{m.quote}”</span>}
+              </div>
+            </div>
+          ),
+        )}
+        {busy && <div className="pr-4 text-[12.5px] text-muted">…</div>}
+      </div>
+      {offline ? (
+        <div className="border-t border-line px-4 py-3 text-[12px] leading-relaxed text-muted">{t('tutor.offline')}</div>
+      ) : (
+        <form
+          className="flex items-center gap-2 border-t border-line px-3 py-2.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const v = input;
+            setInput('');
+            void send(v);
+          }}
+        >
+          <input
+            className="input min-w-0 flex-1"
+            placeholder={t('tutor.placeholder')}
+            aria-label={t('tutor.placeholder')}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            disabled={busy}
+            maxLength={1500}
+          />
+          <button type="submit" className={btn('primary', 'sm')} disabled={busy || !input.trim()} aria-label={t('tutor.send')}>
+            <Send className="size-3.5" />
+          </button>
+        </form>
+      )}
+    </aside>
   );
 }

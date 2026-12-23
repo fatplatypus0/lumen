@@ -2,9 +2,9 @@ import { t as mt, tf, tf as mtf, tn, tn as mtn, useLocale } from '../i18n';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, BookOpenCheck, Check, ChevronRight, Crosshair, Layers, PencilLine, RotateCcw } from 'lucide-react';
-import { api, type TodayDeck, type TodayPlan } from '../api';
+import { api, type BattlePlanResponse, type TodayDeck, type TodayPlan } from '../api';
 import { paths } from '../paths';
-import { Cover, Empty, Meter, Skeleton, Spinner, btn } from '../components/ui';
+import { Cover, Empty, Meter, Skeleton, Spinner, btn, useToast } from '../components/ui';
 import { examInDays } from '../exam';
 import { useTitle } from '../title';
 
@@ -103,6 +103,8 @@ export default function Today() {
           )}
         </div>
       )}
+
+      <BattlePlanCard />
 
       <div className="mt-8 space-y-4">
         {plan.decks.map((d) => (
@@ -264,6 +266,62 @@ function DeckPlan({ d }: { d: TodayDeck }) {
           )}
         </div>
       )}
+    </section>
+  );
+}
+
+/** Tier 3 — the AI narrator: due load + weak points + exam dates → a few lines on Today.
+ * Renders nothing when AI is off or the plan failed — the numbered plan above is enough. */
+function BattlePlanCard() {
+  const { t } = useLocale();
+  const toast = useToast();
+  const [lines, setLines] = useState<string[] | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = (force: boolean) => api<BattlePlanResponse>('/today/plan', { body: { force } });
+  useEffect(() => {
+    void load(false)
+      .then((r) => {
+        if (r.lines?.length) setLines(r.lines);
+      })
+      .catch(() => {
+        /* quiet on mount: the card simply doesn't appear */
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (!lines) return null;
+  return (
+    <section className="mt-6 rounded-xl border border-line bg-surface p-5 shadow-xs">
+      <div className="flex items-center gap-3">
+        <div className="eyebrow min-w-0 flex-1">{t('today.battlePlan')}</div>
+        <button
+          type="button"
+          className="rounded-md p-1.5 text-muted hover:bg-sunk hover:text-ink disabled:opacity-30"
+          aria-label={t('today.planRefresh')}
+          title={t('today.planRefresh')}
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            load(true)
+              .then((r) => {
+                if (r.error) toast(r.error, 'err');
+                else if (r.lines?.length) setLines(r.lines);
+              })
+              .catch((e) => toast((e as Error).message, 'err'))
+              .finally(() => setBusy(false));
+          }}
+        >
+          <RotateCcw className={`size-3.5 ${busy ? 'animate-spin' : ''}`} />
+        </button>
+      </div>
+      <ul className="mt-2.5 space-y-1.5">
+        {lines.map((l, i) => (
+          <li key={i} className="text-[13.5px] leading-relaxed text-ink-2">
+            {l}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
