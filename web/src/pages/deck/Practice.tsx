@@ -1,7 +1,7 @@
 import { Rich } from '../../components/Rich';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { X, CircleCheck, Crosshair, EyeOff, FileQuestion, Flame, RotateCcw, SlidersHorizontal, Sparkles, Zap, type LucideIcon } from 'lucide-react';
+import { X, CircleCheck, Crosshair, EyeOff, FileQuestion, Flame, RotateCcw, SlidersHorizontal, Sparkles, Waves, Zap, type LucideIcon } from 'lucide-react';
 import { api, isBusy, pct, type Question, type Response, type Reveal } from '../../api';
 import { paths } from '../../paths';
 import { Button, Empty, Indeterminate, Loading, Select, btn, useToast, askText } from '../../components/ui';
@@ -13,7 +13,8 @@ import { t as lt, tn, tf } from '../../i18n';
 
 type Mode = 'all' | 'new' | 'mistakes' | 'weak' | 'cram';
 type Difficulty = 'mixed' | 'easy' | 'medium' | 'hard';
-type Pool = { total: number; unseen: number; toppingUp: boolean; targets?: string[] };
+type FlowInfo = { band: 'easy' | 'medium' | 'hard'; hit: number | null; n: number; step: string; min: number };
+type Pool = { total: number; unseen: number; toppingUp: boolean; targets?: string[]; flow?: FlowInfo };
 
 export default function Practice() {
   const { deck, reload } = useDeck();
@@ -28,6 +29,13 @@ export default function Practice() {
     return m === 'mistakes' || m === 'new' || m === 'weak' || m === 'cram' ? m : 'all';
   });
   const [difficulty, setDifficulty] = useState<Difficulty>('mixed');
+  // Flow-state difficulty (opt-in via ?flow=1): the server judges the window straight
+  // from the attempt stream — this side only carries the band and the window's opener.
+  const flowOn = params.get('flow') === '1';
+  const [flowInfo, setFlowInfo] = useState<FlowInfo | null>(null);
+  const flowBand = useRef<FlowInfo['band']>('medium');
+  const flowSince = useRef<number | null>(null); // attempt id that opened/reset the window
+  const lastAttempt = useRef<number | null>(null);
   const [showFilters, setShowFilters] = useState(() => Number(params.get('file')) > 0);
 
   const [q, setQ] = useState<Question | null>(null);
@@ -56,24 +64,56 @@ export default function Practice() {
     setParams(p, { replace: true });
   };
 
+  const toggleFlow = () => {
+    const p = new URLSearchParams(params);
+    if (flowOn) {
+      p.delete('flow');
+      setFlowInfo(null);
+      flowBand.current = 'medium';
+      flowSince.current = null;
+      lastAttempt.current = null;
+    } else {
+      p.set('flow', '1');
+    }
+    setParams(p, { replace: true });
+  };
+
   const next = useCallback(async () => {
     setLoading(true);
     try {
       const r = await api<{ question: Question | null; stats: Pool }>(`/decks/${deck.id}/drill/next`, {
-        body: { materialId: materialId || null, conceptId: conceptId || null, mode, difficulty, exclude: recent.current.slice(-6), lastConceptId: lastConcept.current },
+        body: {
+          materialId: materialId || null,
+          conceptId: conceptId || null,
+          mode,
+          difficulty,
+          exclude: recent.current.slice(-6),
+          lastConceptId: lastConcept.current,
+          ...(flowOn ? { flow: true, flowBand: flowBand.current, flowSince: flowSince.current } : {}),
+        },
       });
       setQ(r.question);
       setPool(r.stats);
       setResponse(null);
       setReveal(null);
       started.current = Date.now();
+      if (r.stats.flow) {
+        const f = r.stats.flow;
+        setFlowInfo(f);
+        flowBand.current = f.band;
+        // The window opens on the first attempt and restarts only on a real step;
+        // only this response knows whether the last window just got judged.
+        if (flowSince.current === null || f.step === 'up' || f.step === 'down') flowSince.current = lastAttempt.current;
+      } else {
+        setFlowInfo(null);
+      }
       document.querySelector('main')?.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (e) {
       toast((e as Error).message, 'err');
     } finally {
       setLoading(false);
     }
-  }, [deck.id, materialId, conceptId, mode, difficulty, toast]);
+  }, [deck.id, materialId, conceptId, mode, difficulty, flowOn, toast]);
 
   useEffect(() => {
     void next();
@@ -98,6 +138,7 @@ export default function Practice() {
         recent.current.push(q.id);
         lastConcept.current = q.concept_id;
         if (action === 'skip') return void next();
+        if (r.attemptId) lastAttempt.current = r.attemptId;
         (document.activeElement as HTMLElement | null)?.blur?.();
         setReveal(r);
         setSession((s) => ({ answered: s.answered + 1, correct: s.correct + (r.correct ? 1 : 0), streak: r.correct ? s.streak + 1 : 0 }));
@@ -179,6 +220,15 @@ export default function Practice() {
   const concept = conceptId ? deck.stats.concepts.find((c) => c.id === conceptId) : null;
   const seen = pool ? pool.total - pool.unseen : 0;
   const filtersActive = materialId !== 0 || difficulty !== 'mixed';
+  // Chip label: "Flow" → "Flow · 3/6" while warming → "Flow · Medium · 78% ↑" once judged.
+  const bandName = (b: FlowInfo['band']) => (b === 'easy' ? lt('pr.bandEasy') : b === 'hard' ? lt('pr.bandHard') : lt('pr.bandMedium'));
+  let flowLabel = lt('pr.flow');
+  if (flowOn && flowInfo) {
+    flowLabel =
+      flowInfo.step === 'warm'
+        ? tf('pr.flowWarm', { n: flowInfo.n, min: flowInfo.min })
+        : tf('pr.flowRun', { band: bandName(flowInfo.band), hit: pct(flowInfo.hit) }) + (flowInfo.step === 'up' ? ' ↑' : flowInfo.step === 'down' ? ' ↓' : '');
+  }
   // The "Exam day" mode only surfaces when the exam is actually close (or it's already active).
   const exam = examState(deck.exam_date);
   const examDays = exam.daysLeft; // null ⇔ no exam or exam already passed
@@ -225,6 +275,17 @@ export default function Practice() {
             {lt('pr.filters')}
             {filtersActive && <span aria-hidden className="size-1.5 rounded-full bg-mark-strong" />}
           </button>
+          {/* flow-state difficulty: off by default, one chip — it never touches the scheduler */}
+          <button
+            type="button"
+            aria-pressed={flowOn}
+            onClick={toggleFlow}
+            title={lt('pr.flowTitle')}
+            className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium transition ${flowOn ? 'bg-ink text-on-ink shadow-xs' : 'text-muted hover:bg-sunk hover:text-ink'}`}
+          >
+            <Waves className="size-3.5" strokeWidth={2} />
+            {flowLabel}
+          </button>
           {concept && (
             <span className="inline-flex h-8 items-center gap-1.5 rounded-full bg-mark pl-3 pr-1.5 text-[12.5px] font-medium">
               {lt('pr.focus')} <Rich text={concept.name} />
@@ -263,18 +324,21 @@ export default function Practice() {
         {showFilters && (
           <div className="rise mx-auto flex max-w-6xl flex-wrap items-center gap-2.5 px-5 pb-3 md:px-8">
             <Select aria-label={lt('aria.source.3')} className="w-48 [&_select]:h-8 [&_select]:text-[12.5px]" value={materialId} onChange={(v) => setParam('file', v)} options={scope} />
-            <Select
-              aria-label={lt('aria.difficulty')}
-              className="w-36 [&_select]:h-8 [&_select]:text-[12.5px]"
-              value={difficulty}
-              onChange={setDifficulty}
-              options={[
-                { value: 'mixed', label: lt('pr.diffAny') },
-                { value: 'easy', label: lt('pr.diffEasier') },
-                { value: 'medium', label: lt('pr.diffMedium') },
-                { value: 'hard', label: lt('pr.diffHarder') },
-              ]}
-            />
+            {/* while flow drives difficulty, the manual filter steps aside */}
+            {!flowOn && (
+              <Select
+                aria-label={lt('aria.difficulty')}
+                className="w-36 [&_select]:h-8 [&_select]:text-[12.5px]"
+                value={difficulty}
+                onChange={setDifficulty}
+                options={[
+                  { value: 'mixed', label: lt('pr.diffAny') },
+                  { value: 'easy', label: lt('pr.diffEasier') },
+                  { value: 'medium', label: lt('pr.diffMedium') },
+                  { value: 'hard', label: lt('pr.diffHarder') },
+                ]}
+              />
+            )}
             {filtersActive && (
               <button
                 type="button"

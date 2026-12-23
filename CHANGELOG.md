@@ -4,6 +4,7 @@ Notable changes, newest first. Older history lives in the git log.
 
 ## Unreleased
 
+- **Flow-state difficulty (opt-in)**: a **Flow** chip on Practice keeps your hit-rate in the **70–85% band** — over 85% and Lumen steps the difficulty up, under 70% and it steps down, judged live from the drill's own attempt stream (6+ answers to judge, one band at a time, clamped at Easy/Hard). Off by default: the scheduler and the manual difficulty filter are untouched.
 - **Tier 3 — the AI that teaches**: a **grounded page tutor** (one source page in, one Socratic question out, citations verified verbatim against that page; offline warm-ups when AI is off), a **weekly battle plan** on Today (due load + weak points + exam dates → AI-written lines, cached per day), and **Ollama as a first-class local provider** — auto-discovered on local runs only, so deployed instances (Vercel / cloud DB) are provably unaffected.
 - **Lint clean**: all 19 warnings across server and web resolved (0 warnings, 0 errors).
 - **Error monitoring**: client-side `pageerror` / `unhandledrejection` are reported to a rate-limited `POST /api/client-errors` endpoint (logged server-side, nothing persisted); server process already logs fatal rejections/exceptions (PR #73).
