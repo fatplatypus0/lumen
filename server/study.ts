@@ -9,6 +9,7 @@ import { figureHints } from './figures.ts';
 import { findQuoteAttributionPrepared, jaccard, preparePages, repairMaterialAttribution, storeGenerated, type PageTextRow, type PreparedPages, type QuoteAttribution } from './store.ts';
 import { HttpError } from './pdf.ts';
 import { gradeLocal, gradeRecall, masteryLabel, masteryOf, minutesSince, scoreCandidate, sigmoid, type Response } from './grading.ts';
+import { flowState, type FlowBand } from './flow.ts';
 import { calibration, conceptRetention, deckReadiness, effectiveMastery, forgetHorizonDays, nextStability, parseUtc, shouldRetire } from './memory.ts';
 import type { GenQuestion, QuestionPayload, QType } from './types.ts';
 
@@ -77,9 +78,17 @@ export interface DrillOptions {
   conceptId?: number | null;
   exclude?: number[];
   lastConceptId?: number | null;
+  /** Opt-in flow-state difficulty (see flow.ts): adapt the band live to the attempt stream. */
+  flow?: boolean;
+  flowBand?: FlowBand;
+  flowSince?: number | null;
 }
 
 export function nextQuestion(deckId: number, o: DrillOptions) {
+  // Flow decides the band from the attempt stream; without it, `difficulty` is untouched.
+  const flow = o.flow ? flowState(deckId, o.flowBand ?? 'medium', o.flowSince ?? null) : undefined;
+  const difficulty = flow ? flow.band : o.difficulty;
+  const flowStats = flow ? { flow } : {};
   const where: string[] = ['q.deck_id = ?', "q.status = 'active'"];
   const args: unknown[] = [deckId];
   if (o.materialId) {
@@ -101,7 +110,7 @@ export function nextQuestion(deckId: number, o: DrillOptions) {
   let targets: ReturnType<typeof weakSpots> = [];
   if (o.mode === 'weak') {
     targets = weakSpots(deckId);
-    if (!targets.length) return { question: null, stats: { total: 0, unseen: 0, toppingUp: false, targets: [] as string[] } };
+    if (!targets.length) return { question: null, stats: { total: 0, unseen: 0, toppingUp: false, targets: [] as string[], ...flowStats } };
     where.push(`q.concept_id IN (${targets.map(() => '?').join(', ')})`);
     args.push(...targets.map((t) => t.id));
   }
@@ -112,7 +121,7 @@ export function nextQuestion(deckId: number, o: DrillOptions) {
     )
     .all(...args) as (QuestionRow & { c_theta: number | null; c_attempts: number | null; c_importance: number | null; c_stability: number | null; c_last_correct: string | null })[];
 
-  const levelOk = (l: number) => (o.difficulty === 'easy' ? l <= 2 : o.difficulty === 'medium' ? l >= 2 && l <= 4 : o.difficulty === 'hard' ? l >= 3 : true);
+  const levelOk = (l: number) => (difficulty === 'easy' ? l <= 2 : difficulty === 'medium' ? l >= 2 && l <= 4 : difficulty === 'hard' ? l >= 3 : true);
   let pool = all.filter((q) => levelOk(q.level));
   if (!pool.length) pool = all;
   const exclude = new Set(o.exclude ?? []);
@@ -128,7 +137,7 @@ export function nextQuestion(deckId: number, o: DrillOptions) {
   }
 
   const targetNames = o.mode === 'weak' ? targets.map((t) => t.name) : undefined;
-  if (!pool.length) return { question: null, stats: { total: all.length, unseen, toppingUp, targets: targetNames } };
+  if (!pool.length) return { question: null, stats: { total: all.length, unseen, toppingUp, targets: targetNames, ...flowStats } };
 
   let best: (typeof pool)[number] | null = null;
   let bestScore = -Infinity;
@@ -143,7 +152,7 @@ export function nextQuestion(deckId: number, o: DrillOptions) {
       best = q;
     }
   }
-  return { question: best ? publicQuestion(best) : null, stats: { total: all.length, unseen, toppingUp, targets: targetNames } };
+  return { question: best ? publicQuestion(best) : null, stats: { total: all.length, unseen, toppingUp, targets: targetNames, ...flowStats } };
 }
 
 // ---------------------------------------------------------------- weak spots

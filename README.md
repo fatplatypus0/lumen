@@ -124,6 +124,7 @@ To check the fallback logic yourself: run `npx tsx scripts/mock-llm.ts 4010` (a 
   - Auto-retires questions that students who know the concept keep failing (bad items, not hard material).
   - Interleaves topics.
   - Offers modes (Smart / New / Mistakes), difficulty, file scope, and concept focus.
+  - **Flow-state difficulty (opt-in)**: flip the **Flow** chip to keep the session's hit-rate in the **70–85% band** — over 85% and Lumen steps the difficulty up, under 70% and it steps down (6+ answers to judge, one step at a time, clamped at Easy/Hard). The window is the drill's own attempt stream, so it survives a reload; off by default, and neither the scheduler nor the manual filter changes.
   - Supports keyboard input (1–4, Enter), an "I was right" override, and reporting bad questions.
 - **Flashcards.** FSRS spaced repetition with interval previews on the rating buttons, a browse/edit/suspend list, custom cards, and a Match game. Cards that keep failing are auto-suspended as **leeches** with a prompt to rewrite them or relearn the idea (repetition alone won't fix a bad card).
 - **Practice tests.** Choose the question count, types, time limit, difficulty and scope. Answers are autosaved, and results come with full explanations.

@@ -1394,6 +1394,9 @@ app.post(
       difficulty: b.difficulty,
       exclude: Array.isArray(b.exclude) ? b.exclude.map(int).filter(Number.isFinite) : [],
       lastConceptId: b.lastConceptId ? int(b.lastConceptId) : null,
+      flow: b.flow === true,
+      flowBand: b.flowBand === 'easy' || b.flowBand === 'medium' || b.flowBand === 'hard' ? b.flowBand : 'medium',
+      flowSince: typeof b.flowSince === 'number' && Number.isFinite(b.flowSince) ? Math.floor(b.flowSince) : null,
     });
   }),
 );
