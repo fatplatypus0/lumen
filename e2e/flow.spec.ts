@@ -12,10 +12,16 @@ async function answerOneQuestion(page: Page) {
     await textarea.fill('mitochondria produce ATP');
     return;
   }
-  await page.keyboard.press('a');
+  // Keys only register once the fetched question is live — right after "Next
+  // question" q is briefly null and early presses are dropped — so press and
+  // re-check until one lands (any answer answers it; the spec asserts flow
+  // state, not correctness).
   const check = page.getByRole('button', { name: /Check answer/ });
-  if (await check.isDisabled().catch(() => true)) await page.keyboard.press('t');
-  if (await check.isDisabled().catch(() => true)) await page.keyboard.press('f');
+  for (const key of ['a', 't', 'f', 'b']) {
+    if (await check.isEnabled().catch(() => false)) return;
+    await page.keyboard.press(key);
+    await page.waitForTimeout(120);
+  }
 }
 
 test('flow toggle: chip drives difficulty, warming counter ticks, off restores the filter', async ({ page }) => {
