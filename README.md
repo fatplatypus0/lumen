@@ -88,7 +88,7 @@ Full environment reference: [`RENDER.md`](RENDER.md) and [`DEPLOY.md`](DEPLOY.md
 
 **Adaptive practice.** An Elo-style concept mastery model combined with an FSRS-style forgetting curve (`server/memory.ts`) that targets weak concepts, resurfaces decaying retention, retries recent mistakes after a gap, and aims for roughly 75% success.
 
-- Modes (Smart / New / Mistakes), difficulty, file scope, and concept focus.
+- Modes (Adaptive / Unseen / Mistakes), difficulty, file scope, and concept focus.
 - **Flow pacing** (opt-in): keep the session's hit rate in the 70–85% band — over 85% and Lumen steps difficulty up, under 70% and it steps down.
 - Keyboard-first (1–4, Enter), an "I was right" override, and auto-retirement of bad questions.
 
@@ -104,7 +104,7 @@ Full environment reference: [`RENDER.md`](RENDER.md) and [`DEPLOY.md`](DEPLOY.md
 
 **Practice tests.** Choose question count, types, time limit, difficulty, and scope; answers are autosaved and results come with full explanations. **Exam-Sprint** turns the Tests page into a day-by-day plan built only from what is already scheduled.
 
-**Savant Mode.** Hand it a chapter and it splits into subtopics, each taken through Guess → Learn → Recall → Master with mastery rounds that keep serving new questions on missed points until a round is clean, spaced relearning that doesn't stop, and a final chapter check with integration questions.
+**Savant Mode.** Hand it a chapter and it splits into subtopics, each taken through Guess → Lesson → Recall → Master with mastery rounds that keep serving new questions on missed points until a round is clean, spaced relearning that doesn't stop, and a final chapter check with integration questions.
 
 **Study guides & page tutor.** Markdown guides with page citations (edit, copy, download, print), plus a Socratic **Tutor** bound to exactly one page that never answers — only asks the next best question, with citations verified verbatim against that page.
 

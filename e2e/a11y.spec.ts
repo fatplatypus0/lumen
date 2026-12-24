@@ -31,6 +31,17 @@ async function audit(page: import('@playwright/test').Page, label: string, opts:
   let builder = new AxeBuilder({ page }).withTags(TAGS);
   if (opts.include) builder = builder.include(opts.include);
   if (opts.disable) builder = builder.disableRules(opts.disable);
+  // Audit the settled UI: entrance animations (e.g. the palette's `rise` fade) and
+  // colour transitions still blend ancestor opacity mid-flight, which axe reads as a
+  // colour-contrast failure (fg composited through opacity ~0.96 dips under 4.5:1).
+  // Wait for every finite animation/transition to finish; skip infinite ones (spinners).
+  await page.evaluate(async () => {
+    const finite = document.getAnimations().filter((a) => {
+      const timing = a.effect?.getComputedTiming?.();
+      return timing && timing.iterations !== Infinity;
+    });
+    await Promise.all(finite.map((a) => a.finished.catch(() => undefined)));
+  });
   const results = await builder.analyze();
   expect(summary(results), `${label} should have no axe violations`).toEqual([]);
 }
