@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/assets/logo.png" alt="Lumen logo" width="112">
+  <img src="web/public/icons/icon-512.png" alt="Lumen logo" width="112">
   <h1>Lumen</h1>
   <p>
     <b>Turn PDFs and notes into an adaptive study system.</b><br>
@@ -75,7 +75,7 @@ Full environment reference: [`RENDER.md`](RENDER.md) and [`DEPLOY.md`](DEPLOY.md
 - **Flow pacing** (opt-in): keep the session's hit rate in the 70–85% band — over 85% and Lumen steps difficulty up, under 70% and it steps down.
 - Keyboard-first (1–4, Enter), an "I was right" override, and auto-retirement of bad questions.
 
-<img src="docs/assets/shots/practice.png" alt="Adaptive practice: multiple-choice question with Flow chip and keyboard hints" width="880">
+<img src="docs/assets/shots/practice.png" alt="Adaptive practice: a True/False question with mode chips and keyboard hints" width="880">
 
 <p align="center">
   <img src="docs/assets/shots/practice-mobile.png" alt="Practice on a phone: chips, options, and check-answer controls" width="300">
@@ -95,7 +95,7 @@ Full environment reference: [`RENDER.md`](RENDER.md) and [`DEPLOY.md`](DEPLOY.md
 
 **Overview & Insights.** A retention-adjusted mastery ring, per-concept progress, predicted recall now vs. exam day, an error log with one-click practice, streaks, accuracy trends, and an exam-date planner with a daily target.
 
-<img src="docs/assets/shots/overview.png" alt="Deck overview: readiness, concepts, and recent answers" width="880">
+<img src="docs/assets/shots/overview.png" alt="Deck overview: readiness, exam countdown, concepts, and weak spots" width="880">
 <img src="docs/assets/shots/insights.png" alt="Insights: questions answered, study days, activity heatmap, and review load" width="880">
 
 **Library.** Every deck with progress, exam countdowns, backup/restore, and the standalone **Katana** PDF page cutter — pick "from page X to page Y" with live thumbnails, cut, and study only the cut file (citations keep the original page numbers).
@@ -115,8 +115,6 @@ Full environment reference: [`RENDER.md`](RENDER.md) and [`DEPLOY.md`](DEPLOY.md
 Light, Dark, or System — with three light themes (Paper, Snow, Sepia) and six dark themes (Gray, Graphite, Midnight, Espresso, Forest, AMOLED Black), scalable text size, and dimmable/invertible PDF pages for night reading. The choice syncs to the server, so it follows you across devices. Settings also holds language (English/Español), backup & restore, and daily preferences.
 
 <img src="docs/assets/shots/settings.png" alt="Settings: backup, language, and appearance controls" width="880">
-
-<img src="docs/assets/shots/today-dark.png" alt="Today page in dark mode" width="880">
 
 ## AI (optional)
 
