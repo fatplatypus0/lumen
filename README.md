@@ -4,6 +4,7 @@
   <p><b>Turn PDFs and notes into an adaptive study system.</b></p>
   <p>
     <a href="https://github.com/fatplatypus0/lumen/actions/workflows/ci.yml"><img src="https://github.com/fatplatypus0/lumen/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+    <img src="docs/assets/badges/license.svg" alt="GPL-3.0 license">
     <img src="docs/assets/badges/node.svg" alt="Node ≥22">
     <img src="docs/assets/badges/tests.svg" alt="577 tests">
     <img src="docs/assets/badges/e2e.svg" alt="56 e2e tests">
@@ -37,6 +38,7 @@
 - [Deployment](#deployment)
 - [Star history](#star-history)
 - [Project docs](#project-docs)
+- [License](#license)
 
 ---
 
@@ -176,3 +178,9 @@ Regenerated daily from the GitHub API by [`scripts/star-graph.mjs`](scripts/star
 | [`CHANGELOG.md`](CHANGELOG.md) | What changed, in order |
 
 All in-app links are built with `web/src/paths.ts`, so routes stay absolute and old URLs redirect to their replacements.
+
+---
+
+## License
+
+Lumen is free software licensed under the **GNU General Public License v3.0** — see [`LICENSE`](LICENSE) for the complete terms, including the permissions and obligations that come with copyleft.

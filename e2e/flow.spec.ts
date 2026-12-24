@@ -13,13 +13,18 @@ async function answerOneQuestion(page: Page) {
     return;
   }
   // Keys only register once the fetched question is live — right after "Next
-  // question" q is briefly null and early presses are dropped — so press and
-  // re-check until one lands (any answer answers it; the spec asserts flow
-  // state, not correctness).
+  // question" q is briefly null and early presses are dropped (CI fetches are
+  // slower than local) — so cycle keys until one lands, bounded at 5s. The
+  // enabled-check runs before every press, so we only ever press while the
+  // question is unanswered: any answer answers it, the spec asserts flow
+  // state, not correctness.
   const check = page.getByRole('button', { name: /Check answer/ });
-  for (const key of ['a', 't', 'f', 'b']) {
+  const keys = ['a', 't', 'f', 'b', 'c', 'd'];
+  const deadline = Date.now() + 5000;
+  let i = 0;
+  while (Date.now() < deadline) {
     if (await check.isEnabled().catch(() => false)) return;
-    await page.keyboard.press(key);
+    await page.keyboard.press(keys[i++ % keys.length]);
     await page.waitForTimeout(120);
   }
 }
