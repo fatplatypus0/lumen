@@ -70,6 +70,16 @@ jobs:
                 [ -f "$f" ] && echo "#### $f" && cat "$f"
               done
             } >> "$GITHUB_STEP_SUMMARY"
+            # annotations are readable via the API even when raw logs are not
+            printf '::error title=e2e reporter tail::'
+            tail -n 120 /tmp/e2e-out.log | sed 's/$/%0A/' | tr -d '\n'
+            printf '\n'
+            for f in test-results/*/error-context.md; do
+              [ -f "$f" ] || continue
+              printf '::error title=%s::' "$(basename "$(dirname "$f")")"
+              sed 's/$/%0A/' "$f" | tr -d '\n'
+              printf '\n'
+            done
             exit 1
           }
         env:
