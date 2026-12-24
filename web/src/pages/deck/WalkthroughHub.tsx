@@ -93,7 +93,7 @@ export default function WalkthroughHub() {
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[15px] font-medium">{m.name}</div>
                 <div className="num mt-0.5 text-[12.5px] text-muted">
-                  {total} ${tn('wk.pageWord', total)}
+                  {total} {tn('wk.pageWord', total)}
                   {h && h.questions > 0 ? tf('wk.qCount', { n: h.questions }) : ''}
                   {needsQuestions > 0 && <span className="text-bad"> · {tn('wk.needPages', needsQuestions)}</span>}
                   {hardPages > 0 && <span className="text-mark-strong"> · {tn('wk.hardPages', hardPages)}</span>}

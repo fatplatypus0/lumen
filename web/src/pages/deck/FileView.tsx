@@ -140,7 +140,7 @@ export default function FileView() {
       {fresh && mode === 'view' && (
         <div className="no-print flex shrink-0 items-center gap-3 border-b border-line bg-mark/40 px-5 py-2.5 text-[13px]">
           <span className="min-w-0 flex-1">
-            <span className="font-semibold">{t('fv.cutComplete')}</span> {t('fv.containsOnly')} {material.page_count} ${tn('fv.pageWord', material.page_count ?? 0)}
+            <span className="font-semibold">{t('fv.cutComplete')}</span> {t('fv.containsOnly')} {material.page_count} {tn('fv.pageWord', material.page_count ?? 0)}
             {material.page_from ? tf('fv.pagesOf', { from: material.page_from ?? '', to: material.page_to ?? '' }) : ''}.{material.study ? t('fv.studyOnly') : ''}
           </span>
           <button onClick={() => go('cut')} className="shrink-0 font-medium underline underline-offset-2">
