@@ -93,7 +93,7 @@ const dots =
 
 const grid = yTicks
   .map(
-    (v) => `<line x1="${ml}" y1="${py(v).toFixed(1)}" x2="${W - mr}" y2="${py(v).toFixed(1)}" stroke="#eaeef2"/>
+    (v) => `<line x1="${ml}" y1="${py(v).toFixed(1)}" x2="${W - mr}" y2="${py(v).toFixed(1)}" stroke="#232628"/>
   <text x="${ml - 10}" y="${(py(v) + 4).toFixed(1)}" text-anchor="end" class="tick">${v}</text>`,
   )
   .join('\n  ');
@@ -111,19 +111,19 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" wid
       <stop offset="100%" stop-color="#e3b341" stop-opacity="0.02"/>
     </linearGradient>
     <style>
-      .title { font: 600 20px ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #1f2328; }
-      .sub { font: 400 13px ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #656d76; }
-      .tick { font: 400 11px ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #656d76; }
-      .note { font: 400 13px ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #8c959f; }
-      .foot { font: 400 11px ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #8c959f; }
+      .title { font: 600 20px ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #e8e8ea; }
+      .sub { font: 400 13px ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #98989e; }
+      .tick { font: 400 11px ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #98989e; }
+      .note { font: 400 13px ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #8a8a90; }
+      .foot { font: 400 11px ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #8a8a90; }
     </style>
   </defs>
-  <rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="8" fill="#ffffff" stroke="#d1d9e0"/>
+  <rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="8" fill="#111112" stroke="#2a2a2c"/>
   <path d="M12 2.6l2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L4.8 7.9l5-.7z" transform="translate(${ml - 26} 24) scale(1.15)" fill="#e3b341"/>
   <text x="${ml}" y="41" class="title">Star history</text>
   <text x="${ml}" y="63" class="sub">${REPO} · ${starCount} ${starWord}</text>
   ${grid}
-  <line x1="${ml}" y1="${H - mb}" x2="${W - mr}" y2="${H - mb}" stroke="#d1d9e0"/>
+  <line x1="${ml}" y1="${H - mb}" x2="${W - mr}" y2="${H - mb}" stroke="#2f2f33"/>
   ${xLabels}
   <path d="${areaPath}" fill="url(#area)"/>
   <path d="${linePath}" fill="none" stroke="#e3b341" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
