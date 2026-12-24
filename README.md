@@ -77,10 +77,6 @@ Full environment reference: [`RENDER.md`](RENDER.md) and [`DEPLOY.md`](DEPLOY.md
 
 <img src="docs/assets/shots/practice.png" alt="Adaptive practice: a True/False question with mode chips and keyboard hints" width="880">
 
-<p align="center">
-  <img src="docs/assets/shots/practice-mobile.png" alt="Practice on a phone: chips, options, and check-answer controls" width="300">
-</p>
-
 **Flashcards.** FSRS spaced repetition with interval previews on the rating buttons, a browse/edit/suspend list, custom cards, a Match game, and Anki import/export. Cards that keep failing are auto-suspended as **leeches** with a prompt to rewrite them.
 
 <img src="docs/assets/shots/flashcards.png" alt="Flashcards: card front, review stats, and Anki/CSV export" width="880">
@@ -113,8 +109,6 @@ Full environment reference: [`RENDER.md`](RENDER.md) and [`DEPLOY.md`](DEPLOY.md
 ## Appearance
 
 Light, Dark, or System — with three light themes (Paper, Snow, Sepia) and six dark themes (Gray, Graphite, Midnight, Espresso, Forest, AMOLED Black), scalable text size, and dimmable/invertible PDF pages for night reading. The choice syncs to the server, so it follows you across devices. Settings also holds language (English/Español), backup & restore, and daily preferences.
-
-<img src="docs/assets/shots/settings.png" alt="Settings: backup, language, and appearance controls" width="880">
 
 ## AI (optional)
 
