@@ -85,7 +85,7 @@ afterEach(() => {
 });
 
 describe('extractOfficeImages', () => {
-  it('finds embedded pictures in natural order and ignores everything else', () => {
+  it('finds embedded pictures in natural order and ignores everything else', async () => {
     const png = textPng(['HI']);
     const zip = docx(wDoc('hello'), {
       'word/media/image10.png': png,
@@ -93,15 +93,15 @@ describe('extractOfficeImages', () => {
       'word/embeddings/spreadsheet.xml': strToU8('<x/>'),
       'docProps/thumbnail.jpeg': png, // outside word/media: not a content picture
     });
-    const imgs = extractOfficeImages(zip, 'docx');
+    const imgs = await extractOfficeImages(zip, 'docx');
     expect(imgs.map((i) => i.name)).toEqual(['word/media/image2.png', 'word/media/image10.png']); // numeric order
     expect(imgs[0].data.length).toBeGreaterThan(0);
-    expect(extractOfficeImages(pptx(aSlide('s'), { 'ppt/media/pic.jpeg': png }), 'pptx')).toHaveLength(1);
+    expect(await extractOfficeImages(pptx(aSlide('s'), { 'ppt/media/pic.jpeg': png }), 'pptx')).toHaveLength(1);
   });
 
-  it('image-only DOCX has no text runs to extract (the OCR path takes over)', () => {
+  it('image-only DOCX has no text runs to extract (the OCR path takes over)', async () => {
     const zip = docx(wDoc(''), { 'word/media/image1.png': textPng(SCANNED_LINES) });
-    expect(() => extractDocxPages(zip)).toThrow(/No readable text/);
+    await expect(extractDocxPages(zip)).rejects.toThrow(/No readable text/);
   });
 });
 

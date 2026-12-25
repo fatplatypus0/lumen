@@ -4,7 +4,7 @@
  * A full XML parser buys nothing here — the runs are plain character data — so extraction is
  * a tag strip with entity decoding, which also survives files written by non-Microsoft tools.
  */
-import { unzipSync, strFromU8 } from 'fflate';
+import { unzip, strFromU8 } from 'fflate';
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const decodeEntities = (s: string) =>
@@ -44,18 +44,28 @@ function chunkText(text: string): string[] {
   return pages.length ? pages : [text.trim()];
 }
 
-function openZip(bytes: Uint8Array, what: string): Record<string, Uint8Array> {
-  try {
-    return unzipSync(bytes);
-  } catch {
-    throw new Error(`This doesn’t look like a valid ${what} file.`);
-  }
+/**
+ * Async, filtered unzip. `unzipSync` inflated the whole archive on the main thread —
+ * ~0.5 s per pass and two passes per file — freezing the event loop long enough that a
+ * concurrently arriving upload sat unread at "Uploading… 0%". fflate's async `unzip`
+ * only inflates the entries `keep` accepts and yields between chunks, so a 20 MB slide
+ * deck no longer blocks the server.
+ */
+function openZipAsync(bytes: Uint8Array, what: string, keep: (name: string) => boolean): Promise<Record<string, Uint8Array>> {
+  return new Promise((resolve, reject) => {
+    const fail = () => reject(new Error(`This doesn’t look like a valid ${what} file.`));
+    try {
+      unzip(bytes, { filter: (f) => keep(f.name) }, (err, data) => (err ? fail() : resolve(data)));
+    } catch {
+      fail();
+    }
+  });
 }
 
 /** Word document → "pages". Word marks where it last rendered page breaks; when those exist
  *  (any file saved by Word) they give real page numbers, otherwise text is chunked. */
-export function extractDocxPages(bytes: Uint8Array): string[] {
-  const zip = openZip(bytes, '.docx');
+export async function extractDocxPages(bytes: Uint8Array): Promise<string[]> {
+  const zip = await openZipAsync(bytes, '.docx', (name) => name === 'word/document.xml');
   const doc = zip['word/document.xml'];
   if (!doc) throw new Error('This doesn’t look like a valid .docx file (no document body).');
   const xml = strFromU8(doc);
@@ -72,9 +82,9 @@ const IMAGE_RE = /\.(png|jpe?g|gif|bmp|tiff?|webp)$/i;
  * diagrams and charts. Returned in natural order (image2 before image10) so page
  * citations stay stable.
  */
-export function extractOfficeImages(bytes: Uint8Array, kind: 'docx' | 'pptx'): { name: string; data: Uint8Array }[] {
-  const zip = openZip(bytes, kind === 'docx' ? '.docx' : '.pptx');
+export async function extractOfficeImages(bytes: Uint8Array, kind: 'docx' | 'pptx'): Promise<{ name: string; data: Uint8Array }[]> {
   const prefix = kind === 'docx' ? 'word/media/' : 'ppt/media/';
+  const zip = await openZipAsync(bytes, kind === 'docx' ? '.docx' : '.pptx', (name) => name.startsWith(prefix) && IMAGE_RE.test(name));
   return Object.entries(zip)
     .filter(([name, data]) => name.startsWith(prefix) && IMAGE_RE.test(name) && data.length > 0)
     .sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }))
@@ -82,8 +92,8 @@ export function extractOfficeImages(bytes: Uint8Array, kind: 'docx' | 'pptx'): {
 }
 
 /** Presentation → one "page" per slide (slide numbers match what the student sees). */
-export function extractPptxPages(bytes: Uint8Array): string[] {
-  const zip = openZip(bytes, '.pptx');
+export async function extractPptxPages(bytes: Uint8Array): Promise<string[]> {
+  const zip = await openZipAsync(bytes, '.pptx', (name) => /^ppt\/slides\/slide\d+\.xml$/.test(name));
   const slides = Object.keys(zip)
     .map((name) => ({ name, no: /^ppt\/slides\/slide(\d+)\.xml$/.exec(name)?.[1] }))
     .filter((s): s is { name: string; no: string } => s.no !== undefined)
