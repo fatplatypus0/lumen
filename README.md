@@ -44,7 +44,7 @@
 
 ## Screenshots
 
-<img src="docs/assets/screenshots-grid.png" alt="Lumen screenshots: Today in Paper, Practice in Graphite, Flashcards in Sepia, Overview in Midnight" width="1012">
+<img src="docs/assets/screenshots-grid.png" alt="Lumen screenshots: Today in Paper, Practice in Graphite, Flashcards in Forest, Overview in Midnight" width="1012">
 
 ---
 
