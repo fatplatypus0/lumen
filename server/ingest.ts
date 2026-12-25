@@ -3,7 +3,7 @@ import { db, FILE_DIR } from './db.ts';
 import { deleteFile, readFileBytes } from './files.ts';
 import { bg, jobClock, STALE_MS } from './bg.ts';
 import { extractPdfPages } from './pdf.ts';
-import { OCR_PAGE_CHAR_THRESHOLD, ocrImageData, ocrPdfPages, pageNeedsOcr } from './ocr.ts';
+import { OCR_PAGE_CHAR_THRESHOLD, ocrImageData, ocrPdfPages, pageNeedsOcr, shutdownOcr } from './ocr.ts';
 import { extractDocxPages, extractOfficeImages, extractPptxPages } from './office.ts';
 import { aiEnabled, AllProvidersFailedError, FatalLlmError } from './llm.ts';
 import { generateFromChunkAI, generateMoreAI } from './ai.ts';
@@ -72,6 +72,11 @@ async function pump() {
         active.delete(id);
         done();
       }
+      // The Tesseract worker is the biggest resident on a memory-tight host: it holds a
+      // thread plus ~100 MB of language data for as long as it lives. Give it back after
+      // every material — `busy` is still true here, so no other pump can be mid-OCR
+      // underneath us — and let the next material that needs OCR pay the ~1 s init again.
+      await shutdownOcr().catch(() => undefined);
     }
   } finally {
     busy = false;
@@ -163,29 +168,38 @@ async function processMaterial(id: number) {
   if (!resuming) {
     setStatus(id, 'extracting', { progress: 0.02 });
     if (m.file_name) {
-      const raw = await readFileBytes(m.file_name);
-      const bytes = new Uint8Array(raw);
+      let raw = await readFileBytes(m.file_name);
+      let bytes = new Uint8Array(raw);
       const officeKind = m.kind === 'docx' || m.kind === 'pptx' ? m.kind : null;
       // Pictures inside Office files often carry the content (scanned pages, diagrams):
       // collect them up front — an image-only file has no text runs to extract at all.
-      const officeImages = officeKind && m.study ? extractOfficeImages(bytes, officeKind) : [];
+      const officeImages = officeKind && m.study ? await extractOfficeImages(bytes, officeKind) : [];
       let texts: string[];
       if (m.kind === 'pdf') texts = await extractPdfPages(bytes);
       else if (officeKind === 'docx') {
         try {
-          texts = extractDocxPages(bytes);
+          texts = await extractDocxPages(bytes);
         } catch (e) {
           if (!officeImages.length) throw e; // genuinely broken file, not just image-only
           texts = [];
         }
       } else if (officeKind === 'pptx') {
         try {
-          texts = extractPptxPages(bytes);
+          texts = await extractPptxPages(bytes);
         } catch (e) {
           if (!officeImages.length) throw e;
           texts = [];
         }
       } else texts = textToPages(raw.toString('utf8'));
+
+      // Office files are done with the raw bytes once the text is out — but the OCR pass
+      // below can run for minutes on a slide deck, so hand those tens of megabytes back
+      // before it starts (a memory-tight host would otherwise be at the ceiling with the
+      // upload that triggered this ingest still arriving).
+      if (officeKind) {
+        raw = Buffer.alloc(0);
+        bytes = new Uint8Array(0);
+      }
 
       // OCR the pictures that yield real text and append them as extra pages, so a
       // scanned slide or a diagram-only document still becomes studyable.
@@ -193,6 +207,7 @@ async function processMaterial(id: number) {
         let done = 0;
         for (const img of officeImages) {
           const recognized = await ocrImageData(img.data);
+          img.data = new Uint8Array(0); // free each picture as soon as it's read
           done++;
           setStatus(id, 'extracting', { progress: 0.02 + (done / officeImages.length) * 0.4 });
           if (recognized.length >= OCR_PAGE_CHAR_THRESHOLD) texts.push(recognized);

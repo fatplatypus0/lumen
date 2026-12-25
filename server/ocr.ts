@@ -75,8 +75,18 @@ async function getWorker(): Promise<Worker> {
       corePath: CORE_PATH,
       cachePath: path.join(require('node:os').tmpdir(), 'lumen-tess-cache'),
     });
+    // A failed init must not poison every later OCR: drop the rejected promise so the
+    // next call starts over instead of awaiting the same failure forever.
+    void workerPromise.catch(() => {
+      workerPromise = null;
+    });
   }
   return workerPromise;
+}
+
+/** Test/diagnostic hook: is the shared Tesseract worker currently resident? */
+export function ocrWorkerAlive(): boolean {
+  return workerPromise !== null;
 }
 
 /**
